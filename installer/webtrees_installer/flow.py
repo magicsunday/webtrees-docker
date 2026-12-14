@@ -396,7 +396,8 @@ def run_standalone(
                     "Demo tree imported into the `demo` tree."
                     if imported
                     else "A `demo` tree already exists and was left as it is. To import "
-                    "the demo data again, delete that tree and run the installer again."
+                    "the demo data again, delete that tree in the control panel and "
+                    "run the installer again with `--demo`."
                 )
                 print(f"{term.success('✓')} {outcome}", file=stdout)
 
@@ -1130,8 +1131,8 @@ def _handle_surviving_volumes(
             "admin password may not match the running stack. Reused volumes "
             "from a CRASHED previous install can also carry incomplete state "
             "(e.g. partial webtrees source under `<project>_app`) — that "
-            "surfaces later as `Could not open input file: index.php` from "
-            "demo-tree import or first browser request (issue #124).",
+            "surfaces later as a failed demo-tree import or a failing first "
+            "browser request (issue #124).",
             file=stdout,
         )
         print(
@@ -1366,16 +1367,9 @@ def _wait_for_phpfpm_seed(*, work_dir: Path) -> None:
     """Poll until the front controller exists inside the phpfpm
     container, or raise StackError on deadline.
 
-    `bring_up` blocks on nginx health but nginx's healthcheck is
-    independent of phpfpm's first-run seed of /var/www/html (the
-    upstream phpfpm image's entrypoint untars the bundled webtrees
-    source onto the empty app volume). On a fresh install the seed
-    usually races to completion before the demo-tree import; on a
-    reused-but-incomplete app volume (from a crashed prior install,
-    a kill-9 during seed, etc.) or a slow disk it has not (issue
-    #124). Without this poll, the next step reports the opaque
-    `Could not open input file` and the
-    operator has no signal where the chain broke.
+    Guards the demo import against an app volume without a seeded webtrees
+    tree, so the operator gets a diagnosis instead of PHP's `Could not open
+    input file` (issue #124).
     """
     deadline = time.monotonic() + _PHPFPM_SEED_TIMEOUT_S
     probe = ["compose", "exec", "-T", "phpfpm",
