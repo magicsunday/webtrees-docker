@@ -64,18 +64,38 @@ Two parallel image tracks are published:
 | Tag | Webtrees line | PHP versions built | When to pick |
 |---|---|---|---|
 | `latest`, `2`, `2.2` | 2.2.x (current) | 8.3 / 8.4 / 8.5 | New installs, active feature work. |
-| `2.1` | 2.1.x (LTS-style) | 8.3 / 8.4 / 8.5 | Stay on the older line until you are ready for the 2.1 → 2.2 upgrade. |
+| `2.1` | 2.1.x (LTS-style) | 8.3 / 8.4 | Stay on the older line until you are ready for the 2.1 → 2.2 upgrade. |
 
 Pin a specific PHP minor with a fully-qualified tag — e.g.
 `ghcr.io/magicsunday/webtrees-php:2.1.27-php8.4` or
 `ghcr.io/magicsunday/webtrees-php:2.2.6-php8.5`. The line aliases
-(`latest`, `2`, `2.1`, `2.2`) follow the rolling top-of-line PHP entry
-(currently `php8.5`); pin a numeric tag if you need build determinism.
+(`latest`, `2`, `2.1`, `2.2`) follow the rolling top PHP entry of their
+line; pin a numeric tag if you need build determinism.
 
-The 2.1 → 2.2 upgrade is a standard webtrees major bump: stop the
-stack, swap the `WEBTREES_VERSION` value in `.env`, bring the stack
-back up. Webtrees runs its own schema migrations on first start;
-back up `<project>_database` first if the data matters to you.
+The 2.1 line is set up in the browser only. The headless bootstrap
+(`WT_ADMIN_USER`) and the SMTP variables (`WT_SMTP_*`) need 2.2 or
+later, because 2.1 has no command line.
+
+A 2.1 installation that answers every request with a fatal error about
+`Webtrees::new()` never finished its setup. Only the PHP versions of the
+table above get new builds, so switch an image pinned to another one to
+`2.1` first. Then fetch the current image and remove the `app` volume, so
+the next start seeds it again:
+
+```bash
+docker compose pull
+docker compose down
+docker volume rm "<project>_app"
+docker compose up -d
+```
+
+`docker volume ls` shows the name of the volume.
+
+Pointing the image at 2.2 does not upgrade a working 2.1 installation,
+because the `app` volume keeps the old code. That volume also holds
+`data/`, with `config.ini.php` and, for a SQLite installation, the
+database, so removing it loses them. A way to upgrade that keeps them is
+tracked in [issue 300](https://github.com/magicsunday/webtrees-docker/issues/300).
 
 ## Related
 

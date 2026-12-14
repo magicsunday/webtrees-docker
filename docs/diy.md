@@ -68,7 +68,9 @@ Headless admin-bootstrap (writes `config.ini.php`, runs the schema
 migration, creates an admin user — wizard-default behaviour). Setting
 `WT_ADMIN_USER` is the **switch** that turns the headless bootstrap
 on; leave it unset to let webtrees' own browser-based setup wizard
-take over after first boot.
+take over after first boot. The headless bootstrap and the `WT_SMTP_*`
+variables need webtrees 2.2 or later. A 2.1 container stops with an
+error when either is requested.
 
 | Variable | Required | Purpose |
 |---|---|---|
@@ -197,8 +199,10 @@ What the `phpfpm` entrypoint actually does on each boot, in order
    path config.ini.php already exists from step 2, so SMTP rows
    land on first boot. On the browser-setup path config.ini.php
    doesn't exist until the operator finishes the wizard, so the
-   first SMTP write is deferred to the boot AFTER that — the
-   `WT_SMTP_HOST` env can be present from day one without error.
+   first SMTP write is deferred to the boot AFTER that. With
+   webtrees 2.2 or later the `WT_SMTP_HOST` env can be present from
+   day one without error. A 2.1 container with `WT_SMTP_HOST` set
+   stops with an error.
 
 To force a fresh seed (e.g. after a catastrophic data loss), wipe
 the `app:` volume entirely. The marker file controls the seed
