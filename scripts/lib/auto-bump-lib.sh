@@ -6,8 +6,9 @@
 #   * scripts/workflow/land-php-digest-bump.sh   (check-php.yml)
 #   * scripts/workflow/batch-bump-webtrees-versions.sh (check-versions.yml)
 #
-# Both crons open an `auto-bump/<family>-…` branch, push it over a
-# tokenised remote, open a PR against `main`, and enable auto-merge.
+# Both crons open an `auto-bump/<family>-…` branch with a commit that GitHub
+# signs, push it over a tokenised remote, open a PR against `main`, and enable
+# auto-merge.
 # The four blocks below were byte-near-identical copies that had already
 # started to drift — the GH-166 ls-remote hardening landed in the
 # php-digest lander but NOT in the webtrees-version batcher. Centralising
@@ -34,12 +35,53 @@
 
 # shellcheck shell=bash
 
-# Configures the bot identity that authors the auto-bump commit. Matches
-# the actor github-actions uses for API calls so the commit links to the
-# workflow run in the UI.
-auto_bump_git_identity() {
-    git config user.name 'github-actions[bot]'
-    git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+# Publishes the staged change as a commit on a new remote branch through the
+# GraphQL `createCommitOnBranch` mutation. GitHub signs a commit created that
+# way, so it satisfies the required-signatures rule of `main`, which a plain
+# `git commit` of the runner never can (the runner holds no signing key).
+# The branch is first pushed at the current HEAD, which carries no new commit,
+# and the mutation then adds the commit on top of it. The staged paths and
+# their working-tree contents are the change. Only added or modified files are
+# supported, which is all the bump scripts produce.
+#
+# Reads GITHUB_REPOSITORY from the caller's environment and authenticates
+# through GH_TOKEN, as every other gh call of the landers does.
+#
+# Args:
+#   $1  branch name to create
+#   $2  tokenised push remote (from auto_bump_push_remote)
+#   $3  commit headline
+auto_bump_signed_commit() {
+    local branch=$1 push_remote=$2 headline=$3
+    local base_oid path contents additions="[]"
+
+    base_oid=$(git rev-parse HEAD)
+    git push "$push_remote" "HEAD:refs/heads/${branch}"
+
+    while IFS= read -r path; do
+        [ -n "$path" ] || continue
+        contents=$(base64 -w0 < "$path")
+        additions=$(jq --arg path "$path" --arg contents "$contents" \
+            '. + [{path: $path, contents: $contents}]' <<<"$additions")
+    done < <(git diff --cached --name-only)
+
+    jq -n \
+        --arg repo "$GITHUB_REPOSITORY" \
+        --arg branch "$branch" \
+        --arg headline "$headline" \
+        --arg oid "$base_oid" \
+        --argjson additions "$additions" '{
+            query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
+            variables: {input: {
+                branch: {repositoryNameWithOwner: $repo, branchName: $branch},
+                message: {headline: $headline},
+                fileChanges: {additions: $additions},
+                expectedHeadOid: $oid
+            }}
+        }' | gh api graphql --input - >/dev/null || {
+        echo "::error::createCommitOnBranch failed for $branch" >&2
+        exit 1
+    }
 }
 
 # Emits the tokenised push remote on stdout. The checkout runs

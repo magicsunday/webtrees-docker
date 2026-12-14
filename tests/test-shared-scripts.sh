@@ -428,9 +428,11 @@ land_setup() {
 # so the happy paths flow through to commit/push without touching a
 # real repo. Single-quoted: $1/$* are the stub's own runtime args.
 # shellcheck disable=SC2016
-git_happy_stub='case "$1" in
+git_happy_stub='echo "git $*" >> "${STUB_LOG:-/dev/null}"
+case "$1" in
   ls-remote) exit 2 ;;
-  diff) exit 1 ;;
+  rev-parse) echo abc123 ;;
+  diff) if [ "${3:-}" = "--name-only" ]; then echo dev/php_digests.lock; exit 0; fi; exit 1 ;;
   push) echo "git-push $*"; exit 0 ;;
   *) exit 0 ;;
 esac'
@@ -508,6 +510,7 @@ stub gh 'case "$1 $2" in
   "pr create") echo "https://github.com/o/r/pull/7" ;;
   "workflow run") echo "DISPATCHED $*" ;;
   "pr merge") echo "MERGED $*" ;;
+  "api graphql") cat > "${STUB_PAYLOAD:-/dev/null}" ;;
   *) ;;
 esac'
 run_test \
@@ -526,12 +529,68 @@ stub gh 'case "$1 $2" in
   "pr create") echo "https://github.com/o/r/pull/7" ;;
   "workflow run") echo "DISPATCHED $*" ;;
   "pr merge") echo "MERGED $*" ;;
+  "api graphql") cat > "${STUB_PAYLOAD:-/dev/null}" ;;
   *) ;;
 esac'
 run_test \
     "land-php-digest-bump: never pushes HEAD:main (regression guard)" \
     "cd $land_dir && GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=true ./scripts/workflow/land-php-digest-bump.sh 2>&1 | { ! grep -q 'HEAD:main'; }" \
     0 ""
+
+# The bump commit is created through the GraphQL API so that GitHub signs
+# it. A local `git commit` would be unsigned and `main` requires signatures,
+# so the pull request could never merge. The payload carries the branch, the
+# base commit and the base64 content of the staged lockfile.
+reset_stubs
+land_setup
+stub git "$git_happy_stub"
+# shellcheck disable=SC2016
+stub gh 'case "$1 $2" in
+  "pr list") echo "" ;;
+  "pr create") echo "https://github.com/o/r/pull/7" ;;
+  "workflow run") echo "DISPATCHED $*" ;;
+  "pr merge") echo "MERGED $*" ;;
+  "api graphql") cat > "${STUB_PAYLOAD:-/dev/null}" ;;
+  *) ;;
+esac'
+run_test \
+    "land-php-digest-bump: bump commit is created through createCommitOnBranch with the staged lockfile" \
+    "cd $land_dir && STUB_PAYLOAD=$stub_dir/payload.json STUB_LOG=$stub_dir/git.log GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=true ./scripts/workflow/land-php-digest-bump.sh >/dev/null && jq -e '.variables.input as \$in | \$in.branch.repositoryNameWithOwner == \"o/r\" and (\$in.branch.branchName | startswith(\"auto-bump/php-digests-\")) and \$in.expectedHeadOid == \"abc123\" and (\$in.fileChanges.additions | length) == 1 and \$in.fileChanges.additions[0].path == \"dev/php_digests.lock\" and (\$in.fileChanges.additions[0].contents | @base64d) == \"8.4=sha256:aaa\\n8.5=sha256:bbb\\n\"' $stub_dir/payload.json >/dev/null && echo payload-ok" \
+    0 "payload-ok"
+
+# No local commit and no push of a commit: the branch is pushed at the base
+# commit only, and the mutation adds the commit on top.
+reset_stubs
+land_setup
+stub git "$git_happy_stub"
+# shellcheck disable=SC2016
+stub gh 'case "$1 $2" in
+  "pr list") echo "" ;;
+  "pr create") echo "https://github.com/o/r/pull/7" ;;
+  "workflow run") echo "DISPATCHED $*" ;;
+  "pr merge") echo "MERGED $*" ;;
+  "api graphql") cat > /dev/null ;;
+  *) ;;
+esac'
+run_test \
+    "land-php-digest-bump: never runs a local git commit and pushes the branch at the base commit" \
+    "cd $land_dir && STUB_LOG=$stub_dir/git.log GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=true ./scripts/workflow/land-php-digest-bump.sh >/dev/null && ! grep -q '^git commit' $stub_dir/git.log && grep -q '^git push .* HEAD:refs/heads/auto-bump/php-digests-' $stub_dir/git.log && echo no-local-commit" \
+    0 "no-local-commit"
+
+# A rejected mutation fails the run loudly, so notify-on-failure fires.
+reset_stubs
+land_setup
+stub git "$git_happy_stub"
+# shellcheck disable=SC2016
+stub gh 'case "$1 $2" in
+  "pr list") echo "" ;;
+  "api graphql") cat > /dev/null; exit 1 ;;
+  *) ;;
+esac'
+run_test \
+    "land-php-digest-bump: rejected createCommitOnBranch → ::error:: + exit 1" \
+    "cd $land_dir && GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=true ./scripts/workflow/land-php-digest-bump.sh" \
+    1 "createCommitOnBranch failed"
 
 # Seed path, HAS_CHANGES=false: lands the new-minor seed via PR +
 # auto-merge but does NOT dispatch a rebuild (the minor-bump issue
@@ -545,6 +604,7 @@ stub gh 'case "$1 $2" in
   "pr create") echo "https://github.com/o/r/pull/8" ;;
   "workflow run") echo "SHOULD-NOT-DISPATCH $*"; exit 1 ;;
   "pr merge") echo "MERGED $*" ;;
+  "api graphql") cat > "${STUB_PAYLOAD:-/dev/null}" ;;
   *) ;;
 esac'
 run_test \
@@ -564,6 +624,7 @@ stub gh 'case "$1 $2" in
   "pr create") echo "https://github.com/o/r/pull/9" ;;
   "workflow run") exit 1 ;;
   "pr merge") echo "MERGED $*" ;;
+  "api graphql") cat > "${STUB_PAYLOAD:-/dev/null}" ;;
   *) ;;
 esac'
 run_test \

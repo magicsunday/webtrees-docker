@@ -45,7 +45,6 @@ set -euo pipefail
 # shellcheck source=scripts/lib/auto-bump-lib.sh
 source "$(dirname "$0")/../lib/auto-bump-lib.sh"
 
-auto_bump_git_identity
 push_remote=$(auto_bump_push_remote)
 
 # Collect the new versions into an array. The find step's `new`
@@ -250,8 +249,7 @@ if git diff --cached --quiet; then
     echo "::notice::dev/versions.json + README.md already canonical for ${newest}; nothing to commit"
     exit 0
 fi
-git commit -m "$pr_title"
-git push "$push_remote" "$batch_branch"
+auto_bump_signed_commit "$batch_branch" "$push_remote" "$pr_title"
 
 # If `gh pr create` fails after the push lands, the branch is
 # orphaned on the remote. Delete the branch so the next cron
