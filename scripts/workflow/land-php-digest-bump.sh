@@ -6,7 +6,8 @@
 # tag moved to a new digest, or a freshly-tracked minor needs a
 # baseline seed). The probe writes the new lockfile to
 # `/tmp/new_digests`; this script commits it on a content-addressed
-# branch, opens a PR against `main`, dispatches the full-matrix build
+# branch through the GraphQL API so that GitHub signs the commit, opens
+# a PR against `main`, dispatches the full-matrix build
 # (digest-movement case only), and enables auto-merge (squash) so a
 # green CI flips the bump in.
 #
@@ -70,7 +71,6 @@ HAS_CHANGES="${HAS_CHANGES:-false}"
     exit 1
 }
 
-auto_bump_git_identity
 push_remote=$(auto_bump_push_remote)
 
 # Refuse to open a second lockfile PR while a prior one is still open
@@ -110,8 +110,7 @@ if [ "$HAS_CHANGES" = "true" ]; then
 else
     commit_msg="Seed dev/php_digests.lock for new PHP minor"
 fi
-git commit -m "$commit_msg"
-git push "$push_remote" "$branch"
+auto_bump_signed_commit "$branch" "$push_remote" "$commit_msg"
 
 pr_body="Automated PHP-digest lockfile bump opened by \`check-php.yml\`. "
 if [ "$HAS_CHANGES" = "true" ]; then
