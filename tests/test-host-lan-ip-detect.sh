@@ -172,7 +172,7 @@ run_test "DOCKER_HOST=$'\\xc2\\xa0ssh://daemon' (NBSP prefix) → skip" "skip" \
 wsl_probe() {
     # mimic `grep -qi -e microsoft -e wsl` against a fixture string
     local osrelease=$1
-    if printf '%s\n' "$osrelease" | grep -qi -e microsoft -e wsl; then
+    if grep -qi -e microsoft -e wsl <<<"$osrelease"; then
         echo "skip"
     else
         echo "run"

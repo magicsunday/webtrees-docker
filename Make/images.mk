@@ -8,10 +8,7 @@
 # a future tag change in either file fails CI until both are updated.
 #
 # Pin discipline: prefer immutable digests for reproducibility once the
-# tag stabilises; rolling tags (`:latest`, `:stable`) stay only on tools
-# where the upstream maintains a one-true-current-stable channel
-# (hadolint, shellcheck) and never publishes breaking changes outside
-# major version bumps.
+# tag stabilises.
 
 # Python toolchain (pytest, ruff, mypy, vulture, pylint). 3.13-slim is the
 # debian-slim base; a bump of the minor version also updates the FROM
@@ -23,15 +20,15 @@ CI_IMAGE_PYTHON   := python:3.13-slim
 # official jq mirror image, semver-tagged.
 CI_IMAGE_JQ       := ghcr.io/jqlang/jq:latest
 
-# Hadolint (Dockerfile lint). Upstream :latest tracks the most recent
-# stable release; not pinned to a digest because hadolint's release
-# cadence is monthly with no incompat changes.
-CI_IMAGE_HADOLINT := hadolint/hadolint:latest
+# Hadolint (Dockerfile lint). Pinned to a release, because a new release
+# can add rules that fail ci-hadolint on an unchanged Dockerfile. Raise
+# the pin by hand and clear the new findings in the same change.
+CI_IMAGE_HADOLINT := hadolint/hadolint:v2.16.1
 
-# Shellcheck (shell-script lint). `:stable` is the upstream-maintained
-# channel for the latest stable release; CI runs it against every tracked
-# shell script via a shebang-scan in ci-shellcheck.
-CI_IMAGE_SHELLCHK := koalaman/shellcheck:stable
+# Shellcheck (shell-script lint). Pinned to a release for the same reason
+# as hadolint. CI runs it against every tracked shell script via a
+# shebang-scan in ci-shellcheck.
+CI_IMAGE_SHELLCHK := koalaman/shellcheck:v0.12.0
 
 # =============================================================================
 # CI run wrappers — full `docker run` invocations consumers expand verbatim.

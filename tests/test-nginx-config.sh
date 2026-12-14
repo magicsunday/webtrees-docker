@@ -32,8 +32,8 @@ trap cleanup EXIT
 # can resolve $enforce_https without booting the image's entrypoint.
 prepare_test_tree() {
     cleanup_dir=$(mktemp -d)
-    cp -r "$ROOTFS_NGINX/conf.d" "$cleanup_dir/"
-    cp -r "$ROOTFS_NGINX/includes" "$cleanup_dir/"
+    cp -R "$ROOTFS_NGINX/conf.d" "$cleanup_dir/"
+    cp -R "$ROOTFS_NGINX/includes" "$cleanup_dir/"
     cat > "$cleanup_dir/conf.d/00-variables.conf" <<EOF
 map \$host \$enforce_https {
     default "TRUE";
@@ -214,7 +214,7 @@ test_default_conf_reads_xfp_https_not_raw_header() {
     # variants, regex-tilde shapes, and `set $isHttps $http_x_forwarded_proto;`
     # — every shape that reintroduces a non-gated reader of the header.
     # shellcheck disable=SC2016  # nginx variable is a literal grep target
-    if grep -vE '^[[:space:]]*#' "$conf" | grep -qF '$http_x_forwarded_proto'; then
+    if grep -qF '$http_x_forwarded_proto' <<<"$(grep -vE '^[[:space:]]*#' "$conf")"; then
         results+=("FAIL  $name — raw \$http_x_forwarded_proto consumer still in default.conf")
         fail=$((fail + 1))
         return

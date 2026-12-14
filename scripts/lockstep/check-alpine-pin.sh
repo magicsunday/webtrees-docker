@@ -31,7 +31,7 @@ lockstep_init "$@"
 pinned=$(./scripts/lockstep/parse-alpine-pin.sh)
 echo "  canonical pin: $pinned"
 
-echo "$pinned" | grep -qE '^alpine:[0-9]+\.[0-9]+$' || {
+grep -qE '^alpine:[0-9]+\.[0-9]+$' <<<"$pinned" || {
     echo "::error::ALPINE_BASE_IMAGE='$pinned' violates the minor-only pin policy (expected 'alpine:X.Y')" >&2
     exit 1
 }

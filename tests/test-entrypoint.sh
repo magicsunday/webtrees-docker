@@ -520,7 +520,7 @@ test_bootstrap_noop_without_admin_user() {
     stub_calls=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
         -c 'cat /v/.bootstrap-stub.log 2>/dev/null | wc -l')
 
-    if [[ "$stub_calls" -eq 0 ]] && ! echo "$out" | grep -qi "bootstrap"; then
+    if [[ "$stub_calls" -eq 0 ]] && ! grep -qi "bootstrap" <<<"$out"; then
         results+=("PASS  $name")
         pass=$((pass + 1))
     else
@@ -552,7 +552,7 @@ test_bootstrap_fails_without_password() {
     exit_code=$?
     set -e
 
-    if [[ "$exit_code" -ne 0 ]] && echo "$out" | grep -q "WT_ADMIN_PASSWORD is empty"; then
+    if [[ "$exit_code" -ne 0 ]] && grep -q "WT_ADMIN_PASSWORD is empty" <<<"$out"; then
         results+=("PASS  $name")
         pass=$((pass + 1))
     else
@@ -644,8 +644,8 @@ test_bootstrap_single_quote_in_password_is_safe() {
     got=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
         -c "cat /v/.bootstrap-stub.log 2>/dev/null || true")
 
-    if printf '%s\n' "$got" | grep -qF -- "--password=$pw" \
-        && printf '%s\n' "$got" | grep -qF -- "--dbpass=$pw"; then
+    if grep -qF -- "--password=$pw" <<<"$got" \
+        && grep -qF -- "--dbpass=$pw" <<<"$got"; then
         results+=("PASS  $name")
         pass=$((pass + 1))
     else

@@ -271,7 +271,7 @@ test_checked_in_stub_matches_rendered_placeholder() {
     local repo_file scratch run_rc name="empty env → bind-mounted include stays byte-identical to the checked-in file"
     repo_file="$(dirname "$SCRIPT_PATH")/../etc/nginx/includes/trust-proxy-extra.conf"
     scratch=$(mktemp -d) || return 1
-    cp -r "$(dirname "$repo_file")/." "$scratch/"
+    cp -R "$(dirname "$repo_file")/." "$scratch/"
     printf 'stale\n' > "$scratch/trust-proxy-extra.conf"
     docker run --rm \
         -e "NGINX_TRUSTED_PROXIES=" \

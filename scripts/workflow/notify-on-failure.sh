@@ -131,7 +131,7 @@ fi
 if assign_err=$(GH_TOKEN="${COPILOT_PAT}" gh issue edit "$issue_url" \
         --add-assignee "copilot-swe-agent[bot]" 2>&1); then
     echo "Assigned $issue_url to copilot-swe-agent[bot]"
-elif printf '%s' "$assign_err" | grep -qiE 'replaceActorsForAssignable|copilot.*not enabled'; then
+elif grep -qiE 'replaceActorsForAssignable|copilot.*not enabled' <<<"$assign_err"; then
     echo "::notice::Copilot Coding Agent is not enabled in this repository — filed $issue_url without auto-assignment. Enable the agent in repo settings for hands-off triage."
 else
     printf '%s\n' "$assign_err" >&2

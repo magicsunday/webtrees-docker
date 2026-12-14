@@ -43,7 +43,7 @@ download_languages() {
     git checkout --quiet --no-progress > /dev/null 2>&1
     cd - > /dev/null || exit 1
 
-    cp -rf webtrees-languages/resources/lang/* "${WEBTREES_BASE}/resources/lang"
+    cp -Rf webtrees-languages/resources/lang/* "${WEBTREES_BASE}/resources/lang"
     rm -rf webtrees-languages
 }
 
