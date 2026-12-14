@@ -77,8 +77,10 @@ The 2.1 line is set up in the browser only. The headless bootstrap
 later, because 2.1 has no command line.
 
 A 2.1 installation that answers every request with a fatal error about
-`Webtrees::new()` never finished its setup. Fetch the current image and
-remove the `app` volume, so the next start seeds it again:
+`Webtrees::new()` never finished its setup. Only the PHP versions of the
+table above get new builds, so switch an image pinned to another one to
+`2.1` first. Then fetch the current image and remove the `app` volume, so
+the next start seeds it again:
 
 ```bash
 docker compose pull
