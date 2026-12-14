@@ -1395,7 +1395,9 @@ test_plain_2_1_tree_boots() {
     local name="boot: a webtrees 2.1 volume starts when nothing needs the command line"
     local vol
     vol=$(mk_vol) || vol_create_failed "$name" || return
-    vol_prep "$vol" 'mkdir -p /v/public /v/data && touch /v/public/index.php /v/data/config.ini.php && echo "2.1.27" > /v/.webtrees-bundled-version'
+    # The front controller fails every command line call, as the 2.1 one does,
+    # so the start has to get past the SMTP cleanup that still makes one.
+    vol_prep "$vol" 'mkdir -p /v/public /v/data && echo "<?php exit(1);" > /v/public/index.php && touch /v/data/config.ini.php && echo "2.1.27" > /v/.webtrees-bundled-version'
 
     local out
     set +e
