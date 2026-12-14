@@ -71,6 +71,10 @@ jobs:
                   # A PAT push opens a PR whose CI actually runs, so auto-merge
                   # can land it. Reuses the same secret as notify-on-failure.
                   GH_TOKEN: ${{ secrets.COPILOT_PAT }}
+                  # Name and commit address of the PAT owner. The API commit is
+                  # authored by that account, and the DCO check needs a matching
+                  # Signed-off-by line.
+                  AUTO_BUMP_SIGNOFF: ${{ vars.AUTO_BUMP_SIGNOFF }}
                   HAS_CHANGES: ${{ steps.digests.outputs.changes != '' }}
               run: |
                   set -euo pipefail

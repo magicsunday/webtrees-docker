@@ -44,8 +44,14 @@
 # their working-tree contents are the change. Only added or modified files are
 # supported, which is all the bump scripts produce.
 #
-# Reads GITHUB_REPOSITORY from the caller's environment and authenticates
-# through GH_TOKEN, as every other gh call of the landers does.
+# The commit is authored by the owner of the token, so it needs the matching
+# sign-off of the DCO check. The helper appends it as the message body and
+# takes its value from AUTO_BUMP_SIGNOFF (name and commit address of that
+# owner), because the token cannot read the commit address itself.
+#
+# Reads GITHUB_REPOSITORY and AUTO_BUMP_SIGNOFF from the caller's
+# environment and authenticates through GH_TOKEN, as every other gh call of
+# the landers does.
 #
 # Args:
 #   $1  branch name to create
@@ -70,12 +76,13 @@ auto_bump_signed_commit() {
         --arg repo "$GITHUB_REPOSITORY" \
         --arg branch "$branch" \
         --arg headline "$headline" \
+        --arg signoff "$AUTO_BUMP_SIGNOFF" \
         --arg oid "$base_oid" \
         --argjson additions "$additions" '{
             query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
             variables: {input: {
                 branch: {repositoryNameWithOwner: $repo, branchName: $branch},
-                message: {headline: $headline},
+                message: {headline: $headline, body: ("Signed-off-by: " + $signoff)},
                 fileChanges: {additions: $additions},
                 expectedHeadOid: $oid
             }}
