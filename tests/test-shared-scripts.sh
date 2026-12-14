@@ -558,7 +558,7 @@ run_test \
     "cd $land_dir && STUB_PAYLOAD=$stub_dir/payload.json STUB_LOG=$stub_dir/git.log GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=true ./scripts/workflow/land-php-digest-bump.sh >/dev/null && jq -e '.variables.input as \$in | \$in.branch.repositoryNameWithOwner == \"o/r\" and (\$in.branch.branchName | startswith(\"auto-bump/php-digests-\")) and \$in.expectedHeadOid == \"abc123\" and (\$in.fileChanges.additions | length) == 1 and \$in.fileChanges.additions[0].path == \"dev/php_digests.lock\" and (\$in.fileChanges.additions[0].contents | @base64d) == \"8.4=sha256:aaa\\n8.5=sha256:bbb\\n\"' $stub_dir/payload.json >/dev/null && echo payload-ok" \
     0 "payload-ok"
 
-# No local commit and no push of a commit: the branch is pushed at the base
+# No local commit and no push of a commit. The branch is pushed at the base
 # commit only, and the mutation adds the commit on top.
 reset_stubs
 land_setup

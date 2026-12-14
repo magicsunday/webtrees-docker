@@ -238,13 +238,13 @@ fi
 
 git checkout -b "$batch_branch"
 git add dev/versions.json README.md
-# Guard against `nothing to commit`: if a maintainer had hand-edited
+# Guard against an empty change: if a maintainer had hand-edited
 # `main` so that the jq fan-out + the rewriter both produce
 # byte-identical output (rare but possible after manual
-# reconciliation), `git commit` would exit non-zero under `set -e`
-# and fail the entire step with no actionable signal. Detect that
-# case explicitly and exit 0 — there is nothing to bump and
-# notify-on-failure should NOT fire.
+# reconciliation), nothing is staged and there is no change to land.
+# Detect that case explicitly and exit 0 before the helper pushes a
+# branch. There is nothing to bump and notify-on-failure should NOT
+# fire.
 if git diff --cached --quiet; then
     echo "::notice::dev/versions.json + README.md already canonical for ${newest}; nothing to commit"
     exit 0
