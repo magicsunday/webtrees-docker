@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import shlex
@@ -396,7 +395,8 @@ def run_standalone(
                 outcome = (
                     "Demo tree imported into the `demo` tree."
                     if imported
-                    else "The `demo` tree already holds data and was left as it is."
+                    else "A `demo` tree already exists and was left as it is. To import "
+                    "the demo data again, delete that tree and run the installer again."
                 )
                 print(f"{term.success('✓')} {outcome}", file=stdout)
 
@@ -1398,59 +1398,30 @@ def _wait_for_phpfpm_seed(*, work_dir: Path) -> None:
         time.sleep(_PHPFPM_SEED_POLL_INTERVAL_S)
 
 
-def _demo_tree_state(*, work_dir: Path) -> str | None:
-    """Return the `imported` value of the `demo` tree, or None without one."""
-    step = ["compose", "exec", "-T", "phpfpm", "su", "www-data", "-s", "/bin/sh", "-c",
-            f"php {_FRONT_CONTROLLER} tree-list --format=json"]
-    result = run_docker(step, cwd=work_dir)
-    if result.returncode == 0:
-        try:
-            for tree in json.loads(result.stdout):
-                if tree["name"] == "demo":
-                    return str(tree["imported"])
-            return None
-        except (ValueError, TypeError, KeyError):
-            pass
-    raise StackError(
-        f"demo-tree import step failed: {shlex.join(['docker', *step])}\n"
-        f"{result.stderr.strip() or result.stdout.strip()}"
-    )
-
-
 def _import_demo_tree(*, work_dir: Path, gedcom_path: Path) -> bool:
-    """Copy the GEDCOM into the phpfpm container and run tree-import.
+    """Copy the GEDCOM into the phpfpm container, create the `demo` tree and
+    import the file as www-data.
 
-    A `demo` tree that already holds data is left as it is, because the
-    operator may have changed it. Returns False in that case.
-
-    Mirrors the spec's Demo-Tree import flow:
-        docker compose cp demo.ged phpfpm:/tmp/demo.ged
-        docker compose exec phpfpm sh -c "... tree --create demo --title=Demo"
-        docker compose exec phpfpm sh -c "... tree-import demo /tmp/demo.ged"
-
-    Polls for the phpfpm app-volume seed first (issue #124) so a slow
-    seed or a reused-but-incomplete volume produces an actionable
-    error instead of an opaque PHP "Could not open input file".
+    A `demo` tree that exists already is left as it is and the result is False.
+    The database decides that through the unique tree name, because the command
+    line lists neither private nor unfinished trees.
     """
     _wait_for_phpfpm_seed(work_dir=work_dir)
 
-    state = _demo_tree_state(work_dir=work_dir)
-    if state == "yes":
-        return False
-
-    create_step = [
-        "compose", "exec", "-T", "phpfpm", "su", "www-data", "-s", "/bin/sh", "-c",
-        f"php {_FRONT_CONTROLLER} tree --create demo --title=Demo",
-    ]
+    as_www_data = ["compose", "exec", "-T", "phpfpm", "su", "www-data", "-s", "/bin/sh", "-c"]
+    create_step = [*as_www_data, f"php {_FRONT_CONTROLLER} tree --create demo --title=Demo"]
     import_steps = [
         ["compose", "cp", str(gedcom_path), "phpfpm:/tmp/demo.ged"],
-        *([create_step] if state is None else []),
-        ["compose", "exec", "-T", "phpfpm", "su", "www-data", "-s", "/bin/sh", "-c",
-         f"php {_FRONT_CONTROLLER} tree-import demo /tmp/demo.ged"],
+        create_step,
+        [*as_www_data, f"php {_FRONT_CONTROLLER} tree-import demo /tmp/demo.ged"],
     ]
     for step in import_steps:
         result = run_docker(step, cwd=work_dir)
         if result.returncode != 0:
+            # The console wraps its error box, so compare without the line breaks.
+            output = " ".join(f"{result.stdout} {result.stderr}".split())
+            if step is create_step and "Integrity constraint violation" in output:
+                return False
             # `shlex.join` keeps the quoting intact so a user copy-pasting
             # the failing command runs exactly what the wizard tried,
             # rather than a flattened bag of tokens.

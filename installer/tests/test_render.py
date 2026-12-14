@@ -1234,6 +1234,7 @@ def test_render_invalid_db_type_rejected(
 def test_render_makefile_cli_runs_the_front_controller_of_the_image(
     tmp_path: Path, standalone_core: RenderInput, image_front_controller: str,
 ) -> None:
+    """`make cli` must run the front controller the runtime image ships."""
     render_files(input_model=standalone_core, target_dir=tmp_path)
 
     makefile = (tmp_path / "Makefile").read_text()
