@@ -82,9 +82,10 @@ line. Remove that volume, so the next start seeds it again. The database
 and media volumes stay.
 
 The 2.1 → 2.2 upgrade is a standard webtrees major bump: stop the
-stack, swap the `WEBTREES_VERSION` value in `.env`, bring the stack
-back up. Webtrees runs its own schema migrations on first start;
-back up `<project>_database` first if the data matters to you.
+stack, point the image tag and `WEBTREES_VERSION` at 2.2, remove the
+`app` volume as described above, then bring the stack back up.
+Webtrees migrates the database schema on the first request, so back up
+`<project>_database` first if the data matters to you.
 
 ## Related
 
