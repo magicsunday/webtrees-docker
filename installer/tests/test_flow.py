@@ -1298,3 +1298,36 @@ def test_import_demo_tree_reports_an_unreadable_tree_list(tmp_path: Path) -> Non
 
     with pytest.raises(StackError, match="tree-list"):
         _run_demo_import(tmp_path, tree_list="not json")
+
+
+def test_run_standalone_says_when_the_demo_tree_was_left_alone(tmp_path: Path) -> None:
+    """The closing line must not claim an import that did not happen."""
+    args = _args(work_dir=tmp_path, demo=True, demo_seed=42, no_up=False)
+    out = StringIO()
+    with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
+         patch("webtrees_installer.flow.bring_up"), \
+         patch("webtrees_installer.flow._import_demo_tree", return_value=False):
+        run_standalone(args, stdin=StringIO(), stdout=out)
+
+    assert "left as it is" in out.getvalue()
+    assert "Demo tree imported" not in out.getvalue()
+
+
+def test_import_demo_tree_reports_a_failing_tree_list(tmp_path: Path) -> None:
+    """A `tree-list` that fails stops the import before anything is created."""
+    from webtrees_installer.flow import _import_demo_tree
+    from webtrees_installer.stack import StackError
+
+    import subprocess as _sp
+
+    def fake(args: list[str], **_: object) -> _sp.CompletedProcess[str]:
+        failed = "tree-list" in args[-1]
+        return _sp.CompletedProcess(
+            args=args, returncode=1 if failed else 0, stdout="[]", stderr="no database",
+        )
+
+    with patch("webtrees_installer.flow.run_docker", side_effect=fake) as docker:
+        with pytest.raises(StackError, match="no database"):
+            _import_demo_tree(work_dir=tmp_path, gedcom_path=tmp_path / "demo.ged")
+
+    assert not any("tree --create" in call.args[0][-1] for call in docker.call_args_list)
