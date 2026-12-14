@@ -214,7 +214,7 @@ test_default_conf_reads_xfp_https_not_raw_header() {
     # variants, regex-tilde shapes, and `set $isHttps $http_x_forwarded_proto;`
     # — every shape that reintroduces a non-gated reader of the header.
     # shellcheck disable=SC2016  # nginx variable is a literal grep target
-    if grep -vE '^[[:space:]]*#' "$conf" | grep -qF '$http_x_forwarded_proto'; then
+    if grep -qF '$http_x_forwarded_proto' <<<"$(grep -vE '^[[:space:]]*#' "$conf")"; then
         results+=("FAIL  $name — raw \$http_x_forwarded_proto consumer still in default.conf")
         fail=$((fail + 1))
         return

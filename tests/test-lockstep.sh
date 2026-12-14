@@ -77,7 +77,7 @@ assert_lockstep_fails() {
         return
     fi
 
-    if ! printf '%s\n' "$stderr_out" | grep -qF "$expect_in_stderr"; then
+    if ! grep -qF "$expect_in_stderr" <<<"$stderr_out"; then
         echo "FAIL  $name: stderr does not contain '${expect_in_stderr}'"
         echo "      actual stderr (last 5 lines):"
         printf '%s\n' "$stderr_out" | tail -5 | sed 's/^/        /'
@@ -118,7 +118,7 @@ assert_lockstep_passes() {
     # 0 via full execution" — otherwise a regression that renames an
     # env-var guard would silently fall through to the normal happy
     # path and the test would still pass.
-    if [ -n "$expect_in_stderr" ] && ! printf '%s\n' "$stderr_out" | grep -qF "$expect_in_stderr"; then
+    if [ -n "$expect_in_stderr" ] && ! grep -qF "$expect_in_stderr" <<<"$stderr_out"; then
         echo "FAIL  $name: stderr does not contain '${expect_in_stderr}'"
         echo "      actual stderr (last 5 lines):"
         printf '%s\n' "$stderr_out" | tail -5 | sed 's/^/        /'
@@ -198,7 +198,7 @@ assert_parser_fails() {
         echo "FAIL  $name: expected non-zero exit, got 0"
         fail=$((fail + 1))
         results+=("FAIL  $name")
-    elif ! printf '%s\n' "$stderr_out" | grep -qF "$expect_in_stderr"; then
+    elif ! grep -qF "$expect_in_stderr" <<<"$stderr_out"; then
         echo "FAIL  $name: stderr does not contain '${expect_in_stderr}'"
         echo "      actual stderr (last 5 lines):"
         printf '%s\n' "$stderr_out" | tail -5 | sed 's/^/        /'
@@ -396,7 +396,7 @@ assert_lockstep_fails \
 # still failing loud if a future refactor drops the stderr forwarding.
 jq_detail_name="ci-readme-badge-lockstep: unparseable JSON annotation forwards jq's diagnostic"
 jq_detail_out=$(cd "$worktree" && make ci-readme-badge-lockstep 2>&1 >/dev/null) || true
-if printf '%s\n' "$jq_detail_out" | grep -qE 'is not parseable JSON: [^[:space:]]'; then
+if grep -qE 'is not parseable JSON: [^[:space:]]' <<<"$jq_detail_out"; then
     echo "PASS  $jq_detail_name"
     pass=$((pass + 1))
     results+=("PASS  $jq_detail_name")
