@@ -36,6 +36,10 @@
 #                       the tokenised push remote (the checkout runs
 #                       persist-credentials: false, so origin carries
 #                       no stored credential).
+#   AUTO_BUMP_SIGNOFF   Name and commit address of the token owner, as
+#                       `Name <address>`. The bump commit is authored by
+#                       that account and needs its sign-off for the DCO
+#                       check.
 #
 # Optional env vars:
 #   HAS_CHANGES   "true"  → a tracked minor's digest moved; dispatch a
@@ -57,6 +61,7 @@ set -euo pipefail
 
 : "${GH_TOKEN:?GH_TOKEN env var is required}"
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY env var is required}"
+: "${AUTO_BUMP_SIGNOFF:?AUTO_BUMP_SIGNOFF env var is required}"
 
 # shellcheck source=scripts/lib/auto-bump-lib.sh
 source "$(dirname "$0")/../lib/auto-bump-lib.sh"

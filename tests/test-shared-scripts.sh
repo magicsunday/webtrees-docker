@@ -26,6 +26,9 @@ results=()
 stub_dir=$(mktemp -d /tmp/wt-shared-scripts.XXXXXX)
 trap 'rm -rf "$stub_dir"' EXIT
 
+# The sign-off of the bump commit. The landers refuse to run without it.
+export AUTO_BUMP_SIGNOFF='Test User <test@example.invalid>'
+
 reset_stubs() {
     rm -rf "${stub_dir:?}"/*
 }
@@ -300,6 +303,14 @@ run_test \
     "(unset GH_TOKEN; NEW_VERSIONS=2.2.7 ./scripts/workflow/batch-bump-webtrees-versions.sh)" \
     1 "GH_TOKEN"
 
+# Missing AUTO_BUMP_SIGNOFF bails out, so a bump pull request that the DCO
+# check would reject is never created.
+reset_stubs
+run_test \
+    "batch-bump-webtrees-versions: missing AUTO_BUMP_SIGNOFF → bail with :? guard" \
+    "(unset AUTO_BUMP_SIGNOFF; NEW_VERSIONS=2.2.7 GH_TOKEN=stub GITHUB_REPOSITORY=o/r ./scripts/workflow/batch-bump-webtrees-versions.sh)" \
+    1 "AUTO_BUMP_SIGNOFF"
+
 # NEW_VERSIONS of pure whitespace falls through the array-builder
 # (every line is empty → continue) and hits the empty-array
 # early-exit. Stub git + gh so the script reaches the guard without
@@ -452,6 +463,13 @@ run_test \
     "(unset GITHUB_REPOSITORY; GH_TOKEN=stub ./scripts/workflow/land-php-digest-bump.sh)" \
     1 "GITHUB_REPOSITORY"
 
+# Missing AUTO_BUMP_SIGNOFF bails out before any git/gh work
+reset_stubs
+run_test \
+    "land-php-digest-bump: missing AUTO_BUMP_SIGNOFF → bail with :? guard" \
+    "(unset AUTO_BUMP_SIGNOFF; GH_TOKEN=stub GITHUB_REPOSITORY=o/r ./scripts/workflow/land-php-digest-bump.sh)" \
+    1 "AUTO_BUMP_SIGNOFF"
+
 # An open bot-authored php-digest auto-bump PR already exists → skip to
 # avoid a second conflicting lockfile PR.
 reset_stubs
@@ -556,7 +574,7 @@ stub gh 'case "$1 $2" in
 esac'
 run_test \
     "land-php-digest-bump: bump commit is created through createCommitOnBranch with the staged lockfile" \
-    "cd $land_dir && STUB_PAYLOAD=$stub_dir/payload.json STUB_LOG=$stub_dir/git.log GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=true ./scripts/workflow/land-php-digest-bump.sh >/dev/null && jq -e '.variables.input as \$in | \$in.branch.repositoryNameWithOwner == \"o/r\" and (\$in.branch.branchName | startswith(\"auto-bump/php-digests-\")) and \$in.expectedHeadOid == \"abc123\" and (\$in.fileChanges.additions | length) == 1 and \$in.fileChanges.additions[0].path == \"dev/php_digests.lock\" and (\$in.fileChanges.additions[0].contents | @base64d) == \"8.4=sha256:aaa\\n8.5=sha256:bbb\\n\"' $stub_dir/payload.json >/dev/null && echo payload-ok" \
+    "cd $land_dir && STUB_PAYLOAD=$stub_dir/payload.json STUB_LOG=$stub_dir/git.log GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=true ./scripts/workflow/land-php-digest-bump.sh >/dev/null && jq -e '.variables.input as \$in | \$in.branch.repositoryNameWithOwner == \"o/r\" and (\$in.branch.branchName | startswith(\"auto-bump/php-digests-\")) and \$in.expectedHeadOid == \"abc123\" and (\$in.fileChanges.additions | length) == 1 and \$in.fileChanges.additions[0].path == \"dev/php_digests.lock\" and (\$in.fileChanges.additions[0].contents | @base64d) == \"8.4=sha256:aaa\\n8.5=sha256:bbb\\n\"' $stub_dir/payload.json >/dev/null && jq -e '.variables.input.message | .headline == \"Update dev/php_digests.lock for PHP patch-level rebuild\" and .body == \"Signed-off-by: Test User <test@example.invalid>\"' $stub_dir/payload.json >/dev/null && echo payload-ok" \
     0 "payload-ok"
 
 # No local commit and no push of a commit. The branch is pushed at the base

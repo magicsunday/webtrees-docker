@@ -20,6 +20,11 @@
 #                  workflow-launch time.
 #   GH_TOKEN       Inherited from the workflow step; required by
 #                  every gh CLI call.
+#   AUTO_BUMP_SIGNOFF
+#                  Name and commit address of the token owner, as
+#                  `Name <address>`. The bump commit is authored by
+#                  that account and needs its sign-off for the DCO
+#                  check.
 #
 # Exit codes:
 #   0  Bump succeeded (PR opened + merged-via-auto-merge OR no-op
@@ -41,6 +46,7 @@ set -euo pipefail
 # GITHUB_REPOSITORY is a default GitHub Actions env var; the shared
 # push-remote helper reads it.
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY env var is required}"
+: "${AUTO_BUMP_SIGNOFF:?AUTO_BUMP_SIGNOFF env var is required}"
 
 # shellcheck source=scripts/lib/auto-bump-lib.sh
 source "$(dirname "$0")/../lib/auto-bump-lib.sh"
