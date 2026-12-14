@@ -76,16 +76,32 @@ The 2.1 line is set up in the browser only. The headless bootstrap
 (`WT_ADMIN_USER`) and the SMTP variables (`WT_SMTP_*`) need 2.2 or
 later, because 2.1 has no command line.
 
-A 2.1 `app` volume that answers every request with a fatal error about
-`Webtrees::new()` still holds a front controller that does not fit the
-line. Remove that volume, so the next start seeds it again. The database
-and media volumes stay.
+A 2.1 installation that answers every request with a fatal error about
+`Webtrees::new()` holds a front controller that does not fit the line.
+Replacing the shipped code, as described below, repairs it.
 
-The 2.1 → 2.2 upgrade is a standard webtrees major bump: stop the
-stack, point the image tag and `WEBTREES_VERSION` at 2.2, remove the
-`app` volume as described above, then bring the stack back up.
-Webtrees migrates the database schema on the first request, so back up
-`<project>_database` first if the data matters to you.
+The 2.1 → 2.2 upgrade is a standard webtrees major bump. Point the image
+tag and `WEBTREES_VERSION` at 2.2, then replace the shipped code.
+Webtrees migrates the database schema on the first request.
+
+### Replacing the shipped code
+
+The `app` volume holds the webtrees code and also `data/`, with
+`config.ini.php` and, for a SQLite installation, the database. Back up
+the database and `data/` first, then remove the code only:
+
+```bash
+docker compose pull
+docker compose down
+docker run --rm -v "$(basename "$PWD")_app:/app" alpine \
+  rm -rf /app/vendor /app/public /app/composer.json /app/composer.lock \
+  /app/.webtrees-bundled-version
+docker compose up -d
+```
+
+The next start seeds the code from the image and keeps `data/`. Modules
+you added by hand below `vendor/` are removed with the code, so copy them
+out before.
 
 ## Related
 
