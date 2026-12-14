@@ -76,7 +76,7 @@ docker run --rm \
     -e "WEBTREES_INSTALLER_MANIFEST_DIR=/dev-cfg" \
     -e "HOME=/tmp" \
     python:3.13-slim sh -c '
-        cp -r /app-src /tmp/app
+        cp -R /app-src /tmp/app
         cd /tmp/app
         # Keep pip stdout quiet but route stderr through so a network
         # outage / broken pyproject surfaces with context instead of a

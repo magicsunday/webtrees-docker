@@ -32,8 +32,8 @@ trap cleanup EXIT
 # can resolve $enforce_https without booting the image's entrypoint.
 prepare_test_tree() {
     cleanup_dir=$(mktemp -d)
-    cp -r "$ROOTFS_NGINX/conf.d" "$cleanup_dir/"
-    cp -r "$ROOTFS_NGINX/includes" "$cleanup_dir/"
+    cp -R "$ROOTFS_NGINX/conf.d" "$cleanup_dir/"
+    cp -R "$ROOTFS_NGINX/includes" "$cleanup_dir/"
     cat > "$cleanup_dir/conf.d/00-variables.conf" <<EOF
 map \$host \$enforce_https {
     default "TRUE";

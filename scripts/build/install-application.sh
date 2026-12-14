@@ -24,7 +24,7 @@ copy_application_files() {
         exit 1
     fi
 
-    cp -r "${APP_DIR}"/../setup/public/* "${APP_DIR}"/public
+    cp -R "${APP_DIR}"/../setup/public/* "${APP_DIR}"/public
 
     # Pick the composer manifest matching the env's WEBTREES_VERSION
     # major.minor — same shape as the Dockerfile (webtrees-build /
@@ -36,11 +36,11 @@ copy_application_files() {
         log_error "no composer manifest for WEBTREES_VERSION=${WEBTREES_VERSION} (expected ${manifest})"
         exit 1
     fi
-    cp -r "${manifest}" "${APP_DIR}/composer.json"
+    cp -R "${manifest}" "${APP_DIR}/composer.json"
 
     # Patches consumed by cweagans/composer-patches must sit next to
     # composer.json — paths in composer.json's extra.patches are relative to it.
-    cp -r "${APP_DIR}"/../setup/patches "${APP_DIR}"/patches
+    cp -R "${APP_DIR}"/../setup/patches "${APP_DIR}"/patches
 }
 
 # Application installation

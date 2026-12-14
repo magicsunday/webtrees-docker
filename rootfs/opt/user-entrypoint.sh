@@ -92,7 +92,7 @@ setup_user_environment() {
     # Copy mounted SSH files if they exist
     if [ -d /root/.ssh ]; then
         if [ "${HOME_DIR}" != "/root" ]; then
-            if ! cp -r /root/.ssh "${HOME_DIR}"; then
+            if ! cp -R /root/.ssh "${HOME_DIR}"; then
                 log_error "Failed to copy SSH files"
                 return 1
             fi
