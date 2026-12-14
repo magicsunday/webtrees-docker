@@ -1274,18 +1274,16 @@ test_bootstrap_schema_migration_seeds_default_rows() {
     log=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
         -c 'cat /v/.bootstrap-stub.log 2>/dev/null || true')
 
-    # One stub line is one php invocation. A second process would not
-    # share the container and connection this entrypoint just opened.
-    local migration_line=""
-    local line
-    while IFS= read -r line; do
-        if [[ "$line" == *updateSchema* ]]; then
-            migration_line="$line"
-            break
-        fi
-    done <<<"$log"
-
-    if [[ "$migration_line" == *updateSchema*seedDatabase* ]]; then
+    # The stub logs each php invocation as a PHP-STUB line followed by the
+    # lines of its arguments, and the -r script spans several lines. Both calls
+    # have to sit in the same -r invocation, because a second process would not
+    # share the bootstrapped container and connection.
+    if awk '
+        /^PHP-STUB/ { inside = ($0 ~ / -r( |$)/); seen = 0 }
+        inside && /->updateSchema\(/ { seen = 1 }
+        inside && seen && /->seedDatabase\(\);/ { found = 1 }
+        END { exit !found }
+    ' <<<"$log"; then
         results+=("PASS  $name")
         pass=$((pass + 1))
     else
