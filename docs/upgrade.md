@@ -77,31 +77,23 @@ The 2.1 line is set up in the browser only. The headless bootstrap
 later, because 2.1 has no command line.
 
 A 2.1 installation that answers every request with a fatal error about
-`Webtrees::new()` holds a front controller that does not fit the line.
-Replacing the shipped code, as described below, repairs it.
-
-The 2.1 → 2.2 upgrade is a standard webtrees major bump. Point the image
-tag and `WEBTREES_VERSION` at 2.2, then replace the shipped code.
-Webtrees migrates the database schema on the first request.
-
-### Replacing the shipped code
-
-The `app` volume holds the webtrees code and also `data/`, with
-`config.ini.php` and, for a SQLite installation, the database. Back up
-the database and `data/` first, then remove the code only:
+`Webtrees::new()` never finished its setup. Fetch the current image and
+remove the `app` volume, so the next start seeds it again:
 
 ```bash
 docker compose pull
 docker compose down
-docker run --rm -v "$(basename "$PWD")_app:/app" alpine \
-  rm -rf /app/vendor /app/public /app/composer.json /app/composer.lock \
-  /app/.webtrees-bundled-version
+docker volume rm "<project>_app"
 docker compose up -d
 ```
 
-The next start seeds the code from the image and keeps `data/`. Modules
-you added by hand below `vendor/` are removed with the code, so copy them
-out before.
+`docker volume ls` shows the name of the volume.
+
+Pointing the image at 2.2 does not upgrade a working 2.1 installation,
+because the `app` volume keeps the old code. That volume also holds
+`data/`, with `config.ini.php` and, for a SQLite installation, the
+database, so removing it loses them. A way to upgrade that keeps them is
+tracked in [issue 300](https://github.com/magicsunday/webtrees-docker/issues/300).
 
 ## Related
 
