@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 from datetime import datetime
 from io import StringIO
 from pathlib import Path
@@ -1198,7 +1199,7 @@ def test_print_banner_includes_what_next_section() -> None:
 def test_wait_for_phpfpm_seed_raises_actionable_error_on_timeout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """When /var/www/html/index.php never appears within the poll
+    """When the front controller never appears within the poll
     window, the wait raises a StackError that names BOTH the slow-seed
     AND the reused-incomplete-volume diagnoses + the docker-volume-rm
     recovery command. Pins issue #124's actionable-error contract:
@@ -1218,3 +1219,40 @@ def test_wait_for_phpfpm_seed_raises_actionable_error_on_timeout(
     ):
         with pytest.raises(StackError, match=r"docker volume rm.*<project>_app"):
             _wait_for_phpfpm_seed(work_dir=tmp_path)
+
+
+def test_wait_for_phpfpm_seed_probes_the_front_controller_of_the_image(
+    tmp_path: Path, image_front_controller: str,
+) -> None:
+    """The seed probe must ask for a file the image really ships."""
+    from webtrees_installer.flow import _wait_for_phpfpm_seed
+
+    import subprocess as _sp
+    done = _sp.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
+    with patch("webtrees_installer.flow.run_docker", return_value=done) as docker:
+        _wait_for_phpfpm_seed(work_dir=tmp_path)
+
+    assert docker.call_args.args[0][-1] == image_front_controller
+
+
+def test_import_demo_tree_calls_the_webtrees_command_line(
+    tmp_path: Path, image_front_controller: str,
+) -> None:
+    """Both commands run the front controller of the image, and the tree is
+    created with the title that `tree --create` requires."""
+    from webtrees_installer.flow import _import_demo_tree
+
+    import subprocess as _sp
+    done = _sp.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
+    with patch("webtrees_installer.flow.run_docker", return_value=done) as docker:
+        _import_demo_tree(work_dir=tmp_path, gedcom_path=tmp_path / "demo.ged")
+
+    commands = [
+        shlex.split(call.args[0][-1])
+        for call in docker.call_args_list
+        if call.args[0][-1].startswith("php ")
+    ]
+    assert commands == [
+        ["php", image_front_controller, "tree", "--create", "demo", "--title=Demo"],
+        ["php", image_front_controller, "tree-import", "demo", "/tmp/demo.ged"],
+    ]

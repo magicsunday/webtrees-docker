@@ -1229,3 +1229,12 @@ def test_render_invalid_db_type_rejected(
     )
     with pytest.raises(ValueError, match="db_type"):
         render_files(input_model=inp, target_dir=tmp_path)
+
+
+def test_render_makefile_cli_runs_the_front_controller_of_the_image(
+    tmp_path: Path, standalone_core: RenderInput, image_front_controller: str,
+) -> None:
+    render_files(input_model=standalone_core, target_dir=tmp_path)
+
+    makefile = (tmp_path / "Makefile").read_text()
+    assert f"phpfpm php {image_front_controller} $$ARGS" in makefile

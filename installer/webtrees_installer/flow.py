@@ -1352,12 +1352,15 @@ def _write_demo_gedcom(*, work_dir: Path, seed: int) -> Path:
     return out
 
 
+# Front controller of the runtime image, also its command line entry point.
+_FRONT_CONTROLLER = "/var/www/html/public/index.php"
+
 _PHPFPM_SEED_TIMEOUT_S = 60
 _PHPFPM_SEED_POLL_INTERVAL_S = 2
 
 
 def _wait_for_phpfpm_seed(*, work_dir: Path) -> None:
-    """Poll until `/var/www/html/index.php` exists inside the phpfpm
+    """Poll until the front controller exists inside the phpfpm
     container, or raise StackError on deadline.
 
     `bring_up` blocks on nginx health but nginx's healthcheck is
@@ -1368,12 +1371,12 @@ def _wait_for_phpfpm_seed(*, work_dir: Path) -> None:
     reused-but-incomplete app volume (from a crashed prior install,
     a kill-9 during seed, etc.) or a slow disk it has not (issue
     #124). Without this poll, the next step reports the opaque
-    `Could not open input file: /var/www/html/index.php` and the
+    `Could not open input file` and the
     operator has no signal where the chain broke.
     """
     deadline = time.monotonic() + _PHPFPM_SEED_TIMEOUT_S
     probe = ["compose", "exec", "-T", "phpfpm",
-             "test", "-f", "/var/www/html/index.php"]
+             "test", "-f", _FRONT_CONTROLLER]
     while True:
         result = run_docker(probe, cwd=work_dir)
         if result.returncode == 0:
@@ -1385,7 +1388,7 @@ def _wait_for_phpfpm_seed(*, work_dir: Path) -> None:
                 f"  (a) First-run seed in progress on a slow disk — "
                 f"check `docker compose logs phpfpm` for entrypoint errors.\n"
                 f"  (b) The `<project>_app` volume from a previous install "
-                f"is missing /var/www/html/index.php (crashed install, "
+                f"is missing {_FRONT_CONTROLLER} (crashed install, "
                 f"interrupted seed). To recover: stop the stack, "
                 f"`docker volume rm <project>_app`, re-run the wizard."
             )
@@ -1397,7 +1400,7 @@ def _import_demo_tree(*, work_dir: Path, gedcom_path: Path) -> None:
 
     Mirrors the spec's Demo-Tree import flow:
         docker compose cp demo.ged phpfpm:/tmp/demo.ged
-        docker compose exec phpfpm sh -c "php /var/www/html/index.php tree --create demo"
+        docker compose exec phpfpm sh -c "... tree --create demo --title=Demo"
         docker compose exec phpfpm sh -c "... tree-import demo /tmp/demo.ged"
 
     Polls for the phpfpm app-volume seed first (issue #124) so a slow
@@ -1409,9 +1412,9 @@ def _import_demo_tree(*, work_dir: Path, gedcom_path: Path) -> None:
     import_steps = [
         ["compose", "cp", str(gedcom_path), "phpfpm:/tmp/demo.ged"],
         ["compose", "exec", "-T", "phpfpm", "su", "www-data", "-s", "/bin/sh", "-c",
-         "php /var/www/html/index.php tree --create demo"],
+         f"php {_FRONT_CONTROLLER} tree --create demo --title=Demo"],
         ["compose", "exec", "-T", "phpfpm", "su", "www-data", "-s", "/bin/sh", "-c",
-         "php /var/www/html/index.php tree-import demo /tmp/demo.ged"],
+         f"php {_FRONT_CONTROLLER} tree-import demo /tmp/demo.ged"],
     ]
     for step in import_steps:
         result = run_docker(step, cwd=work_dir)
