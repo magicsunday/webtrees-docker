@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import re
-import shlex
 from datetime import datetime
 from io import StringIO
 from pathlib import Path
@@ -1240,8 +1239,11 @@ def _run_demo_import(
 ) -> tuple[list[str], bool]:
     """Run `_import_demo_tree` against a fake Docker.
 
-    Returns every step it sent, the compose copy as `cp` and a webtrees command
-    as its command line, together with the result."""
+    Returns the steps it sent after the seed probe, the compose copy as `cp` and
+    a webtrees command as its command line, together with the result. A refused
+    create arrives on stderr, as the console writes an uncaught database error.
+    The fake also lists an unfinished demo tree, so an implementation that trusts
+    that listing is seen to import over it."""
     from webtrees_installer.flow import _import_demo_tree
 
     import subprocess as _sp
@@ -1254,9 +1256,12 @@ def _run_demo_import(
             return _sp.CompletedProcess(args=args, returncode=0, stdout="", stderr="")
         command = args[-1]
         steps.append(command)
+        if "tree-list" in command:
+            listing = '[{"name": "demo", "imported": "no"}]'
+            return _sp.CompletedProcess(args=args, returncode=0, stdout=listing, stderr="")
         if "tree --create" in command:
             return _sp.CompletedProcess(
-                args=args, returncode=create_exit, stdout=create_output, stderr="",
+                args=args, returncode=create_exit, stdout="", stderr=create_output,
             )
         failed = import_exit if "tree-import" in command else 0
         return _sp.CompletedProcess(args=args, returncode=failed, stdout="", stderr="import broke")
@@ -1289,8 +1294,10 @@ def test_import_demo_tree_calls_the_webtrees_command_line(
         # MariaDB, as the console wraps it
         "SQLSTATE[23000]: Integrity constraint\n  violation: 1062 Duplicate entry 'demo'",
         "SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed",
+        # the command's own check, which a later webtrees release performs
+        '[ERROR] A tree with the name "demo" already exists.',
     ],
-    ids=["mariadb", "sqlite"],
+    ids=["mariadb", "sqlite", "command"],
 )
 def test_import_demo_tree_leaves_an_existing_demo_tree_alone(
     tmp_path: Path, refusal: str,
