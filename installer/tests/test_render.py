@@ -336,6 +336,43 @@ def test_render_pretty_urls_on_writes_rewrite_urls_one_traefik(
     assert compose["services"]["phpfpm"]["environment"]["WEBTREES_REWRITE_URLS"] == "1"
 
 
+@pytest.mark.parametrize(
+    ("enforce_https", "expected_url"),
+    [
+        (True, "https://webtrees.example.com"),
+        (False, "http://webtrees.example.com"),
+    ],
+)
+def test_render_traefik_sets_base_url_from_domain_and_scheme(
+    tmp_path: Path, catalog: Catalog, enforce_https: bool, expected_url: str,
+) -> None:
+    """Traefik mode knows the public host name, so the base URL is rendered from it."""
+    inp = RenderInput(
+        edition="core",
+        proxy_mode="traefik",
+        app_port=None,
+        domain="webtrees.example.com",
+        admin_bootstrap=True,
+        admin_user="admin",
+        admin_email="admin@example.org",
+        catalog=catalog,
+        generated_at=datetime(2026, 5, 12, 12, 0, 0),
+        enforce_https=enforce_https,
+    )
+    render_files(input_model=inp, target_dir=tmp_path)
+    compose = yaml.safe_load((tmp_path / "compose.yaml").read_text())
+    assert compose["services"]["phpfpm"]["environment"]["WEBTREES_BASE_URL"] == expected_url
+
+
+def test_render_standalone_omits_base_url(
+    tmp_path: Path, standalone_core: RenderInput,
+) -> None:
+    """Standalone mode only knows a host port, not the address visitors use."""
+    render_files(input_model=standalone_core, target_dir=tmp_path)
+    compose = yaml.safe_load((tmp_path / "compose.yaml").read_text())
+    assert "WEBTREES_BASE_URL" not in compose["services"]["phpfpm"]["environment"]
+
+
 def test_render_traefik_with_custom_network(tmp_path: Path, catalog: Catalog) -> None:
     """Custom traefik_network propagates to both network name and docker.network label."""
     inp = RenderInput(

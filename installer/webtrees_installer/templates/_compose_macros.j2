@@ -24,7 +24,7 @@ ENFORCE_HTTPS: "${ENFORCE_HTTPS:-FALSE}"
 {%- endmacro -%}
 
 
-{%- macro phpfpm_environment(use_external_db, db_type, webtrees_version, pretty_urls, admin_bootstrap, admin_user, admin_email) -%}
+{%- macro phpfpm_environment(use_external_db, db_type, webtrees_version, pretty_urls, admin_bootstrap, admin_user, admin_email, base_url='') -%}
 ENVIRONMENT: production
 {{ enforce_https_env_line() }}
 WEBTREES_VERSION: "{{ webtrees_version }}"
@@ -54,6 +54,9 @@ MARIADB_PASSWORD_FILE: /secrets/mariadb_password
 MARIADB_DATABASE: webtrees
 {%- endif %}
 WEBTREES_REWRITE_URLS: "{% if pretty_urls %}1{% else %}0{% endif %}"
+{%- if base_url %}
+WEBTREES_BASE_URL: "{{ base_url }}"
+{%- endif %}
 {%- if admin_bootstrap %}
 WT_ADMIN_USER: "{{ admin_user }}"
 WT_ADMIN_EMAIL: "{{ admin_email }}"

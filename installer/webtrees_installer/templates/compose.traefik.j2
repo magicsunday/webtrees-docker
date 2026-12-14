@@ -85,6 +85,7 @@ services:
                 admin_bootstrap=admin_bootstrap,
                 admin_user=admin_user,
                 admin_email=admin_email,
+                base_url=base_url,
             ) | indent(12) }}
         {{ m.phpfpm_healthcheck() | indent(8) }}
         volumes:
