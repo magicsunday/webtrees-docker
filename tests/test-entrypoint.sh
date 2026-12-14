@@ -1330,7 +1330,7 @@ assert_bootstrap_refuses_2_1() {
         -c 'cat /v/.bootstrap-stub.log; ls -a /v')
 
     if grep -q '^exit=1$' <<<"$out" \
-        && grep -q 'needs webtrees 2.2' <<<"$out" \
+        && grep -q 'headless bootstrap needs webtrees 2.2' <<<"$out" \
         && ! grep -q 'PHP-STUB' <<<"$state" \
         && ! grep -qx '.webtrees-bootstrapped' <<<"$state"; then
         results+=("PASS  $name")
@@ -1377,11 +1377,42 @@ test_smtp_prefs_refuses_2_1() {
         -c '/docker-entrypoint.sh true 2>&1; echo "exit=$?"' 2>&1)
     set -e
 
-    if grep -q '^exit=1$' <<<"$out" && grep -q 'needs webtrees 2.2' <<<"$out"; then
+    if grep -q '^exit=1$' <<<"$out" && grep -q 'WT_SMTP_HOST needs webtrees 2.2' <<<"$out"; then
         results+=("PASS  $name")
         pass=$((pass + 1))
     else
         results+=("FAIL  $name — expected a refusal, output=$(tail -3 <<<"$out" | tr '\n' '|')")
+        fail=$((fail + 1))
+    fi
+
+    vol_rm "$vol"
+}
+
+# A 2.1 container that asks for neither is set up in the browser and has to boot.
+test_plain_2_1_tree_boots() {
+    local name="boot: a webtrees 2.1 volume starts when nothing needs the command line"
+    local vol
+    vol=$(mk_vol) || vol_create_failed "$name" || return
+    vol_prep "$vol" 'mkdir -p /v/public /v/data && touch /v/public/index.php /v/data/config.ini.php && echo "2.1.27" > /v/.webtrees-bundled-version'
+
+    local out
+    set +e
+    out=$(docker run --rm \
+        -v "$vol:/var/www/html" \
+        -v "${ENTRYPOINT_SRC}:/docker-entrypoint.sh:ro" \
+        -e WEBTREES_AUTO_SEED=false \
+        -e ENVIRONMENT=production \
+        "${PHP_ENV[@]}" \
+        --entrypoint=/bin/sh \
+        "$IMAGE" \
+        -c '/docker-entrypoint.sh true 2>&1; echo "exit=$?"' 2>&1)
+    set -e
+
+    if grep -q '^exit=0$' <<<"$out" && ! grep -q 'needs webtrees 2.2' <<<"$out"; then
+        results+=("PASS  $name")
+        pass=$((pass + 1))
+    else
+        results+=("FAIL  $name — expected a clean start, output=$(tail -3 <<<"$out" | tr '\n' '|')")
         fail=$((fail + 1))
     fi
 
@@ -1501,6 +1532,7 @@ main() {
     test_bootstrap_refuses_installed_2_1_tree
     test_bootstrap_refuses_unmarked_2_1_image
     test_smtp_prefs_refuses_2_1
+    test_plain_2_1_tree_boots
     test_front_controller_serves_2_1
     test_front_controller_serves_2_2
 
