@@ -1391,7 +1391,7 @@ test_smtp_prefs_refuses_2_1() {
 # Runs the image's front controller against a stand-in for each webtrees line,
 # once through the web server SAPI and once on the command line.
 assert_front_controller() {
-    local name="$1" line="$2" expected_web="$3" expected_cli="$4"
+    local name="$1" line="$2" expected_web="$3" expected_cli="$4" expected_error="$5"
     local vol
     vol=$(mk_vol) || vol_create_failed "$name" || return
     docker run --rm -i --entrypoint=/bin/sh -v "$vol:/t" -e LINE="$line" "$IMAGE" -c '
@@ -1401,8 +1401,9 @@ assert_front_controller() {
             echo "<?php namespace Fisharebest\\Webtrees; final class Webtrees {"
             if [ "$LINE" = 2.1 ]; then
                 echo "public const VERSION = \"2.1.27\";"
-                echo "public function bootstrap(): self { return \$this; }"
-                echo "public function httpRequest(): void { echo \"web-2.1\"; }"
+                echo "private bool \$booted = false;"
+                echo "public function bootstrap(): self { \$this->booted = true; return \$this; }"
+                echo "public function httpRequest(): void { echo \$this->booted ? \"web-2.1\" : \"unbooted\"; }"
                 echo "public function cliRequest(): void {}"
             else
                 echo "public const VERSION = \"2.2.6\";"
@@ -1422,12 +1423,15 @@ assert_front_controller() {
             sleep 1
         done
         echo "web=$web"
-        cli=$(php /t/public/index.php 2>&1)
+        cli=$(php /t/public/index.php 2>/tmp/cli-errors)
         echo "cli=$cli rc=$?"
+        echo "err=$(cat /tmp/cli-errors)"
     ' 2>&1)
     set -e
 
-    if grep -qx "web=$expected_web" <<<"$out" && grep -qx "cli=$expected_cli" <<<"$out"; then
+    if grep -qx "web=$expected_web" <<<"$out" \
+        && grep -qx "cli=$expected_cli" <<<"$out" \
+        && grep -qx "err=$expected_error" <<<"$out"; then
         results+=("PASS  $name")
         pass=$((pass + 1))
     else
@@ -1440,12 +1444,12 @@ assert_front_controller() {
 
 test_front_controller_serves_2_1() {
     assert_front_controller "front controller: serves webtrees 2.1 and fails its command line" \
-        2.1 "web-2.1" "webtrees 2.1 has no command line rc=1"
+        2.1 "web-2.1" " rc=1" "webtrees 2.1 has no command line"
 }
 
 test_front_controller_serves_2_2() {
     assert_front_controller "front controller: dispatches webtrees 2.2 through run()" \
-        2.2 "web-2.2" "cli-2.2 rc=0"
+        2.2 "web-2.2" "cli-2.2 rc=0" ""
 }
 
 main() {
