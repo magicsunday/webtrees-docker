@@ -351,6 +351,20 @@ setup_webtrees_bootstrap() {
     # the shellcheck disable on SC2016 applies to both invocations.
     local config_ini_rc=0
     if [[ -n "${SQLITE_DBNAME:-}" ]]; then
+        # A path would leave data/, and public/ next to it is served to anyone.
+        if [[ ! "${SQLITE_DBNAME}" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]]; then
+            log_error "SQLITE_DBNAME must be a file name of letters, digits, dot, underscore or hyphen, not a path"
+            return 1
+        fi
+
+        # webtrees cannot connect to a database file that does not exist yet.
+        # shellcheck disable=SC2016  # inner shell expands $1 from positional args
+        if ! su www-data -s /bin/sh -c 'touch "/var/www/html/data/$1.sqlite"' \
+            webtrees-cli "${SQLITE_DBNAME}"; then
+            log_error "Cannot create the SQLite database file data/${SQLITE_DBNAME}.sqlite"
+            return 1
+        fi
+
         # shellcheck disable=SC2016
         su www-data -s /bin/sh -c '
             case "$4" in
