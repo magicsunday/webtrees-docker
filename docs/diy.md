@@ -199,8 +199,10 @@ What the `phpfpm` entrypoint actually does on each boot, in order
    path config.ini.php already exists from step 2, so SMTP rows
    land on first boot. On the browser-setup path config.ini.php
    doesn't exist until the operator finishes the wizard, so the
-   first SMTP write is deferred to the boot AFTER that — the
-   `WT_SMTP_HOST` env can be present from day one without error.
+   first SMTP write is deferred to the boot AFTER that. With
+   webtrees 2.2 or later the `WT_SMTP_HOST` env can be present from
+   day one without error. A 2.1 container with `WT_SMTP_HOST` set
+   stops with an error.
 
 To force a fresh seed (e.g. after a catastrophic data loss), wipe
 the `app:` volume entirely. The marker file controls the seed
