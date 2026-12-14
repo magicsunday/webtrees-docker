@@ -121,6 +121,7 @@ def render_files(*, input_model: RenderInput, target_dir: Path) -> None:
         "generated_at": input_model.generated_at.isoformat(),
         "traefik_network": input_model.traefik_network,
         "enforce_https": input_model.enforce_https,
+        "base_url": _base_url(input_model),
         "pretty_urls": input_model.pretty_urls,
         "db_type": input_model.db_type,
         "use_external_db": input_model.use_external_db,
@@ -160,6 +161,20 @@ def render_files(*, input_model: RenderInput, target_dir: Path) -> None:
             (target_dir / "Makefile", makefile_text),
         ]
     )
+
+
+def _base_url(input_model: RenderInput) -> str:
+    """Return the public base URL, or an empty string when it cannot be known.
+
+    Only the traefik proxy mode is told the host name that visitors use. The
+    standalone mode knows a host port alone, so it leaves the base URL unset.
+    """
+    if input_model.proxy_mode != "traefik":
+        return ""
+
+    scheme = "https" if input_model.enforce_https else "http"
+
+    return f"{scheme}://{input_model.domain}"
 
 
 def _validate(input_model: RenderInput) -> None:

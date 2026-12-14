@@ -245,6 +245,8 @@ setup_webtrees_dist() {
 #   WT_ADMIN_REAL_NAME     real name (default: same as username)
 #   MARIADB_HOST/PORT/USER/PASSWORD/DATABASE for the DB connection
 #   WEBTREES_TABLE_PREFIX  table prefix (default: wt_)
+#   WEBTREES_BASE_URL      public base URL for absolute links, http(s) only
+#                          (default: unset, config-ini keeps its own default)
 #
 # Schema migration: no CLI command exists; the canonical path is the HTTP
 # UpdateDatabaseSchema middleware. We invoke MigrationService::updateSchema
@@ -301,8 +303,17 @@ setup_webtrees_bootstrap() {
         0|false|FALSE) rewrite_urls_token="norewrite" ;;
     esac
 
+    # Base URL: webtrees builds absolute links from it, in mails for example.
+    # Only an http(s) URL without whitespace is accepted, so the value reaches
+    # the config file as one clean token. Unset keeps the config-ini default.
+    local base_url="${WEBTREES_BASE_URL:-}"
+    if [[ -n "$base_url" ]] && [[ ! "$base_url" =~ ^https?://[^[:space:]]+$ ]]; then
+        log_error "WEBTREES_BASE_URL must start with http:// or https:// and contain no whitespace"
+        return 1
+    fi
+
     log_success "Writing config.ini.php via webtrees config-ini"
-    # Values pass to the inner shell as positional args ($1..$8) rather
+    # Values pass to the inner shell as positional args rather
     # than being string-substituted into the -c body. A literal `'` or
     # any shell metacharacter in MARIADB_PASSWORD, table prefix, etc.
     # is therefore safe — the inner shell receives the value as a
@@ -334,12 +345,14 @@ setup_webtrees_bootstrap() {
                 --dbtype=sqlite \
                 --dbname="$2" \
                 --tblpfx="$3" \
-                $rewrite_flag
+                $rewrite_flag \
+                ${5:+"--base-url=$5"}
         ' webtrees-cli \
             "${launcher}" \
             "${SQLITE_DBNAME}" \
             "${WEBTREES_TABLE_PREFIX:-wt_}" \
-            "${rewrite_urls_token}" || config_ini_rc=$?
+            "${rewrite_urls_token}" \
+            "${base_url}" || config_ini_rc=$?
     else
         # shellcheck disable=SC2016
         su www-data -s /bin/sh -c '
@@ -356,7 +369,8 @@ setup_webtrees_bootstrap() {
                 --dbuser="$5" \
                 --dbpass="$6" \
                 --tblpfx="$7" \
-                $rewrite_flag
+                $rewrite_flag \
+                ${9:+"--base-url=$9"}
         ' webtrees-cli \
             "${launcher}" \
             "${MARIADB_HOST:-db}" \
@@ -365,7 +379,8 @@ setup_webtrees_bootstrap() {
             "${MARIADB_USER:-webtrees}" \
             "${MARIADB_PASSWORD}" \
             "${WEBTREES_TABLE_PREFIX:-wt_}" \
-            "${rewrite_urls_token}" || config_ini_rc=$?
+            "${rewrite_urls_token}" \
+            "${base_url}" || config_ini_rc=$?
     fi
     if [[ $config_ini_rc -ne 0 ]]; then
         log_error "webtrees config-ini failed (rc=$config_ini_rc) — marker not set, will retry on next start"

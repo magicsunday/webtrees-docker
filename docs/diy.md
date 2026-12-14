@@ -62,6 +62,7 @@ them explicitly).
 | `ENFORCE_HTTPS` | no (default `FALSE`) | When `TRUE`, webtrees emits 301 redirects from http to https. Trust gate via `X-Forwarded-Proto: https` from a trusted proxy. |
 | `ENVIRONMENT` | no (default `production`) | Sets webtrees' debug behaviour. Use `development` only behind firewalls. |
 | `WEBTREES_REWRITE_URLS` | no (default `0`) | `1` activates webtrees' pretty-URLs feature. **Effective only on the headless-bootstrap path** (when `WT_ADMIN_USER` is set); operators relying on webtrees' browser setup wizard configure pretty-URLs in the UI instead. |
+| `WEBTREES_BASE_URL` | no (default unset) | Public base URL such as `https://wt.example.com`, written to `base_url` in `config.ini.php`. **Effective only on the headless-bootstrap path** (when `WT_ADMIN_USER` is set). Must start with `http://` or `https://`. |
 
 Headless admin-bootstrap (writes `config.ini.php`, runs the schema
 migration, creates an admin user — wizard-default behaviour). Setting

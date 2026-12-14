@@ -902,6 +902,121 @@ test_bootstrap_pretty_urls_unset_omits_flag() {
     vol_rm "$vol"
 }
 
+# Runs the headless bootstrap against the php stub with the source-tree
+# entrypoint and prints the stub's argv log. The published image does not
+# know WEBTREES_BASE_URL yet, so the overlay is required. Extra arguments
+# are passed to `docker run` (for example `-e NAME=value`).
+bootstrap_stub_log() {
+    local vol="$1" stub="$2"
+    shift 2
+
+    docker run --rm \
+        -v "$vol:/var/www/html" \
+        -v "$ENTRYPOINT_SRC:/docker-entrypoint.sh:ro" \
+        -e WEBTREES_AUTO_SEED=false \
+        -e ENVIRONMENT=production \
+        -e WT_ADMIN_USER=admin \
+        -e WT_ADMIN_EMAIL=admin@example.org \
+        -e WT_ADMIN_PASSWORD=test1234 \
+        -e MARIADB_HOST=db \
+        -e MARIADB_USER=webtrees \
+        -e MARIADB_DATABASE=webtrees \
+        -e MARIADB_PASSWORD=webtrees \
+        "$@" \
+        "${PHP_ENV[@]}" \
+        --entrypoint=/docker-entrypoint.sh \
+        "$stub" \
+        true >/dev/null 2>&1 || true
+
+    docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
+        -c 'cat /v/.bootstrap-stub.log 2>/dev/null || true'
+}
+
+test_bootstrap_base_url_forwards_flag() {
+    local name="bootstrap: WEBTREES_BASE_URL forwards --base-url to config-ini"
+    local vol stub log
+    vol=$(mk_vol) || vol_create_failed "$name" || return
+    stub=$(build_stub_image)
+    bootstrap_prep_volume "$vol"
+
+    log=$(bootstrap_stub_log "$vol" "$stub" -e WEBTREES_BASE_URL=https://wt.example.com)
+
+    if grep -q 'config-ini' <<<"$log" \
+        && grep -qE -- '(^| )--base-url=https://wt\.example\.com( |$)' <<<"$log"; then
+        results+=("PASS  $name")
+        pass=$((pass + 1))
+    else
+        results+=("FAIL  $name — --base-url not in config-ini argv, log=$(head -3 <<<"$log")")
+        fail=$((fail + 1))
+    fi
+
+    vol_rm "$vol"
+}
+
+test_bootstrap_base_url_forwards_flag_sqlite() {
+    local name="bootstrap: WEBTREES_BASE_URL forwards --base-url on the SQLite branch"
+    local vol stub log
+    vol=$(mk_vol) || vol_create_failed "$name" || return
+    stub=$(build_stub_image)
+    bootstrap_prep_volume "$vol"
+
+    log=$(bootstrap_stub_log "$vol" "$stub" \
+        -e SQLITE_DBNAME=webtrees \
+        -e WEBTREES_BASE_URL=https://wt.example.com)
+
+    if grep -qE -- '(^| )--dbtype=sqlite( |$)' <<<"$log" \
+        && grep -qE -- '(^| )--base-url=https://wt\.example\.com( |$)' <<<"$log"; then
+        results+=("PASS  $name")
+        pass=$((pass + 1))
+    else
+        results+=("FAIL  $name — --base-url not in the sqlite config-ini argv, log=$(head -3 <<<"$log")")
+        fail=$((fail + 1))
+    fi
+
+    vol_rm "$vol"
+}
+
+test_bootstrap_base_url_unset_omits_flag() {
+    local name="bootstrap: WEBTREES_BASE_URL unset keeps config-ini default"
+    local vol stub log
+    vol=$(mk_vol) || vol_create_failed "$name" || return
+    stub=$(build_stub_image)
+    bootstrap_prep_volume "$vol"
+
+    log=$(bootstrap_stub_log "$vol" "$stub")
+
+    if grep -q 'config-ini' <<<"$log" \
+        && ! grep -qE -- '--base-url' <<<"$log"; then
+        results+=("PASS  $name")
+        pass=$((pass + 1))
+    else
+        results+=("FAIL  $name — base-url flag leaked despite WEBTREES_BASE_URL unset, log=$(head -3 <<<"$log")")
+        fail=$((fail + 1))
+    fi
+
+    vol_rm "$vol"
+}
+
+test_bootstrap_base_url_without_scheme_is_rejected() {
+    local name="bootstrap: WEBTREES_BASE_URL without http(s) scheme stops before config-ini"
+    local vol stub log
+    vol=$(mk_vol) || vol_create_failed "$name" || return
+    stub=$(build_stub_image)
+    bootstrap_prep_volume "$vol"
+
+    log=$(bootstrap_stub_log "$vol" "$stub" -e WEBTREES_BASE_URL=wt.example.com)
+
+    if ! grep -q 'config-ini' <<<"$log"; then
+        results+=("PASS  $name")
+        pass=$((pass + 1))
+    else
+        results+=("FAIL  $name — config-ini ran despite a malformed WEBTREES_BASE_URL, log=$(head -3 <<<"$log")")
+        fail=$((fail + 1))
+    fi
+
+    vol_rm "$vol"
+}
+
 # SMTP tests (#43). The happy-path that writes into site_setting needs
 # a running database + a seeded /var/www/html — those land in the smoke
 # matrix (build.yml), not in this fast suite. Here we cover the cheap
@@ -1160,6 +1275,10 @@ main() {
     test_bootstrap_pretty_urls_unset_omits_flag
     test_bootstrap_pretty_urls_accepts_lowercase_true_alias
     test_bootstrap_pretty_urls_unknown_value_falls_through
+    test_bootstrap_base_url_forwards_flag
+    test_bootstrap_base_url_forwards_flag_sqlite
+    test_bootstrap_base_url_unset_omits_flag
+    test_bootstrap_base_url_without_scheme_is_rejected
     test_smtp_prefs_noop_when_unset
     test_smtp_prefs_rejects_newline_injection
     test_smtp_prefs_rejects_malformed_port
