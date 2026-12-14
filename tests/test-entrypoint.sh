@@ -24,6 +24,7 @@ IMAGE="${TEST_IMAGE:-ghcr.io/magicsunday/webtrees-php:8.5}"
 # overlay and join the rest of the suite running against the published
 # entrypoint as-is.
 ENTRYPOINT_SRC="$(cd "$(dirname "$0")/.." && pwd)/rootfs/docker-entrypoint.sh"
+FRONT_CONTROLLER_SRC="$(cd "$(dirname "$0")/.." && pwd)/setup/public/index.php"
 
 # Env vars setup_php needs to find — keeps the test focused on the seed
 # state machine rather than tripping over unrelated configuration paths.
@@ -1295,6 +1296,158 @@ test_bootstrap_schema_migration_seeds_default_rows() {
     vol_rm "$vol"
 }
 
+# webtrees 2.1 has no command line, so the headless bootstrap and the SMTP
+# setup cannot work on that line. The seed marker names the installed line and
+# wins over WEBTREES_VERSION, which only names the line of the image.
+assert_bootstrap_refuses_2_1() {
+    local name="$1" prep="$2"
+    shift 2
+    local vol stub
+    vol=$(mk_vol) || vol_create_failed "$name" || return
+    stub=$(build_stub_image)
+    bootstrap_prep_volume "$vol"
+    vol_prep "$vol" "$prep"
+
+    local out
+    set +e
+    out=$(docker run --rm \
+        -v "$vol:/var/www/html" \
+        -v "$ENTRYPOINT_SRC:/docker-entrypoint.sh:ro" \
+        -e WEBTREES_AUTO_SEED=false \
+        -e ENVIRONMENT=production \
+        -e WT_ADMIN_USER=admin \
+        -e WT_ADMIN_PASSWORD=test1234 \
+        -e MARIADB_PASSWORD=webtrees \
+        "$@" \
+        "${PHP_ENV[@]}" \
+        --entrypoint=/bin/sh \
+        "$stub" \
+        -c '/docker-entrypoint.sh true 2>&1; echo "exit=$?"' 2>&1)
+    set -e
+
+    local state
+    state=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
+        -c 'cat /v/.bootstrap-stub.log; ls -a /v')
+
+    if grep -q '^exit=1$' <<<"$out" \
+        && grep -q 'needs webtrees 2.2' <<<"$out" \
+        && ! grep -q 'PHP-STUB' <<<"$state" \
+        && ! grep -qx '.webtrees-bootstrapped' <<<"$state"; then
+        results+=("PASS  $name")
+        pass=$((pass + 1))
+    else
+        results+=("FAIL  $name — expected a refusal before any php call, output=$(tail -3 <<<"$out" | tr '\n' '|')")
+        fail=$((fail + 1))
+    fi
+
+    vol_rm "$vol"
+}
+
+test_bootstrap_refuses_installed_2_1_tree() {
+    assert_bootstrap_refuses_2_1 \
+        "bootstrap: refuses a volume seeded with webtrees 2.1" \
+        'echo "2.1.27" > /v/.webtrees-bundled-version' \
+        -e WEBTREES_VERSION=2.2.6
+}
+
+test_bootstrap_refuses_unmarked_2_1_image() {
+    assert_bootstrap_refuses_2_1 \
+        "bootstrap: refuses a 2.1 image on an unmarked volume" \
+        'rm /v/.webtrees-bundled-version' \
+        -e WEBTREES_VERSION=2.1.27
+}
+
+test_smtp_prefs_refuses_2_1() {
+    local name="smtp: WT_SMTP_HOST on webtrees 2.1 is refused"
+    local vol
+    vol=$(mk_vol) || vol_create_failed "$name" || return
+    vol_prep "$vol" 'mkdir -p /v/public /v/data && touch /v/public/index.php /v/data/config.ini.php && echo "2.1.27" > /v/.webtrees-bundled-version'
+
+    local out
+    set +e
+    out=$(docker run --rm \
+        -v "$vol:/var/www/html" \
+        -v "${ENTRYPOINT_SRC}:/docker-entrypoint.sh:ro" \
+        -e WEBTREES_AUTO_SEED=false \
+        -e ENVIRONMENT=production \
+        -e WT_SMTP_HOST=relay.example.org \
+        "${PHP_ENV[@]}" \
+        --entrypoint=/bin/sh \
+        "$IMAGE" \
+        -c '/docker-entrypoint.sh true 2>&1; echo "exit=$?"' 2>&1)
+    set -e
+
+    if grep -q '^exit=1$' <<<"$out" && grep -q 'needs webtrees 2.2' <<<"$out"; then
+        results+=("PASS  $name")
+        pass=$((pass + 1))
+    else
+        results+=("FAIL  $name — expected a refusal, output=$(tail -3 <<<"$out" | tr '\n' '|')")
+        fail=$((fail + 1))
+    fi
+
+    vol_rm "$vol"
+}
+
+# Runs the image's front controller against a stand-in for each webtrees line,
+# once through the web server SAPI and once on the command line.
+assert_front_controller() {
+    local name="$1" line="$2" expected_web="$3" expected_cli="$4"
+    local vol
+    vol=$(mk_vol) || vol_create_failed "$name" || return
+    docker run --rm -i --entrypoint=/bin/sh -v "$vol:/t" -e LINE="$line" "$IMAGE" -c '
+        mkdir -p /t/public /t/vendor
+        cat > /t/public/index.php
+        {
+            echo "<?php namespace Fisharebest\\Webtrees; final class Webtrees {"
+            if [ "$LINE" = 2.1 ]; then
+                echo "public const VERSION = \"2.1.27\";"
+                echo "public function bootstrap(): self { return \$this; }"
+                echo "public function httpRequest(): void { echo \"web-2.1\"; }"
+                echo "public function cliRequest(): void {}"
+            else
+                echo "public const VERSION = \"2.2.6\";"
+                echo "public static function new(): self { return new self(); }"
+                echo "public function run(string \$sapi): int { echo \$sapi === \"cli\" ? \"cli-2.2\" : \"web-2.2\"; return 0; }"
+            fi
+            echo "}"
+        } > /t/vendor/autoload.php
+    ' < "$FRONT_CONTROLLER_SRC" >/dev/null
+
+    local out
+    set +e
+    out=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/t:ro" "$IMAGE" -c '
+        php -S 127.0.0.1:8099 -t /t/public >/dev/null 2>&1 &
+        for _ in 1 2 3 4 5 6 7 8 9 10; do
+            web=$(wget -qO- http://127.0.0.1:8099/ 2>/dev/null) && break
+            sleep 1
+        done
+        echo "web=$web"
+        cli=$(php /t/public/index.php 2>&1)
+        echo "cli=$cli rc=$?"
+    ' 2>&1)
+    set -e
+
+    if grep -qx "web=$expected_web" <<<"$out" && grep -qx "cli=$expected_cli" <<<"$out"; then
+        results+=("PASS  $name")
+        pass=$((pass + 1))
+    else
+        results+=("FAIL  $name — got $(tr '\n' '|' <<<"$out")")
+        fail=$((fail + 1))
+    fi
+
+    vol_rm "$vol"
+}
+
+test_front_controller_serves_2_1() {
+    assert_front_controller "front controller: serves webtrees 2.1 and fails its command line" \
+        2.1 "web-2.1" "webtrees 2.1 has no command line rc=1"
+}
+
+test_front_controller_serves_2_2() {
+    assert_front_controller "front controller: dispatches webtrees 2.2 through run()" \
+        2.2 "web-2.2" "cli-2.2 rc=0"
+}
+
 main() {
     if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
         printf "Image %s not found locally — build it first (make build).\n" "$IMAGE" >&2
@@ -1341,6 +1494,11 @@ main() {
     test_smtp_prefs_rejects_auth_user_without_password
     test_smtp_prefs_skips_when_db_not_initialised
     test_smtp_prefs_rejects_invalid_ssl_mode
+    test_bootstrap_refuses_installed_2_1_tree
+    test_bootstrap_refuses_unmarked_2_1_image
+    test_smtp_prefs_refuses_2_1
+    test_front_controller_serves_2_1
+    test_front_controller_serves_2_2
 
     for line in "${results[@]}"; do
         printf "%s\n" "$line"

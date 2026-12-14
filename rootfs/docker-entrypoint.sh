@@ -231,6 +231,16 @@ setup_webtrees_dist() {
     return 0
 }
 
+# The headless bootstrap and the SMTP setup use webtrees' command line, which
+# the 2.1 line does not have. The seed marker names the installed line and wins
+# over WEBTREES_VERSION, which only names the line of the image.
+installed_webtrees_lacks_cli() {
+    local version
+    version=$(cat /var/www/html/.webtrees-bundled-version 2>/dev/null || printf '%s' "${WEBTREES_VERSION:-}")
+
+    [[ "$version" == 2.1.* ]]
+}
+
 # Headless bootstrap: when WT_ADMIN_USER is set, write config.ini.php,
 # trigger DB schema migration, create the admin user, and grant admin role.
 # Idempotent via /var/www/html/.webtrees-bootstrapped (marker lives inside the
@@ -280,6 +290,11 @@ setup_webtrees_bootstrap() {
 
     if [[ ! -f "$launcher" ]]; then
         log_error "Bootstrap requested but launcher missing at ${launcher} — webtrees not seeded yet"
+        return 1
+    fi
+
+    if installed_webtrees_lacks_cli; then
+        log_error "The headless bootstrap needs webtrees 2.2 or later. Unset WT_ADMIN_USER and finish the setup in the browser."
         return 1
     fi
 
@@ -695,6 +710,11 @@ setup_smtp_prefs() {
             log_error "WT_SMTP_SSL '${ssl}' must be one of: none, tls, ssl"
             return 1 ;;
     esac
+
+    if installed_webtrees_lacks_cli; then
+        log_error "WT_SMTP_HOST needs webtrees 2.2 or later. Unset it and configure mail in the control panel."
+        return 1
+    fi
 
     # Launcher + config.ini.php checks come AFTER validation so a
     # malformed env var fails with its specific error rather than a

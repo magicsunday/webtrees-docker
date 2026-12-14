@@ -72,6 +72,15 @@ Pin a specific PHP minor with a fully-qualified tag — e.g.
 (`latest`, `2`, `2.1`, `2.2`) follow the rolling top-of-line PHP entry
 (currently `php8.5`); pin a numeric tag if you need build determinism.
 
+The 2.1 line is set up in the browser only. The headless bootstrap
+(`WT_ADMIN_USER`) and the SMTP variables (`WT_SMTP_*`) need 2.2 or
+later, because 2.1 has no command line.
+
+A 2.1 `app` volume that answers every request with a fatal error about
+`Webtrees::new()` still holds a front controller that does not fit the
+line. Remove that volume, so the next start seeds it again. The database
+and media volumes stay.
+
 The 2.1 → 2.2 upgrade is a standard webtrees major bump: stop the
 stack, swap the `WEBTREES_VERSION` value in `.env`, bring the stack
 back up. Webtrees runs its own schema migrations on first start;

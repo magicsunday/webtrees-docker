@@ -68,7 +68,9 @@ Headless admin-bootstrap (writes `config.ini.php`, runs the schema
 migration, creates an admin user — wizard-default behaviour). Setting
 `WT_ADMIN_USER` is the **switch** that turns the headless bootstrap
 on; leave it unset to let webtrees' own browser-based setup wizard
-take over after first boot.
+take over after first boot. The headless bootstrap and the `WT_SMTP_*`
+variables need webtrees 2.2 or later. A 2.1 container stops with an
+error when either is requested.
 
 | Variable | Required | Purpose |
 |---|---|---|
