@@ -425,8 +425,9 @@ land_setup() {
 
 # A git stub that fakes "branch does not exist on origin" (ls-remote
 # exit 2) and "staged changes present" (diff --cached --quiet exit 1)
-# so the happy paths flow through to commit/push without touching a
-# real repo. Single-quoted: $1/$* are the stub's own runtime args.
+# so the happy paths flow through to the signed commit and the push
+# without touching a real repo. Single-quoted: $1/$* are the stub's own
+# runtime args.
 # shellcheck disable=SC2016
 git_happy_stub='echo "git $*" >> "${STUB_LOG:-/dev/null}"
 case "$1" in

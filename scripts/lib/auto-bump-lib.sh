@@ -9,11 +9,11 @@
 # Both crons open an `auto-bump/<family>-…` branch with a commit that GitHub
 # signs, push it over a tokenised remote, open a PR against `main`, and enable
 # auto-merge.
-# The four blocks below were byte-near-identical copies that had already
-# started to drift — the GH-166 ls-remote hardening landed in the
-# php-digest lander but NOT in the webtrees-version batcher. Centralising
-# them here means a fix to the guard logic lands in both crons at once
-# (GH-171 §1).
+# The remote and guard blocks below were byte-near-identical copies that
+# had already started to drift. The GH-166 ls-remote hardening landed in
+# the php-digest lander but NOT in the webtrees-version batcher.
+# Centralising them here means a fix to the guard logic lands in both
+# crons at once (GH-171 §1).
 #
 # TOKEN MODEL: both callers now run under a repo-scoped PAT (COPILOT_PAT),
 # NOT the default GITHUB_TOKEN. A GITHUB_TOKEN `gh pr create` is rejected
@@ -53,17 +53,18 @@
 #   $3  commit headline
 auto_bump_signed_commit() {
     local branch=$1 push_remote=$2 headline=$3
-    local base_oid path contents additions="[]"
+    local base_oid staged path contents additions="[]"
 
     base_oid=$(git rev-parse HEAD)
     git push "$push_remote" "HEAD:refs/heads/${branch}"
 
+    staged=$(git diff --cached --name-only)
     while IFS= read -r path; do
         [ -n "$path" ] || continue
         contents=$(base64 -w0 < "$path")
         additions=$(jq --arg path "$path" --arg contents "$contents" \
             '. + [{path: $path, contents: $contents}]' <<<"$additions")
-    done < <(git diff --cached --name-only)
+    done <<<"$staged"
 
     jq -n \
         --arg repo "$GITHUB_REPOSITORY" \
