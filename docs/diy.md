@@ -98,7 +98,7 @@ entirely and the operator's stack reduces to phpfpm + nginx.
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `SQLITE_DBNAME` | yes (when no `MARIADB_*`) | Basename of the SQLite database (NOT a path). Webtrees resolves it to `data/<value>.sqlite` under its own `ROOT_DIR`, which the image redirects to `/var/www/html/data/` via a symlink. The wizard renders `SQLITE_DBNAME: webtrees`, producing the file at `/var/www/html/data/webtrees.sqlite` inside the `app` volume so it survives container restarts. The entrypoint switches `config.ini.php` to `dbtype = sqlite` when this variable is present. |
+| `SQLITE_DBNAME` | yes (when no `MARIADB_*`) | Basename of the SQLite database (NOT a path): letters, digits, `.`, `_` and `-`, starting with a letter, a digit or `_`. Webtrees resolves it to `data/<value>.sqlite` under its own `ROOT_DIR`, which the image redirects to `/var/www/html/data/` via a symlink. The wizard renders `SQLITE_DBNAME: webtrees`, producing the file at `/var/www/html/data/webtrees.sqlite` inside the `app` volume so it survives container restarts. The entrypoint switches `config.ini.php` to `dbtype = sqlite` when this variable is present. |
 
 DO NOT also set `MARIADB_*` envs alongside `SQLITE_DBNAME` — the
 entrypoint picks the sqlite branch the moment `SQLITE_DBNAME` is
