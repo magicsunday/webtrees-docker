@@ -1397,7 +1397,6 @@ def _import_demo_tree(*, work_dir: Path, gedcom_path: Path) -> bool:
     import the file as www-data.
 
     A `demo` tree that exists already is left as it is and the result is False.
-    On webtrees 2.2.6 the database refuses to create it a second time.
     """
     _wait_for_phpfpm_seed(work_dir=work_dir)
 
@@ -1411,9 +1410,8 @@ def _import_demo_tree(*, work_dir: Path, gedcom_path: Path) -> bool:
     for step in import_steps:
         result = run_docker(step, cwd=work_dir)
         if result.returncode != 0:
-            # The console wraps its error box, so compare without the line breaks.
-            output = " ".join(f"{result.stdout} {result.stderr}".split())
-            if step is create_step and "Integrity constraint violation" in output:
+            # webtrees 2.2.6 leaves refusing a second create to the database.
+            if step is create_step and "Integrity constraint violation" in result.stderr:
                 return False
             # `shlex.join` keeps the quoting intact so a user copy-pasting
             # the failing command runs exactly what the wizard tried,
