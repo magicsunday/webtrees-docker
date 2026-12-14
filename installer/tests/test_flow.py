@@ -1294,10 +1294,8 @@ def test_import_demo_tree_calls_the_webtrees_command_line(
         # MariaDB, as the console wraps it
         "SQLSTATE[23000]: Integrity constraint\n  violation: 1062 Duplicate entry 'demo'",
         "SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed",
-        # the command's own check, which a later webtrees release performs
-        '[ERROR] A tree with the name "demo" already exists.',
     ],
-    ids=["mariadb", "sqlite", "command"],
+    ids=["mariadb", "sqlite"],
 )
 def test_import_demo_tree_leaves_an_existing_demo_tree_alone(
     tmp_path: Path, refusal: str,

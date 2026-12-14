@@ -1358,13 +1358,6 @@ def _write_demo_gedcom(*, work_dir: Path, seed: int) -> Path:
 # Front controller of the runtime image, also its command line entry point.
 _FRONT_CONTROLLER = "/var/www/html/public/index.php"
 
-# What `tree --create demo` prints when the tree is there already, by the unique
-# tree name of the database or by the check of the command itself.
-_TREE_EXISTS = (
-    "Integrity constraint violation",
-    'A tree with the name "demo" already exists',
-)
-
 _PHPFPM_SEED_TIMEOUT_S = 60
 _PHPFPM_SEED_POLL_INTERVAL_S = 2
 
@@ -1410,9 +1403,7 @@ def _import_demo_tree(*, work_dir: Path, gedcom_path: Path) -> bool:
     import the file as www-data.
 
     A `demo` tree that exists already is left as it is and the result is False.
-    The refused create decides that, because the command line lists neither
-    private nor unfinished trees. The refusal comes from the unique tree name in
-    the database or from the command's own check.
+    On webtrees 2.2.6 the database refuses to create it a second time.
     """
     _wait_for_phpfpm_seed(work_dir=work_dir)
 
@@ -1428,7 +1419,7 @@ def _import_demo_tree(*, work_dir: Path, gedcom_path: Path) -> bool:
         if result.returncode != 0:
             # The console wraps its error box, so compare without the line breaks.
             output = " ".join(f"{result.stdout} {result.stderr}".split())
-            if step is create_step and any(refusal in output for refusal in _TREE_EXISTS):
+            if step is create_step and "Integrity constraint violation" in output:
                 return False
             # `shlex.join` keeps the quoting intact so a user copy-pasting
             # the failing command runs exactly what the wizard tried,
