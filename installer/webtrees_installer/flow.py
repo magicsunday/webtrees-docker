@@ -389,13 +389,17 @@ def run_standalone(
             bring_up(work_dir=work_dir, progress=progress)
         if demo_gedcom is not None:
             with progress.stage("Importing demo tree"):
-                _import_demo_tree(work_dir=work_dir, gedcom_path=demo_gedcom)
+                imported = _import_demo_tree(work_dir=work_dir, gedcom_path=demo_gedcom)
             if stdout:
                 term = Term.for_stream(stdout)
-                print(
-                    f"{term.success('✓')} Demo tree imported into the `demo` tree.",
-                    file=stdout,
+                outcome = (
+                    "Demo tree imported into the `demo` tree."
+                    if imported
+                    else "A `demo` tree already exists and was left as it is. To import "
+                    "the demo data again, delete that tree in the control panel and "
+                    "run the installer again with `--demo`."
                 )
+                print(f"{term.success('✓')} {outcome}", file=stdout)
 
     return 0
 
@@ -1127,8 +1131,8 @@ def _handle_surviving_volumes(
             "admin password may not match the running stack. Reused volumes "
             "from a CRASHED previous install can also carry incomplete state "
             "(e.g. partial webtrees source under `<project>_app`) — that "
-            "surfaces later as `Could not open input file: index.php` from "
-            "demo-tree import or first browser request (issue #124).",
+            "surfaces later as a failed demo-tree import or a failing first "
+            "browser request (issue #124).",
             file=stdout,
         )
         print(
@@ -1352,28 +1356,24 @@ def _write_demo_gedcom(*, work_dir: Path, seed: int) -> Path:
     return out
 
 
+# Front controller of the runtime image, also its command line entry point.
+_FRONT_CONTROLLER = "/var/www/html/public/index.php"
+
 _PHPFPM_SEED_TIMEOUT_S = 60
 _PHPFPM_SEED_POLL_INTERVAL_S = 2
 
 
 def _wait_for_phpfpm_seed(*, work_dir: Path) -> None:
-    """Poll until `/var/www/html/index.php` exists inside the phpfpm
+    """Poll until the front controller exists inside the phpfpm
     container, or raise StackError on deadline.
 
-    `bring_up` blocks on nginx health but nginx's healthcheck is
-    independent of phpfpm's first-run seed of /var/www/html (the
-    upstream phpfpm image's entrypoint untars the bundled webtrees
-    source onto the empty app volume). On a fresh install the seed
-    usually races to completion before the demo-tree import; on a
-    reused-but-incomplete app volume (from a crashed prior install,
-    a kill-9 during seed, etc.) or a slow disk it has not (issue
-    #124). Without this poll, the next step reports the opaque
-    `Could not open input file: /var/www/html/index.php` and the
-    operator has no signal where the chain broke.
+    Guards the demo import against an app volume without a seeded webtrees
+    tree, so the operator gets a diagnosis instead of PHP's `Could not open
+    input file` (issue #124).
     """
     deadline = time.monotonic() + _PHPFPM_SEED_TIMEOUT_S
     probe = ["compose", "exec", "-T", "phpfpm",
-             "test", "-f", "/var/www/html/index.php"]
+             "test", "-f", _FRONT_CONTROLLER]
     while True:
         result = run_docker(probe, cwd=work_dir)
         if result.returncode == 0:
@@ -1385,37 +1385,34 @@ def _wait_for_phpfpm_seed(*, work_dir: Path) -> None:
                 f"  (a) First-run seed in progress on a slow disk — "
                 f"check `docker compose logs phpfpm` for entrypoint errors.\n"
                 f"  (b) The `<project>_app` volume from a previous install "
-                f"is missing /var/www/html/index.php (crashed install, "
+                f"is missing {_FRONT_CONTROLLER} (crashed install, "
                 f"interrupted seed). To recover: stop the stack, "
                 f"`docker volume rm <project>_app`, re-run the wizard."
             )
         time.sleep(_PHPFPM_SEED_POLL_INTERVAL_S)
 
 
-def _import_demo_tree(*, work_dir: Path, gedcom_path: Path) -> None:
-    """Copy the GEDCOM into the phpfpm container and run tree-import.
+def _import_demo_tree(*, work_dir: Path, gedcom_path: Path) -> bool:
+    """Copy the GEDCOM into the phpfpm container, create the `demo` tree and
+    import the file as www-data.
 
-    Mirrors the spec's Demo-Tree import flow:
-        docker compose cp demo.ged phpfpm:/tmp/demo.ged
-        docker compose exec phpfpm sh -c "php /var/www/html/index.php tree --create demo"
-        docker compose exec phpfpm sh -c "... tree-import demo /tmp/demo.ged"
-
-    Polls for the phpfpm app-volume seed first (issue #124) so a slow
-    seed or a reused-but-incomplete volume produces an actionable
-    error instead of an opaque PHP "Could not open input file".
+    A `demo` tree that exists already is left as it is and the result is False.
     """
     _wait_for_phpfpm_seed(work_dir=work_dir)
 
+    as_www_data = ["compose", "exec", "-T", "phpfpm", "su", "www-data", "-s", "/bin/sh", "-c"]
+    create_step = [*as_www_data, f"php {_FRONT_CONTROLLER} tree --create demo --title=Demo"]
     import_steps = [
         ["compose", "cp", str(gedcom_path), "phpfpm:/tmp/demo.ged"],
-        ["compose", "exec", "-T", "phpfpm", "su", "www-data", "-s", "/bin/sh", "-c",
-         "php /var/www/html/index.php tree --create demo"],
-        ["compose", "exec", "-T", "phpfpm", "su", "www-data", "-s", "/bin/sh", "-c",
-         "php /var/www/html/index.php tree-import demo /tmp/demo.ged"],
+        create_step,
+        [*as_www_data, f"php {_FRONT_CONTROLLER} tree-import demo /tmp/demo.ged"],
     ]
     for step in import_steps:
         result = run_docker(step, cwd=work_dir)
         if result.returncode != 0:
+            # webtrees 2.2.6 leaves refusing a second create to the database.
+            if step is create_step and "Integrity constraint violation" in result.stderr:
+                return False
             # `shlex.join` keeps the quoting intact so a user copy-pasting
             # the failing command runs exactly what the wizard tried,
             # rather than a flattened bag of tokens.
@@ -1423,3 +1420,4 @@ def _import_demo_tree(*, work_dir: Path, gedcom_path: Path) -> None:
                 f"demo-tree import step failed: {shlex.join(['docker', *step])}\n"
                 f"{result.stderr.strip() or result.stdout.strip()}"
             )
+    return True

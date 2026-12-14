@@ -94,7 +94,7 @@ cli: .logo  ## Run webtrees' php CLI inside phpfpm. Usage: make cli ARGS='<args>
 		exit 1; \
 	fi
 	@echo -e "${FBLUE}▶ webtrees-cli $$ARGS${FRESET}"
-	$(COMPOSE_BIN) exec --user www-data phpfpm php /var/www/html/index.php $$ARGS
+	$(COMPOSE_BIN) exec --user www-data phpfpm php /var/www/html/public/index.php $$ARGS
 
 # backup writes a gzipped mariadb-dump to stdout so the operator can pipe
 # anywhere (file, ssh, s3 cli, …) without the Makefile dictating layout.

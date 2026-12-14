@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -63,3 +64,16 @@ def validated_repo_root(resolved_repo_root: Path | None) -> Path:
             f"an installed wheel or partial checkout."
         )
     return resolved_repo_root
+
+
+@pytest.fixture
+def image_front_controller(validated_repo_root: Path) -> str:
+    """Path of the front controller inside a container of the runtime image.
+
+    Read from the layout check of the Dockerfile. The entrypoint seeds
+    `/opt/webtrees-dist/html` onto `/var/www/html`.
+    """
+    dockerfile = (validated_repo_root / "Dockerfile").read_text()
+    found = set(re.findall(r"test -f /opt/webtrees-dist/html/(\S*index\.php)", dockerfile))
+    assert len(found) == 1, f"expected one front controller in the Dockerfile, got {found}"
+    return f"/var/www/html/{found.pop()}"
