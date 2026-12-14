@@ -300,7 +300,8 @@ default + any naming collisions worth knowing) see
 - **Admin password lost** — the wizard prints it once in the install
   banner and does not save it to disk. Reset via the webtrees CLI
   inside the container:
-  `docker compose exec phpfpm php /var/www/html/index.php user-password admin newpass`.
+  `docker compose exec phpfpm php /var/www/html/public/index.php user admin --password=newpass`.
+  This needs webtrees 2.2 or later, the 2.1 line has no command line.
 - **Override not picked up** — Compose only merges
   `compose.override.yaml` when the filename matches exactly. Check
   `docker compose config` to see the effective merged stack.
