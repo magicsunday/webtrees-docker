@@ -1488,25 +1488,58 @@ test_front_controller_serves_2_2() {
         2.2 "web-2.2" "cli-2.2 rc=0" ""
 }
 
-test_bootstrap_sqlite_file_not_creatable() {
-    local name="bootstrap: stops before config-ini when the SQLite file cannot be created"
-    local vol stub log
+# A SQLite bootstrap that cannot work stops the container before config-ini.
+assert_sqlite_bootstrap_refused() {
+    local name="$1" dbname="$2" prep="$3" message="$4"
+    local vol stub
     vol=$(mk_vol) || vol_create_failed "$name" || return
     stub=$(build_stub_image)
     bootstrap_prep_volume "$vol"
-    vol_prep "$vol" 'chown root:root /v/data'
+    vol_prep "$vol" "$prep"
 
-    log=$(bootstrap_stub_log "$vol" "$stub" -e SQLITE_DBNAME=webtrees)
+    local out
+    set +e
+    out=$(docker run --rm \
+        -v "$vol:/var/www/html" \
+        -v "$ENTRYPOINT_SRC:/docker-entrypoint.sh:ro" \
+        -e WEBTREES_AUTO_SEED=false \
+        -e ENVIRONMENT=production \
+        -e WT_ADMIN_USER=admin \
+        -e WT_ADMIN_PASSWORD=test1234 \
+        -e SQLITE_DBNAME="$dbname" \
+        "${PHP_ENV[@]}" \
+        --entrypoint=/bin/sh \
+        "$stub" \
+        -c '/docker-entrypoint.sh true 2>&1; echo "exit=$?"' 2>&1)
+    set -e
 
-    if ! grep -q 'config-ini' <<<"$log"; then
+    local log
+    log=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
+        -c 'cat /v/.bootstrap-stub.log 2>/dev/null || true')
+
+    if grep -q '^exit=1$' <<<"$out" \
+        && grep -q "$message" <<<"$out" \
+        && ! grep -q 'config-ini' <<<"$log"; then
         results+=("PASS  $name")
         pass=$((pass + 1))
     else
-        results+=("FAIL  $name, config-ini ran without a database file")
+        results+=("FAIL  $name, output=$(tail -3 <<<"$out" | tr '\n' '|')")
         fail=$((fail + 1))
     fi
 
     vol_rm "$vol"
+}
+
+test_bootstrap_sqlite_file_not_creatable() {
+    assert_sqlite_bootstrap_refused \
+        "bootstrap: stops when the SQLite file cannot be created" \
+        webtrees 'chown root:root /v/data' 'Cannot create the SQLite database file'
+}
+
+test_bootstrap_sqlite_name_with_path() {
+    assert_sqlite_bootstrap_refused \
+        "bootstrap: refuses a SQLITE_DBNAME that is a path" \
+        ../public/webtrees true 'must be a file name'
 }
 
 # Runs the real headless bootstrap of the image on SQLite, which needs no
@@ -1533,12 +1566,12 @@ test_bootstrap_sqlite_on_real_webtrees() {
         "$IMAGE" \
         -c '/docker-entrypoint.sh true 2>&1; echo "exit=$?"
             stat -c "owner=%U" /var/www/html/data/webtrees.sqlite
-            su www-data -s /bin/sh -c "php /var/www/html/public/index.php user-list" 2>&1' 2>&1)
+            su www-data -s /bin/sh -c "php /var/www/html/public/index.php user-list --format=csv" 2>&1' 2>&1)
     set -e
 
     if grep -q '^exit=0$' <<<"$out" \
         && grep -q '^owner=www-data$' <<<"$out" \
-        && grep -q ' admin ' <<<"$out"; then
+        && grep -qE '^"?[0-9]+"?,"?admin"?,' <<<"$out"; then
         results+=("PASS  $name")
         pass=$((pass + 1))
     else
@@ -1589,6 +1622,7 @@ main() {
     test_bootstrap_base_url_unset_omits_flag
     test_bootstrap_base_url_without_scheme_is_rejected
     test_bootstrap_sqlite_file_not_creatable
+    test_bootstrap_sqlite_name_with_path
     test_bootstrap_sqlite_on_real_webtrees
     test_smtp_prefs_noop_when_unset
     test_smtp_prefs_rejects_newline_injection
