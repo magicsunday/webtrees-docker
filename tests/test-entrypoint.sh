@@ -1361,7 +1361,9 @@ test_smtp_prefs_refuses_2_1() {
     local name="smtp: WT_SMTP_HOST on webtrees 2.1 is refused"
     local vol
     vol=$(mk_vol) || vol_create_failed "$name" || return
-    vol_prep "$vol" 'mkdir -p /v/public /v/data && touch /v/public/index.php /v/data/config.ini.php && echo "2.1.27" > /v/.webtrees-bundled-version'
+    # No config.ini.php, as before the setup wizard has run: the refusal must
+    # not wait for the setup to be finished.
+    vol_prep "$vol" 'mkdir -p /v/public && touch /v/public/index.php && echo "2.1.27" > /v/.webtrees-bundled-version'
 
     local out
     set +e
