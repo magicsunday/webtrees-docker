@@ -155,7 +155,7 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
         https://github.com/fisharebest/webtrees.git /tmp/webtrees-lang \
  && git -C /tmp/webtrees-lang sparse-checkout set --no-cone /resources/lang \
  && git -C /tmp/webtrees-lang checkout --quiet \
- && cp -rf /tmp/webtrees-lang/resources/lang/* vendor/fisharebest/webtrees/resources/lang/ \
+ && cp -Rf /tmp/webtrees-lang/resources/lang/* vendor/fisharebest/webtrees/resources/lang/ \
  && rm -rf /tmp/webtrees-lang \
  # Promote webtrees' data/ directory out of vendor/ and replace it with a
  # relative symlink. Webtrees' Webtrees::DATA_DIR is hardcoded to
@@ -292,7 +292,7 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
         https://github.com/fisharebest/webtrees.git /tmp/webtrees-lang \
  && git -C /tmp/webtrees-lang sparse-checkout set --no-cone /resources/lang \
  && git -C /tmp/webtrees-lang checkout --quiet \
- && cp -rf /tmp/webtrees-lang/resources/lang/* vendor/fisharebest/webtrees/resources/lang/ \
+ && cp -Rf /tmp/webtrees-lang/resources/lang/* vendor/fisharebest/webtrees/resources/lang/ \
  && rm -rf /tmp/webtrees-lang \
  # Layout promotion (same as core)
  && mv vendor/fisharebest/webtrees/data data \
@@ -471,6 +471,9 @@ RUN apk add --no-cache \
 COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
 
 # Clean up
+# SC2114 (deletes a system directory) fires on /usr/include/*. The header
+# files are not needed in the development image and are removed on purpose.
+# hadolint ignore=SC2114
 RUN rm -rf /tmp/* /var/tmp/* && \
     rm -rf /usr/src/* /usr/include/* /usr/lib/*.a && \
     rm -rf /usr/share/doc /usr/share/man /usr/share/info
