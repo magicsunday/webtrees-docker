@@ -1238,21 +1238,63 @@ def test_wait_for_phpfpm_seed_probes_the_front_controller_of_the_image(
 def test_import_demo_tree_calls_the_webtrees_command_line(
     tmp_path: Path, image_front_controller: str,
 ) -> None:
-    """Both commands run the front controller of the image, and the tree is
+    """Every command runs the front controller of the image, and the tree is
     created with the title that `tree --create` requires."""
+    commands, imported = _run_demo_import(tmp_path, tree_list="[]")
+
+    assert imported is True
+    assert commands == [
+        ["php", image_front_controller, "tree-list", "--format=json"],
+        ["php", image_front_controller, "tree", "--create", "demo", "--title=Demo"],
+        ["php", image_front_controller, "tree-import", "demo", "/tmp/demo.ged"],
+    ]
+
+
+def _run_demo_import(work_dir: Path, *, tree_list: str) -> tuple[list[list[str]], bool]:
+    """Run `_import_demo_tree` against a fake Docker whose `tree-list` prints
+    `tree_list`. Returns the webtrees commands it sent and its result."""
     from webtrees_installer.flow import _import_demo_tree
 
     import subprocess as _sp
-    done = _sp.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
-    with patch("webtrees_installer.flow.run_docker", return_value=done) as docker:
-        _import_demo_tree(work_dir=tmp_path, gedcom_path=tmp_path / "demo.ged")
+
+    def fake(args: list[str], **_: object) -> _sp.CompletedProcess[str]:
+        output = tree_list if "tree-list" in args[-1] else ""
+        return _sp.CompletedProcess(args=args, returncode=0, stdout=output, stderr="")
+
+    with patch("webtrees_installer.flow.run_docker", side_effect=fake) as docker:
+        imported = _import_demo_tree(work_dir=work_dir, gedcom_path=work_dir / "demo.ged")
 
     commands = [
         shlex.split(call.args[0][-1])
         for call in docker.call_args_list
         if call.args[0][-1].startswith("php ")
     ]
-    assert commands == [
-        ["php", image_front_controller, "tree", "--create", "demo", "--title=Demo"],
-        ["php", image_front_controller, "tree-import", "demo", "/tmp/demo.ged"],
-    ]
+    return commands, imported
+
+
+def test_import_demo_tree_leaves_an_imported_demo_tree_alone(tmp_path: Path) -> None:
+    """A second `--demo` run on kept volumes must neither fail nor overwrite
+    what the operator changed in the demo tree."""
+    commands, imported = _run_demo_import(
+        tmp_path, tree_list='[{"name": "demo", "imported": "yes"}]',
+    )
+
+    assert imported is False
+    assert [command[2] for command in commands] == ["tree-list"]
+
+
+def test_import_demo_tree_finishes_a_demo_tree_without_data(tmp_path: Path) -> None:
+    """A run that died between creating and importing is repaired by the next one."""
+    commands, imported = _run_demo_import(
+        tmp_path, tree_list='[{"name": "demo", "imported": "no"}]',
+    )
+
+    assert imported is True
+    assert [command[2] for command in commands] == ["tree-list", "tree-import"]
+
+
+def test_import_demo_tree_reports_an_unreadable_tree_list(tmp_path: Path) -> None:
+    from webtrees_installer.stack import StackError
+
+    with pytest.raises(StackError, match="tree-list"):
+        _run_demo_import(tmp_path, tree_list="not json")

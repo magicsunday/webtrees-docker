@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shlex
@@ -389,13 +390,15 @@ def run_standalone(
             bring_up(work_dir=work_dir, progress=progress)
         if demo_gedcom is not None:
             with progress.stage("Importing demo tree"):
-                _import_demo_tree(work_dir=work_dir, gedcom_path=demo_gedcom)
+                imported = _import_demo_tree(work_dir=work_dir, gedcom_path=demo_gedcom)
             if stdout:
                 term = Term.for_stream(stdout)
-                print(
-                    f"{term.success('✓')} Demo tree imported into the `demo` tree.",
-                    file=stdout,
+                outcome = (
+                    "Demo tree imported into the `demo` tree."
+                    if imported
+                    else "The `demo` tree already holds data and was left as it is."
                 )
+                print(f"{term.success('✓')} {outcome}", file=stdout)
 
     return 0
 
@@ -1395,8 +1398,30 @@ def _wait_for_phpfpm_seed(*, work_dir: Path) -> None:
         time.sleep(_PHPFPM_SEED_POLL_INTERVAL_S)
 
 
-def _import_demo_tree(*, work_dir: Path, gedcom_path: Path) -> None:
+def _demo_tree_state(*, work_dir: Path) -> str | None:
+    """Return the `imported` value of the `demo` tree, or None without one."""
+    step = ["compose", "exec", "-T", "phpfpm", "su", "www-data", "-s", "/bin/sh", "-c",
+            f"php {_FRONT_CONTROLLER} tree-list --format=json"]
+    result = run_docker(step, cwd=work_dir)
+    if result.returncode == 0:
+        try:
+            for tree in json.loads(result.stdout):
+                if tree["name"] == "demo":
+                    return str(tree["imported"])
+            return None
+        except (ValueError, TypeError, KeyError):
+            pass
+    raise StackError(
+        f"demo-tree import step failed: {shlex.join(['docker', *step])}\n"
+        f"{result.stderr.strip() or result.stdout.strip()}"
+    )
+
+
+def _import_demo_tree(*, work_dir: Path, gedcom_path: Path) -> bool:
     """Copy the GEDCOM into the phpfpm container and run tree-import.
+
+    A `demo` tree that already holds data is left as it is, because the
+    operator may have changed it. Returns False in that case.
 
     Mirrors the spec's Demo-Tree import flow:
         docker compose cp demo.ged phpfpm:/tmp/demo.ged
@@ -1409,10 +1434,17 @@ def _import_demo_tree(*, work_dir: Path, gedcom_path: Path) -> None:
     """
     _wait_for_phpfpm_seed(work_dir=work_dir)
 
+    state = _demo_tree_state(work_dir=work_dir)
+    if state == "yes":
+        return False
+
+    create_step = [
+        "compose", "exec", "-T", "phpfpm", "su", "www-data", "-s", "/bin/sh", "-c",
+        f"php {_FRONT_CONTROLLER} tree --create demo --title=Demo",
+    ]
     import_steps = [
         ["compose", "cp", str(gedcom_path), "phpfpm:/tmp/demo.ged"],
-        ["compose", "exec", "-T", "phpfpm", "su", "www-data", "-s", "/bin/sh", "-c",
-         f"php {_FRONT_CONTROLLER} tree --create demo --title=Demo"],
+        *([create_step] if state is None else []),
         ["compose", "exec", "-T", "phpfpm", "su", "www-data", "-s", "/bin/sh", "-c",
          f"php {_FRONT_CONTROLLER} tree-import demo /tmp/demo.ged"],
     ]
@@ -1426,3 +1458,4 @@ def _import_demo_tree(*, work_dir: Path, gedcom_path: Path) -> None:
                 f"demo-tree import step failed: {shlex.join(['docker', *step])}\n"
                 f"{result.stderr.strip() or result.stdout.strip()}"
             )
+    return True
