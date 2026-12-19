@@ -245,6 +245,24 @@ their own `make link-base` target (defined in the module repo) to swap
 the vendored copy for a sibling working tree. That workflow is
 documented in the respective module repository.
 
+### When Composer blocks a dependency pinned by webtrees
+
+A module can otherwise be compatible with webtrees and still fail to
+install: the installed webtrees version can pin a dependency that
+Composer's advisory policy rejects. For example, webtrees 2.2.6 pins
+Symfony components to 7.4.8; see [issue #200][composer-advisories].
+
+Check the installed webtrees release and the package named in Composer's
+error before retrying. If webtrees pins the blocked version, a wider
+module constraint or `--with-all-dependencies` cannot replace that exact
+pin. Keep advisory blocking enabled and do not add a blanket exception.
+Use a release with compatible dependency pins once available, and test
+the install against that exact image on a separate stack before changing
+your production installation. If no such release is available, postpone
+that Composer install rather than forcing dependency resolution.
+
+[composer-advisories]: https://github.com/magicsunday/webtrees-docker/issues/200
+
 ## Where to Make Changes
 
 Specifications live under `docs/superpowers/specs/`, executable plans
