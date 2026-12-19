@@ -254,6 +254,20 @@ There is no `make bump-php` target. Patch bumps are workflow-driven,
 and minor bumps need a structural review that does not fit a one-shot
 sed sweep.
 
+## Testing a Node major for module tooling
+
+Run this against a trusted module checkout for both the current and
+candidate Node majors:
+
+```bash
+scripts/workflow/check-module-node.sh 26 /path/to/webtrees-fan-chart
+```
+
+The command builds locally without pushing, tests a disposable copy
+of the module's current commit, and checks for changed build or
+translation files and unexpected ownership. After testing, publish the
+new tooling image before updating the consumer tag and digest together.
+
 ## Related
 
 - [`upgrade.md`](upgrade.md) — operator-facing upgrade / switch / line
