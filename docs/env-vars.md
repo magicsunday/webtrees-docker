@@ -30,19 +30,18 @@ bootstrap on every subsequent start — editing the matching `.env`
 value and restarting the container has **no effect** on the running
 stack. Rows tagged `(first-boot only)` below carry this semantic.
 
-To re-apply a first-boot-only variable, the operator must wipe the
-marker so the bootstrap re-runs:
+Do not remove the bootstrap marker as a routine way to change settings
+or repair a previously bootstrapped installation. Re-running bootstrap
+can rewrite database and URL settings in `config.ini.php`, and reseeding
+can overwrite customized default privacy settings.
 
-```bash
-docker compose exec phpfpm rm /var/www/html/.webtrees-bootstrapped
-docker compose restart phpfpm
-```
-
-The marker wipe is destructive in one specific way: the headless
-admin bootstrap will refuse to overwrite the existing admin user via
-the upstream `php index.php user --create` CLI, so the *credentials*
-stay stable; the *DB / table-prefix / rewrite-urls* settings re-render
-in `config.ini.php` from the current `.env`.
+If your installation completed headless setup before
+[#202](https://github.com/magicsunday/webtrees-docker/issues/202), check
+[#299](https://github.com/magicsunday/webtrees-docker/issues/299) before
+attempting a repair. Keep a verified, restorable backup of the database,
+configuration, and media, and test any repair on a separate copy first.
+Review privacy settings on trees that already exist: repairing default
+rows does not retroactively restore the restrictions on those trees.
 
 `ENFORCE_HTTPS` is the only env var in this table that re-applies on
 every container start (the entrypoint truncates / restores
