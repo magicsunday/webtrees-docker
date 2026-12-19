@@ -1239,6 +1239,7 @@ def _run_demo_import(
     *,
     create_exit: int = 0,
     create_output: str = "",
+    create_stdout: str = "",
     import_exit: int = 0,
     import_output: str = "import broke",
     argvs: list[list[str]] | None = None,
@@ -1247,7 +1248,7 @@ def _run_demo_import(
 
     Returns the steps it sent after the seed probe, the compose copy as `cp` and
     a webtrees command as its command line, together with the result. A refused
-    create arrives on stderr, as the console writes an uncaught database error.
+    create may arrive on stderr as a database error or on stdout as a CLI error.
     The fake also lists an unfinished demo tree, so an implementation that trusts
     that listing is seen to import over it. `argvs` collects every full command,
     the seed probe included."""
@@ -1270,7 +1271,7 @@ def _run_demo_import(
             return _sp.CompletedProcess(args=args, returncode=0, stdout=listing, stderr="")
         if "tree --create" in command:
             return _sp.CompletedProcess(
-                args=args, returncode=create_exit, stdout="", stderr=create_output,
+                args=args, returncode=create_exit, stdout=create_stdout, stderr=create_output,
             )
         failed = import_exit if "tree-import" in command else 0
         return _sp.CompletedProcess(args=args, returncode=failed, stdout="", stderr=import_output)
@@ -1316,6 +1317,16 @@ def test_import_demo_tree_leaves_an_existing_demo_tree_alone(
     """A second `--demo` run on kept volumes must neither fail nor import over
     a tree that is there already, whatever its privacy or import state."""
     steps, imported = _run_demo_import(tmp_path, create_exit=255, create_output=refusal)
+
+    assert imported is False
+    assert not any("tree-import" in step for step in steps)
+
+
+def test_import_demo_tree_matches_duplicate_refusal_on_stdout(tmp_path: Path) -> None:
+    steps, imported = _run_demo_import(
+        tmp_path, create_exit=1,
+        create_stdout='[ERROR] A tree with the name "demo" already exists.',
+    )
 
     assert imported is False
     assert not any("tree-import" in step for step in steps)
