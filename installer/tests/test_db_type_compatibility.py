@@ -1,4 +1,4 @@
-"""Tests for flow._validate_db_type_compatibility (#144).
+"""Tests for _byod_validate._validate_db_type_compatibility (#144).
 
 SQLite has no network listener (no host:port to point
 ``--use-external-db`` at) and no ``/var/lib/mysql`` to bind-mount via
@@ -13,10 +13,8 @@ from __future__ import annotations
 
 import pytest
 
-from webtrees_installer.flow import (
-    StandaloneArgs,
-    _validate_db_type_compatibility,
-)
+from webtrees_installer._byod_validate import _validate_db_type_compatibility
+from webtrees_installer.flow import StandaloneArgs
 from webtrees_installer.prompts import PromptError
 
 
