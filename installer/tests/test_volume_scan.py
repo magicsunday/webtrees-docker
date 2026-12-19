@@ -20,7 +20,7 @@ from unittest.mock import patch
 
 import pytest
 
-from webtrees_installer.flow import _list_surviving_volumes
+from webtrees_installer._volumes import _list_surviving_volumes
 
 
 def _fake_docker_ls(stdout: str = "") -> SimpleNamespace:
@@ -44,7 +44,7 @@ def test_silent_when_project_name_underivable_at_work_mount(
 def test_returns_empty_on_clean_daemon(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("COMPOSE_PROJECT_NAME", "testproj")
     with patch(
-        "webtrees_installer.flow.subprocess.run",
+        "webtrees_installer._volumes.subprocess.run",
         return_value=_fake_docker_ls(stdout=""),
     ):
         assert _list_surviving_volumes(Path("/tmp/anywhere")) == []
@@ -54,7 +54,7 @@ def test_parses_docker_volume_ls_output(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setenv("COMPOSE_PROJECT_NAME", "testproj")
     output = "testproj_app\ntestproj_database\ntestproj_secrets\n"
     with patch(
-        "webtrees_installer.flow.subprocess.run",
+        "webtrees_installer._volumes.subprocess.run",
         return_value=_fake_docker_ls(stdout=output),
     ) as run:
         result = _list_surviving_volumes(Path("/tmp/anywhere"))
@@ -73,7 +73,7 @@ def test_strips_blank_lines(monkeypatch: pytest.MonkeyPatch) -> None:
     # turns into a blank entry; assert it never leaks into the result.
     output = "testproj_app\n\ntestproj_database\n"
     with patch(
-        "webtrees_installer.flow.subprocess.run",
+        "webtrees_installer._volumes.subprocess.run",
         return_value=_fake_docker_ls(stdout=output),
     ):
         result = _list_surviving_volumes(Path("/tmp/anywhere"))

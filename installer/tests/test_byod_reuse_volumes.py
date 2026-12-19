@@ -20,10 +20,8 @@ from unittest.mock import patch
 import pytest
 import yaml
 
-from webtrees_installer.flow import (
-    StandaloneArgs,
-    _validate_byod_reuse_volumes,
-)
+from webtrees_installer._byod_validate import _validate_byod_reuse_volumes
+from webtrees_installer.flow import StandaloneArgs
 from webtrees_installer.prompts import PromptError
 from webtrees_installer.render import RenderInput, render_files
 from webtrees_installer.versions import Catalog, PhpEntry

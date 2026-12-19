@@ -25,7 +25,7 @@ import pytest
 import subprocess
 
 from webtrees_installer._alpine import ALPINE_BASE_IMAGE, HELPER_IMAGE_ENV_VAR
-from webtrees_installer.flow import _write_admin_password_secret
+from webtrees_installer._volumes import _write_admin_password_secret
 from webtrees_installer.prereq import PrereqError
 
 
@@ -38,7 +38,7 @@ def test_calls_docker_volume_create_with_project_scoped_name(
 ) -> None:
     monkeypatch.setenv("COMPOSE_PROJECT_NAME", "myproj")
     with patch(
-        "webtrees_installer.flow.subprocess.run",
+        "webtrees_installer._volumes.subprocess.run",
         return_value=_ok(),
     ) as run:
         _write_admin_password_secret(work_dir=Path("/tmp/x"), password="hunter2")
@@ -54,7 +54,7 @@ def test_pipes_password_via_stdin_not_argv(
     monkeypatch.setenv("COMPOSE_PROJECT_NAME", "myproj")
     password = "supersecret-ABC123"
     with patch(
-        "webtrees_installer.flow.subprocess.run",
+        "webtrees_installer._volumes.subprocess.run",
         return_value=_ok(),
     ) as run:
         _write_admin_password_secret(work_dir=Path("/tmp/x"), password=password)
@@ -84,7 +84,7 @@ def test_pre_seed_failure_cleans_volume_and_raises_prereq_error(
             )
         return _ok()
 
-    with patch("webtrees_installer.flow.subprocess.run", side_effect=fake_run):
+    with patch("webtrees_installer._volumes.subprocess.run", side_effect=fake_run):
         with pytest.raises(PrereqError, match="helper: ENOSPC"):
             _write_admin_password_secret(work_dir=Path("/tmp/x"), password="pw")
 
@@ -112,7 +112,7 @@ def test_pre_seed_timeout_cleans_volume_and_raises_prereq_error(
             raise subprocess.TimeoutExpired(cmd=cmd, timeout=30.0)
         return _ok()
 
-    with patch("webtrees_installer.flow.subprocess.run", side_effect=fake_run):
+    with patch("webtrees_installer._volumes.subprocess.run", side_effect=fake_run):
         with pytest.raises(PrereqError, match="timed out"):
             _write_admin_password_secret(work_dir=Path("/tmp/x"), password="pw")
 
@@ -137,7 +137,7 @@ def test_volume_create_failure_raises_prereq_error(
             )
         return _ok()
 
-    with patch("webtrees_installer.flow.subprocess.run", side_effect=fake_run):
+    with patch("webtrees_installer._volumes.subprocess.run", side_effect=fake_run):
         with pytest.raises(PrereqError, match="failed to create secrets volume"):
             _write_admin_password_secret(work_dir=Path("/tmp/x"), password="pw")
 
@@ -155,7 +155,7 @@ def test_volume_create_timeout_raises_prereq_error(
             raise subprocess.TimeoutExpired(cmd=cmd, timeout=30.0)
         return _ok()
 
-    with patch("webtrees_installer.flow.subprocess.run", side_effect=fake_run):
+    with patch("webtrees_installer._volumes.subprocess.run", side_effect=fake_run):
         with pytest.raises(PrereqError, match="failed to create secrets volume.*timed out"):
             _write_admin_password_secret(work_dir=Path("/tmp/x"), password="pw")
 
@@ -176,7 +176,7 @@ def test_rollback_timeout_does_not_mask_original_seed_error(
             raise subprocess.TimeoutExpired(cmd=cmd, timeout=30.0)
         return _ok()
 
-    with patch("webtrees_installer.flow.subprocess.run", side_effect=fake_run):
+    with patch("webtrees_installer._volumes.subprocess.run", side_effect=fake_run):
         with pytest.raises(PrereqError, match="failed to pre-seed admin password.*timed out") as exc_info:
             _write_admin_password_secret(work_dir=Path("/tmp/x"), password="pw")
 
@@ -212,7 +212,7 @@ def test_pre_seed_oserror_cleans_volume_and_raises_prereq_error(
             raise FileNotFoundError(2, "No such file or directory", "docker")
         return _ok()
 
-    with patch("webtrees_installer.flow.subprocess.run", side_effect=fake_run):
+    with patch("webtrees_installer._volumes.subprocess.run", side_effect=fake_run):
         with pytest.raises(PrereqError, match="failed to pre-seed admin password") as exc_info:
             _write_admin_password_secret(work_dir=Path("/tmp/x"), password="pw")
 
@@ -266,7 +266,7 @@ def test_defaults_to_alpine_base_image_when_no_override(
     monkeypatch.delenv(HELPER_IMAGE_ENV_VAR, raising=False)
 
     with patch(
-        "webtrees_installer.flow.subprocess.run",
+        "webtrees_installer._volumes.subprocess.run",
         return_value=_ok(),
     ) as run:
         _write_admin_password_secret(work_dir=Path("/tmp/x"), password="pw")
@@ -285,7 +285,7 @@ def test_helper_image_override_replaces_alpine_in_docker_run(
     monkeypatch.setenv(HELPER_IMAGE_ENV_VAR, override)
 
     with patch(
-        "webtrees_installer.flow.subprocess.run",
+        "webtrees_installer._volumes.subprocess.run",
         return_value=_ok(),
     ) as run:
         _write_admin_password_secret(work_dir=Path("/tmp/x"), password="pw")
@@ -310,7 +310,7 @@ def test_admin_seed_forces_sh_entrypoint(
     monkeypatch.setenv(HELPER_IMAGE_ENV_VAR, override)
 
     with patch(
-        "webtrees_installer.flow.subprocess.run",
+        "webtrees_installer._volumes.subprocess.run",
         return_value=_ok(),
     ) as run:
         _write_admin_password_secret(work_dir=Path("/tmp/x"), password="pw")
