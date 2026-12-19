@@ -122,6 +122,8 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
  # future webtrees release moves the patched code, this fail-fasts the build.
  && grep -q "Upgrade-lock: bundled image is immutable" \
         vendor/fisharebest/webtrees/app/Services/UpgradeService.php \
+ && grep -Fq "Invalid census" \
+        vendor/fisharebest/webtrees/app/Module/CensusAssistantModule.php \
  # VendorModuleService is 2.2.x-only — patched in via patches/add-vendor-module-service.patch
  # referenced only from composer-core-2.2.json.
  && case "${WEBTREES_VERSION}" in \
@@ -243,6 +245,8 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
  # 2.2.x-only).
  && grep -q "Upgrade-lock: bundled image is immutable" \
         vendor/fisharebest/webtrees/app/Services/UpgradeService.php \
+ && grep -Fq "Invalid census" \
+        vendor/fisharebest/webtrees/app/Module/CensusAssistantModule.php \
  && case "${WEBTREES_VERSION}" in \
         2.2.*) \
             test -f vendor/fisharebest/webtrees/app/Services/Composer/VendorModuleService.php \
