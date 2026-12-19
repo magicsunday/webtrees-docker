@@ -10,8 +10,7 @@
 #     unzip some-module.zip -d modules/
 #     docker compose restart phpfpm nginx
 #
-# Modules placed here survive image upgrades (the named app: volume gets
-# re-seeded on a WEBTREES_VERSION bump; this bind-mount does not).
+# Modules placed here live on the host; include this directory in backups.
 
 services:
     phpfpm:

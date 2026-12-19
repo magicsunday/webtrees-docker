@@ -2,12 +2,10 @@ name: webtrees
 
 # Persistent volumes for data storage
 volumes:
-    # Stores the Webtrees application files (composer-installed). Also
-    # holds runtime state (config.ini.php, cache) which is re-seedable —
-    # only media must survive a volume wipe.
+    # Holds webtrees code and data/, including configuration and any SQLite
+    # database. Preserve this volume as well as media and any separate DB.
     app:
-    # Stores media files uploaded to webtrees (photos, documents). The
-    # only path end-users typically need to back up or bind-mount.
+    # Stores media files uploaded to webtrees (photos, documents).
     media:
     # Stores the MariaDB database files
     database:
