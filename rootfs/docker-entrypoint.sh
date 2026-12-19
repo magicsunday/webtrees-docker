@@ -468,21 +468,31 @@ setup_webtrees_bootstrap() {
             ;;
     esac
 
-    # Idempotency: skip user-create if the user already exists.
-    # Same positional-args pattern as config-ini above — values reach
-    # the inner shell as $1 / $2 / $3, never substituted into the
-    # command source, so a literal `'` or any metacharacter in
-    # WT_ADMIN_USER / WT_ADMIN_REAL_NAME / WT_ADMIN_EMAIL /
-    # WT_ADMIN_PASSWORD cannot escape the user-supplied-string context.
-    # awk's `$1` field reference uses single quotes inside the body,
-    # which is fine because the outer body is single-quoted at the
-    # -c level (the inner shell strips its own quoting).
-    # shellcheck disable=SC2016  # inner shell expands $1/$2 from positional args
-    if su www-data -s /bin/sh -c '
-        php "$1" user-list 2>/dev/null \
-            | awk "NR>3 { print \$1 }" \
-            | grep -qx "$2"
-    ' webtrees-cli "${launcher}" "${WT_ADMIN_USER}"; then
+    # Keep a missing user distinct from a failed lookup, without parsing
+    # the human-readable user-list table or weakening the username match.
+    local lookup_rc=0
+    # shellcheck disable=SC2016  # inner shell and PHP receive the username as an argument
+    su www-data -s /bin/sh -c '
+        php -d display_errors=0 -r "
+            require \"/var/www/html/vendor/autoload.php\";
+            Fisharebest\\Webtrees\\Webtrees::new()->bootstrap();
+            (new Fisharebest\\Webtrees\\Cli\\Console())->bootstrap();
+            \$name = \$argv[1];
+            \$user = Fisharebest\\Webtrees\\Registry::container()
+                ->get(Fisharebest\\Webtrees\\Services\\UserService::class)
+                ->findByUserName(\$name);
+            if (\$user === null) {
+                exit(3);
+            }
+            exit(\$user->id() > 0 && \$user->userName() === \$name ? 0 : 1);
+        " -- "$1"
+    ' webtrees-cli "${WT_ADMIN_USER}" || lookup_rc=$?
+    if [[ "$lookup_rc" -ne 0 && "$lookup_rc" -ne 3 ]]; then
+        log_error "Could not check the existing webtrees admin (exit $lookup_rc)"
+        return 1
+    fi
+
+    if [[ "$lookup_rc" -eq 0 ]]; then
         log_warn "User '${WT_ADMIN_USER}' already exists — skipping user-create"
     else
         log_success "Creating admin user: ${WT_ADMIN_USER}"

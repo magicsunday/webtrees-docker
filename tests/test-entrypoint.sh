@@ -148,6 +148,7 @@ RUN if [ -f /usr/local/bin/php ]; then mv /usr/local/bin/php /usr/local/bin/php.
     printf '%s\n' \
         '#!/bin/sh' \
         'echo "PHP-STUB $*" >> /var/www/html/.bootstrap-stub.log 2>/dev/null || true' \
+        'case "$*" in *findByUserName*) exit "${WT_TEST_USER_LOOKUP_RC:-3}";; esac' \
         'exit 0' \
         > /usr/local/bin/php && \
     chmod +x /usr/local/bin/php
@@ -934,6 +935,28 @@ bootstrap_stub_log() {
         -c 'cat /v/.bootstrap-stub.log 2>/dev/null || true'
 }
 
+test_bootstrap_user_lookup_failure_is_not_a_missing_user() {
+    local name="bootstrap: failed admin lookup never creates a user"
+    local vol stub log
+    vol=$(mk_vol) || vol_create_failed "$name" || return
+    stub=$(build_stub_image)
+    bootstrap_prep_volume "$vol"
+
+    log=$(bootstrap_stub_log "$vol" "$stub" -e WT_TEST_USER_LOOKUP_RC=2)
+
+    if grep -qF 'findByUserName' <<<"$log" \
+        && ! grep -qF 'user --create' <<<"$log" \
+        && ! grep -qF 'user-setting' <<<"$log"; then
+        results+=("PASS  $name")
+        pass=$((pass + 1))
+    else
+        results+=("FAIL  $name")
+        fail=$((fail + 1))
+    fi
+
+    vol_rm "$vol"
+}
+
 test_bootstrap_base_url_forwards_flag() {
     local name="bootstrap: WEBTREES_BASE_URL forwards --base-url to config-ini"
     local vol stub log
@@ -1546,11 +1569,11 @@ test_bootstrap_sqlite_name_with_path() {
 # database server. The stand-in of the other bootstrap tests accepts calls that
 # webtrees itself refuses.
 test_bootstrap_sqlite_on_real_webtrees() {
-    local name="bootstrap: SQLite installation comes up on an empty volume"
+    local name="bootstrap: SQLite creates and reuses the same admin on retry"
     local vol
     vol=$(mk_vol) || vol_create_failed "$name" || return
 
-    local out
+    local out exit_code
     set +e
     out=$(docker run --rm \
         -v "$vol:/var/www/html" \
@@ -1564,12 +1587,22 @@ test_bootstrap_sqlite_on_real_webtrees() {
         "${PHP_ENV[@]}" \
         --entrypoint=/bin/sh \
         "$IMAGE" \
-        -c '/docker-entrypoint.sh true 2>&1; echo "exit=$?"
+        -c 'set -e
+            /docker-entrypoint.sh true
             stat -c "owner=%U" /var/www/html/data/webtrees.sqlite
-            su www-data -s /bin/sh -c "php /var/www/html/public/index.php user-list --format=csv" 2>&1' 2>&1)
+            before=$(su www-data -s /bin/sh -c "php /var/www/html/public/index.php user-list --format=csv")
+            su www-data -s /bin/sh -c "php /var/www/html/public/index.php user-setting admin canadmin 0"
+            rm /var/www/html/.webtrees-bootstrapped
+            /docker-entrypoint.sh true
+            test -f /var/www/html/.webtrees-bootstrapped
+            after=$(su www-data -s /bin/sh -c "php /var/www/html/public/index.php user-list --format=csv")
+            test "$before" = "$after"
+            printf "%s\n" "$after"' 2>&1)
+    exit_code=$?
     set -e
 
-    if grep -q '^exit=0$' <<<"$out" \
+    if [[ "$exit_code" -eq 0 ]] \
+        && grep -qF 'already exists — skipping user-create' <<<"$out" \
         && grep -q '^owner=www-data$' <<<"$out" \
         && grep -qE '^"?[0-9]+"?,"?admin"?,' <<<"$out"; then
         results+=("PASS  $name")
@@ -1623,6 +1656,7 @@ main() {
     test_bootstrap_base_url_without_scheme_is_rejected
     test_bootstrap_sqlite_file_not_creatable
     test_bootstrap_sqlite_name_with_path
+    test_bootstrap_user_lookup_failure_is_not_a_missing_user
     test_bootstrap_sqlite_on_real_webtrees
     test_smtp_prefs_noop_when_unset
     test_smtp_prefs_rejects_newline_injection
