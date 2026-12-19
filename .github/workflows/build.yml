@@ -24,6 +24,12 @@ on:
         tags:
             - 'v*'
 
+# Every ref can write the same architecture and manifest tags. Keep the
+# whole run in one group, including jobs that assemble the manifests.
+concurrency:
+    group: publish-container-images
+    queue: max
+
 # Least-privilege floor for the default GITHUB_TOKEN. The build/manifest/
 # scan/notify jobs that push to GHCR or file issues declare their own
 # wider blocks; the read-only jobs (matrix, smoke-test, demo-import-e2e)
