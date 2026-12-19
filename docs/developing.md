@@ -194,11 +194,11 @@ which lints the `.github/` directory, the compose files at the repository root
 and the portainer compose template through its `paths` input. No `make` target
 runs that lint.
 
-Its `composer-audit` job audits the Composer manifests of `setup/`. The build
-copies one of them to `composer.json`, so the repository root has none, and the
-job calls the shared audit once per file through a matrix. A manifest added to
-`setup/` needs a matrix entry, which `make ci-pytest` enforces through
-`installer/tests/test_composer_audit_lockstep.py`. The advisories that the
+Its `composer-audit` job selects the exact webtrees release and PHP minor
+from `dev/versions.json` for each edition. It resolves a temporary copy of the
+matching setup manifest without installing packages or running their scripts
+or plugins, and audits the resulting lock. It does not inspect a previously
+published image's lock file. The advisories that the
 pinned webtrees releases carry are ignored by id with a reason in each manifest
 under `config.policy.advisories.ignore-id`, so the job fails when a new advisory
 appears. The build copies the manifest, so it carries the same ignore entries.
