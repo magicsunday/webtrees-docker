@@ -572,21 +572,7 @@ test_bootstrap_sets_marker_on_success() {
     stub=$(build_stub_image)
     bootstrap_prep_volume "$vol"
 
-    docker run --rm \
-        -v "$vol:/var/www/html" \
-        -e WEBTREES_AUTO_SEED=false \
-        -e ENVIRONMENT=production \
-        -e WT_ADMIN_USER=admin \
-        -e WT_ADMIN_EMAIL=admin@example.org \
-        -e WT_ADMIN_PASSWORD=test1234 \
-        -e MARIADB_HOST=db \
-        -e MARIADB_USER=webtrees \
-        -e MARIADB_DATABASE=webtrees \
-        -e MARIADB_PASSWORD=webtrees \
-        "${PHP_ENV[@]}" \
-        --entrypoint=/docker-entrypoint.sh \
-        "$stub" \
-        true >/dev/null 2>&1 || true
+    run_bootstrap_stub "$vol" "$stub"
 
     local marker_present
     marker_present=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
@@ -616,35 +602,9 @@ test_bootstrap_single_quote_in_password_is_safe() {
     # positional-args refactor passes the value as a discrete argv
     # entry, so the apostrophe stays inside the string.
     local pw="ab'cd1234"
-    # ENTRYPOINT_SRC overlay: the positional-args refactor lives in
-    # the source tree but is not yet baked into the published image;
-    # without the bind-mount the test would exercise the old
-    # single-quote-substituted body and fail. Drop the overlay once
-    # the fix ships in a tagged image.
-    docker run --rm \
-        -v "$vol:/var/www/html" \
-        -v "$ENTRYPOINT_SRC:/docker-entrypoint.sh:ro" \
-        -e WEBTREES_AUTO_SEED=false \
-        -e ENVIRONMENT=production \
-        -e WT_ADMIN_USER=admin \
-        -e WT_ADMIN_EMAIL=admin@example.org \
-        -e WT_ADMIN_PASSWORD="$pw" \
-        -e MARIADB_HOST=db \
-        -e MARIADB_USER=webtrees \
-        -e MARIADB_DATABASE=webtrees \
-        -e MARIADB_PASSWORD="$pw" \
-        "${PHP_ENV[@]}" \
-        --entrypoint=/docker-entrypoint.sh \
-        "$stub" \
-        true >/dev/null 2>&1 || true
-
-    # The stub php logs argv to .bootstrap-stub.log; the literal
-    # `--password=ab'cd1234` (or `--dbpass=...`) proves the value
-    # reached the child process intact. Use grep -F to defeat any
-    # accidental regex interpretation of the apostrophe.
+    # The stub log proves the literal value reached config-ini and user-create intact.
     local got
-    got=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
-        -c "cat /v/.bootstrap-stub.log 2>/dev/null || true")
+    got=$(bootstrap_stub_log "$vol" "$stub" -e WT_ADMIN_PASSWORD="$pw" -e MARIADB_PASSWORD="$pw")
 
     if grep -qF -- "--password=$pw" <<<"$got" \
         && grep -qF -- "--dbpass=$pw" <<<"$got"; then
@@ -670,20 +630,7 @@ test_bootstrap_respects_marker_on_second_run() {
     # Pre-set the marker so the hook should skip everything
     vol_prep "$vol" 'touch /v/.webtrees-bootstrapped'
 
-    docker run --rm \
-        -v "$vol:/var/www/html" \
-        -e WEBTREES_AUTO_SEED=false \
-        -e ENVIRONMENT=production \
-        -e WT_ADMIN_USER=admin \
-        -e WT_ADMIN_PASSWORD=test1234 \
-        -e MARIADB_HOST=db \
-        -e MARIADB_USER=webtrees \
-        -e MARIADB_DATABASE=webtrees \
-        -e MARIADB_PASSWORD=webtrees \
-        "${PHP_ENV[@]}" \
-        --entrypoint=/docker-entrypoint.sh \
-        "$stub" \
-        true >/dev/null 2>&1 || true
+    run_bootstrap_stub "$vol" "$stub"
 
     local stub_calls
     stub_calls=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
@@ -700,221 +647,48 @@ test_bootstrap_respects_marker_on_second_run() {
     vol_rm "$vol"
 }
 
-test_bootstrap_pretty_urls_flag_propagates() {
-    local name="bootstrap: WEBTREES_REWRITE_URLS=1 forwards --rewrite-urls"
-    local vol stub
+assert_bootstrap_pretty_urls() {
+    local value="$1" expected="$2"
+    local name="bootstrap: WEBTREES_REWRITE_URLS=${value:-unset} forwards ${expected:-no flag}"
+    local vol stub log
     vol=$(mk_vol) || vol_create_failed "$name" || return
     stub=$(build_stub_image)
     bootstrap_prep_volume "$vol"
 
-    # WEBTREES_REWRITE_URLS=1 → entrypoint should call config-ini with --rewrite-urls.
-    docker run --rm \
-        -v "$vol:/var/www/html" \
-        -e WEBTREES_AUTO_SEED=false \
-        -e ENVIRONMENT=production \
-        -e WT_ADMIN_USER=admin \
-        -e WT_ADMIN_EMAIL=admin@example.org \
-        -e WT_ADMIN_PASSWORD=test1234 \
-        -e MARIADB_HOST=db \
-        -e MARIADB_USER=webtrees \
-        -e MARIADB_DATABASE=webtrees \
-        -e MARIADB_PASSWORD=webtrees \
-        -e WEBTREES_REWRITE_URLS=1 \
-        "${PHP_ENV[@]}" \
-        --entrypoint=/docker-entrypoint.sh \
-        "$stub" \
-        true >/dev/null 2>&1 || true
-
-    local log
+    local -a env_args=()
+    if [[ -n "$value" ]]; then
+        env_args=(-e "WEBTREES_REWRITE_URLS=$value")
+    fi
+    run_bootstrap_stub "$vol" "$stub" "${env_args[@]}"
     log=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
         -c 'cat /v/.bootstrap-stub.log 2>/dev/null || true')
 
-    if grep -q 'config-ini' <<<"$log" \
-        && grep -qE -- '(^| )--rewrite-urls( |$)' <<<"$log" \
-        && ! grep -qE -- '(^| )--no-rewrite-urls( |$)' <<<"$log"; then
+    local -a actual=()
+    if grep -qE -- '(^| )--rewrite-urls( |$)' <<<"$log"; then
+        actual+=(--rewrite-urls)
+    fi
+    if grep -qE -- '(^| )--no-rewrite-urls( |$)' <<<"$log"; then
+        actual+=(--no-rewrite-urls)
+    fi
+
+    if grep -qF 'config-ini' <<<"$log" && [[ "${actual[*]}" == "$expected" ]]; then
         results+=("PASS  $name")
         pass=$((pass + 1))
     else
-        results+=("FAIL  $name — --rewrite-urls not in config-ini argv, log=$(head -3 <<<"$log")")
+        results+=("FAIL  $name — saw '${actual[*]}', log=$(head -3 <<<"$log")")
         fail=$((fail + 1))
     fi
 
     vol_rm "$vol"
 }
 
-test_bootstrap_pretty_urls_off_passes_no_rewrite_urls() {
-    local name="bootstrap: WEBTREES_REWRITE_URLS=0 forwards --no-rewrite-urls"
-    local vol stub
-    vol=$(mk_vol) || vol_create_failed "$name" || return
-    stub=$(build_stub_image)
-    bootstrap_prep_volume "$vol"
-
-    docker run --rm \
-        -v "$vol:/var/www/html" \
-        -e WEBTREES_AUTO_SEED=false \
-        -e ENVIRONMENT=production \
-        -e WT_ADMIN_USER=admin \
-        -e WT_ADMIN_EMAIL=admin@example.org \
-        -e WT_ADMIN_PASSWORD=test1234 \
-        -e MARIADB_HOST=db \
-        -e MARIADB_USER=webtrees \
-        -e MARIADB_DATABASE=webtrees \
-        -e MARIADB_PASSWORD=webtrees \
-        -e WEBTREES_REWRITE_URLS=0 \
-        "${PHP_ENV[@]}" \
-        --entrypoint=/docker-entrypoint.sh \
-        "$stub" \
-        true >/dev/null 2>&1 || true
-
-    local log
-    log=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
-        -c 'cat /v/.bootstrap-stub.log 2>/dev/null || true')
-
-    if grep -q 'config-ini' <<<"$log" \
-        && grep -qE -- '(^| )--no-rewrite-urls( |$)' <<<"$log" \
-        && ! grep -qE -- '(^| )--rewrite-urls( |$)' <<<"$log"; then
-        results+=("PASS  $name")
-        pass=$((pass + 1))
-    else
-        results+=("FAIL  $name — --no-rewrite-urls not in config-ini argv, log=$(head -3 <<<"$log")")
-        fail=$((fail + 1))
-    fi
-
-    vol_rm "$vol"
-}
-
-test_bootstrap_pretty_urls_accepts_lowercase_true_alias() {
-    local name="bootstrap: WEBTREES_REWRITE_URLS=true forwards --rewrite-urls"
-    local vol stub
-    vol=$(mk_vol) || vol_create_failed "$name" || return
-    stub=$(build_stub_image)
-    bootstrap_prep_volume "$vol"
-
-    docker run --rm \
-        -v "$vol:/var/www/html" \
-        -e WEBTREES_AUTO_SEED=false \
-        -e ENVIRONMENT=production \
-        -e WT_ADMIN_USER=admin \
-        -e WT_ADMIN_EMAIL=admin@example.org \
-        -e WT_ADMIN_PASSWORD=test1234 \
-        -e MARIADB_HOST=db \
-        -e MARIADB_USER=webtrees \
-        -e MARIADB_DATABASE=webtrees \
-        -e MARIADB_PASSWORD=webtrees \
-        -e WEBTREES_REWRITE_URLS=true \
-        "${PHP_ENV[@]}" \
-        --entrypoint=/docker-entrypoint.sh \
-        "$stub" \
-        true >/dev/null 2>&1 || true
-
-    local log
-    log=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
-        -c 'cat /v/.bootstrap-stub.log 2>/dev/null || true')
-
-    if grep -qE -- '(^| )--rewrite-urls( |$)' <<<"$log" \
-        && ! grep -qE -- '(^| )--no-rewrite-urls( |$)' <<<"$log"; then
-        results+=("PASS  $name")
-        pass=$((pass + 1))
-    else
-        results+=("FAIL  $name — --rewrite-urls alias 'true' not honoured, log=$(head -3 <<<"$log")")
-        fail=$((fail + 1))
-    fi
-
-    vol_rm "$vol"
-}
-
-test_bootstrap_pretty_urls_unknown_value_falls_through() {
-    local name="bootstrap: WEBTREES_REWRITE_URLS=yes (unknown) falls through with no flag"
-    local vol stub
-    vol=$(mk_vol) || vol_create_failed "$name" || return
-    stub=$(build_stub_image)
-    bootstrap_prep_volume "$vol"
-
-    docker run --rm \
-        -v "$vol:/var/www/html" \
-        -e WEBTREES_AUTO_SEED=false \
-        -e ENVIRONMENT=production \
-        -e WT_ADMIN_USER=admin \
-        -e WT_ADMIN_EMAIL=admin@example.org \
-        -e WT_ADMIN_PASSWORD=test1234 \
-        -e MARIADB_HOST=db \
-        -e MARIADB_USER=webtrees \
-        -e MARIADB_DATABASE=webtrees \
-        -e MARIADB_PASSWORD=webtrees \
-        -e WEBTREES_REWRITE_URLS=yes \
-        "${PHP_ENV[@]}" \
-        --entrypoint=/docker-entrypoint.sh \
-        "$stub" \
-        true >/dev/null 2>&1 || true
-
-    local log
-    log=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
-        -c 'cat /v/.bootstrap-stub.log 2>/dev/null || true')
-
-    if grep -q 'config-ini' <<<"$log" \
-        && ! grep -qE -- '(^| )--rewrite-urls( |$)' <<<"$log" \
-        && ! grep -qE -- '(^| )--no-rewrite-urls( |$)' <<<"$log"; then
-        results+=("PASS  $name")
-        pass=$((pass + 1))
-    else
-        results+=("FAIL  $name — unknown value should fall through with no flag, log=$(head -3 <<<"$log")")
-        fail=$((fail + 1))
-    fi
-
-    vol_rm "$vol"
-}
-
-test_bootstrap_pretty_urls_unset_omits_flag() {
-    local name="bootstrap: WEBTREES_REWRITE_URLS unset keeps config-ini default"
-    local vol stub
-    vol=$(mk_vol) || vol_create_failed "$name" || return
-    stub=$(build_stub_image)
-    bootstrap_prep_volume "$vol"
-
-    docker run --rm \
-        -v "$vol:/var/www/html" \
-        -e WEBTREES_AUTO_SEED=false \
-        -e ENVIRONMENT=production \
-        -e WT_ADMIN_USER=admin \
-        -e WT_ADMIN_EMAIL=admin@example.org \
-        -e WT_ADMIN_PASSWORD=test1234 \
-        -e MARIADB_HOST=db \
-        -e MARIADB_USER=webtrees \
-        -e MARIADB_DATABASE=webtrees \
-        -e MARIADB_PASSWORD=webtrees \
-        "${PHP_ENV[@]}" \
-        --entrypoint=/docker-entrypoint.sh \
-        "$stub" \
-        true >/dev/null 2>&1 || true
-
-    local log
-    log=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
-        -c 'cat /v/.bootstrap-stub.log 2>/dev/null || true')
-
-    if grep -q 'config-ini' <<<"$log" \
-        && ! grep -qE -- '(^| )--rewrite-urls( |$)' <<<"$log" \
-        && ! grep -qE -- '(^| )--no-rewrite-urls( |$)' <<<"$log"; then
-        results+=("PASS  $name")
-        pass=$((pass + 1))
-    else
-        results+=("FAIL  $name — rewrite-urls flag leaked despite WEBTREES_REWRITE_URLS unset, log=$(head -3 <<<"$log")")
-        fail=$((fail + 1))
-    fi
-
-    vol_rm "$vol"
-}
-
-# Runs the headless bootstrap against the php stub with the source-tree
-# entrypoint and prints the stub's argv log. The published image does not
-# know WEBTREES_BASE_URL yet, so the overlay is required. Extra arguments
-# are passed to `docker run` (for example `-e NAME=value`).
-bootstrap_stub_log() {
+# Run the standard bootstrap fixture while allowing case-specific Docker arguments.
+run_bootstrap_stub() {
     local vol="$1" stub="$2"
     shift 2
 
     docker run --rm \
         -v "$vol:/var/www/html" \
-        -v "$ENTRYPOINT_SRC:/docker-entrypoint.sh:ro" \
         -e WEBTREES_AUTO_SEED=false \
         -e ENVIRONMENT=production \
         -e WT_ADMIN_USER=admin \
@@ -929,6 +703,17 @@ bootstrap_stub_log() {
         --entrypoint=/docker-entrypoint.sh \
         "$stub" \
         true >/dev/null 2>&1 || true
+}
+
+# Runs the headless bootstrap against the php stub with the source-tree
+# entrypoint and prints the stub's argv log. The published image does not
+# know WEBTREES_BASE_URL yet, so the overlay is required. Extra arguments
+# are passed to `docker run` (for example `-e NAME=value`).
+bootstrap_stub_log() {
+    local vol="$1" stub="$2"
+    shift 2
+
+    run_bootstrap_stub "$vol" "$stub" -v "$ENTRYPOINT_SRC:/docker-entrypoint.sh:ro" "$@"
 
     docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
         -c 'cat /v/.bootstrap-stub.log 2>/dev/null || true'
@@ -1255,26 +1040,8 @@ test_bootstrap_schema_migration_seeds_default_rows() {
     stub=$(build_stub_image)
     bootstrap_prep_volume "$vol"
 
-    docker run --rm \
-        -v "$vol:/var/www/html" \
-        -v "$ENTRYPOINT_SRC:/docker-entrypoint.sh:ro" \
-        -e WEBTREES_AUTO_SEED=false \
-        -e ENVIRONMENT=production \
-        -e WT_ADMIN_USER=admin \
-        -e WT_ADMIN_EMAIL=admin@example.org \
-        -e WT_ADMIN_PASSWORD=test1234 \
-        -e MARIADB_HOST=db \
-        -e MARIADB_USER=webtrees \
-        -e MARIADB_DATABASE=webtrees \
-        -e MARIADB_PASSWORD=webtrees \
-        "${PHP_ENV[@]}" \
-        --entrypoint=/docker-entrypoint.sh \
-        "$stub" \
-        true >/dev/null 2>&1 || true
-
     local log
-    log=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
-        -c 'cat /v/.bootstrap-stub.log 2>/dev/null || true')
+    log=$(bootstrap_stub_log "$vol" "$stub")
 
     # The stub logs each php invocation as a PHP-STUB line followed by the
     # lines of its arguments, and the -r script spans several lines. Both calls
@@ -1611,11 +1378,11 @@ main() {
     test_bootstrap_sets_marker_on_success
     test_bootstrap_single_quote_in_password_is_safe
     test_bootstrap_respects_marker_on_second_run
-    test_bootstrap_pretty_urls_flag_propagates
-    test_bootstrap_pretty_urls_off_passes_no_rewrite_urls
-    test_bootstrap_pretty_urls_unset_omits_flag
-    test_bootstrap_pretty_urls_accepts_lowercase_true_alias
-    test_bootstrap_pretty_urls_unknown_value_falls_through
+    assert_bootstrap_pretty_urls 1 --rewrite-urls
+    assert_bootstrap_pretty_urls 0 --no-rewrite-urls
+    assert_bootstrap_pretty_urls '' ''
+    assert_bootstrap_pretty_urls true --rewrite-urls
+    assert_bootstrap_pretty_urls yes ''
     test_bootstrap_schema_migration_seeds_default_rows
     test_bootstrap_base_url_forwards_flag
     test_bootstrap_base_url_forwards_flag_sqlite
