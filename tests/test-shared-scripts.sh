@@ -1012,6 +1012,53 @@ run_test \
     0 "MOUNT_OK"
 
 # ──────────────────────────────────────────────────────────────────────
+# scripts/workflow/check-smoke-image.sh (GH-298)
+# ──────────────────────────────────────────────────────────────────────
+
+reset_stubs
+# The default installer image used to silently stand in for the 2.1 cell.
+stub docker 'printf "%s\n" "{\"services\":{\"phpfpm\":{\"image\":\"ghcr.io/magicsunday/webtrees-php:2.2.6-php8.5\"}}}"'
+run_test "smoke: rejects the default image in a 2.1 cell" \
+    "./scripts/workflow/check-smoke-image.sh config core 2.1.27 8.4" \
+    1 "expected ghcr.io/magicsunday/webtrees-php:2.1.27-php8.4"
+run_test "smoke: accepts the exact rendered image" \
+    "./scripts/workflow/check-smoke-image.sh config core 2.2.6 8.5" \
+    0 "Verified config"
+run_test "smoke: does not accept a core image for a full cell" \
+    "./scripts/workflow/check-smoke-image.sh config full 2.2.6 8.5" \
+    1 "expected ghcr.io/magicsunday/webtrees-php-full:2.2.6-php8.5"
+
+reset_stubs
+stub docker 'echo "8.5 2.2.6"'
+stub curl 'echo "HTTP should not run when the versions differ" >&2; exit 99'
+run_test "smoke: rejects the wrong running PHP minor" \
+    "./scripts/workflow/check-smoke-image.sh running full 2.2.6 8.4 18080" \
+    1 "running PHP and webtrees versions are 8.5 2.2.6"
+run_test "smoke: rejects the wrong running webtrees release" \
+    "./scripts/workflow/check-smoke-image.sh running full 2.2.5 8.5 18080" \
+    1 "expected 8.5 2.2.5"
+
+stub curl 'printf "%s\n" "<meta name=\"generator\" content=\"webtrees 2.2.5\"><h1>Sign in</h1>"'
+run_test "smoke: rejects a sign-in page from a different release" \
+    "./scripts/workflow/check-smoke-image.sh running full 2.2.6 8.5 18080" \
+    1 "does not contain the webtrees 2.2.6 sign-in page"
+
+stub curl 'printf "%s\n" "<meta name=\"generator\" content=\"webtrees 2.2.6\"><h1>Sign in</h1>"'
+run_test "smoke: accepts the expected sign-in page" \
+    "./scripts/workflow/check-smoke-image.sh running full 2.2.6 8.5 18080" \
+    0 "Verified running"
+
+stub docker 'echo "8.4 2.1.27"'
+run_test "smoke: rejects a non-wizard response in a 2.1 cell" \
+    "./scripts/workflow/check-smoke-image.sh running core 2.1.27 8.4 18080" \
+    1 "does not contain the webtrees setup wizard"
+
+stub curl 'printf "%s\n" "<title>Setup wizard for webtrees</title>"'
+run_test "smoke: accepts the setup wizard from the verified 2.1 stack" \
+    "./scripts/workflow/check-smoke-image.sh running core 2.1.27 8.4 18080" \
+    0 "Verified running"
+
+# ──────────────────────────────────────────────────────────────────────
 # Summary
 # ──────────────────────────────────────────────────────────────────────
 
