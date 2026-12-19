@@ -14,7 +14,6 @@ from webtrees_installer._term import Term
 from webtrees_installer.prereq import PrereqError
 from webtrees_installer.prompts import ask_yesno
 
-
 # `_write_admin_password_secret` issues three docker calls (volume
 # create / docker run seed / volume rm rollback). 30 s is generous for
 # the no-network paths (`docker volume`) and covers a slow daemon-side
