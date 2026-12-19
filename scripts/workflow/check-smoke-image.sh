@@ -8,8 +8,8 @@ webtrees=${3:?expected webtrees release}
 php=${4:?expected PHP minor}
 
 case "$edition" in
-    core) family=webtrees-php ;;
-    full) family=webtrees-php-full ;;
+    core) family="webtrees-php" ;;
+    full) family="webtrees-php-full" ;;
     *) echo "::error::unexpected smoke edition: $edition"; exit 1 ;;
 esac
 image="ghcr.io/magicsunday/${family}:${webtrees}-php${php}"
