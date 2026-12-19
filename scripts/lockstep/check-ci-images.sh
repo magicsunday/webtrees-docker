@@ -38,3 +38,10 @@ if [ "$mk_pairs" != "$env_pairs" ]; then
     printf '%s\n' "$env_pairs" >&2
     exit 1
 fi
+
+for name in CI_IMAGE_JQ CI_IMAGE_HADOLINT CI_IMAGE_SHELLCHK; do
+    if ! grep -Eq "^${name}=[^=]+:v?[0-9]+\.[0-9]+\.[0-9]+@sha256:[a-f0-9]{64}$" <<<"$mk_pairs"; then
+        echo "::error::$name must use a release tag and SHA-256 digest." >&2
+        exit 1
+    fi
+done

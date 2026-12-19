@@ -15,6 +15,8 @@
 set -o errexit -o nounset -o pipefail
 
 repo=$(git rev-parse --show-toplevel)
+# shellcheck source=scripts/lib/images.env
+source "$repo/scripts/lib/images.env"
 worktree_parent=$(mktemp -d)
 worktree="${worktree_parent}/lockstep"
 
@@ -243,7 +245,7 @@ echo "Setting up: dev/versions.json grows a new unique webtrees value"
 # Append a row carrying a webtrees value the README badge does not encode.
 # Uses the same containerised jq the production lockstep recipe uses so
 # the test stays host-tool-clean.
-docker run --rm -v "$worktree/dev:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     -c '. + [{"webtrees":"9.9.9","php":"8.5","tags":[]}]' versions.json > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
 assert_lockstep_fails \
@@ -264,7 +266,7 @@ echo "Setting up: dev/versions.json grows PHP 8.10; README badge encodes all fou
 # by installer/tests/test_rewrite_readme_badges.py — the recipe is
 # order-independent by design, so the lockstep cannot validate sort
 # order.
-docker run --rm -v "$worktree/dev:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     -c '. + [{"webtrees":"2.2.6","php":"8.10","tags":[]}]' versions.json > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
 sed -i 's|PHP-8.3%7C8.4%7C8.5-787CB5|PHP-8.3%7C8.4%7C8.5%7C8.10-787CB5|' "$worktree/README.md"
@@ -281,7 +283,7 @@ echo "Setting up: dev/versions.json row carries a non-string php value"
 # guard. The defensive filter must drop the row so the badge check
 # either passes (clean current state) or fails with the actionable
 # `empty pin extraction` message — never with a generic docker error.
-docker run --rm -v "$worktree/dev:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     -c '. + [{"webtrees":"2.2.6","php":83,"tags":[]}]' versions.json > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
 assert_lockstep_passes \
@@ -317,7 +319,7 @@ echo "Setting up: simulate check-versions.yml renderer adding a webtrees row but
 # README badge rewrite step in check-versions.yml, the PR would silently
 # block on lockstep failure. This test pins that the recipe DOES catch
 # the cascade — the auto-bump must keep README in sync with versions.json.
-docker run --rm -v "$worktree/dev:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     -c '. + [{"webtrees":"2.2.7","php":"8.5","tags":["latest"]}]' versions.json > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
 assert_lockstep_fails \
@@ -419,7 +421,7 @@ echo "Setting up: dev/versions.json row carries a trailing-space php value"
 # alignment, expected_php would carry `"8.5 "` while actual would
 # carry `"8.5"`, deadlocking the lockstep on a character-identical
 # visual diff that's hours to debug.
-docker run --rm -v "$worktree/dev:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     -c '. + [{"webtrees":"2.2.6","php":"8.5 ","tags":[]}]' versions.json > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
 assert_lockstep_passes \
@@ -470,7 +472,7 @@ restore_worktree
 # PHP set per minor disagrees: versions.json keeps the 2.2.x 8.3 row
 # but `.supported["2.2"]` is trimmed to 8.4 + 8.5.
 echo "Setting up: php-versions.json drops 8.3 for 2.2 but versions.json keeps the row"
-docker run --rm -v "$worktree/dev:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     -c '.supported["2.2"] = ["8.4", "8.5"]' php-versions.json > "$worktree/dev/php-versions.json.new"
 mv "$worktree/dev/php-versions.json.new" "$worktree/dev/php-versions.json"
 assert_lockstep_fails \
@@ -484,7 +486,7 @@ restore_worktree
 # produce this state, but a hand-edit could; the lockstep catches
 # both directions.
 echo "Setting up: versions.json gains a 9.0 row for 2.2, php-versions.json unchanged"
-docker run --rm -v "$worktree/dev:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     -c '. + [{"webtrees":"2.2.6","php":"9.0","tags":[]}]' versions.json > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
 assert_lockstep_fails \
@@ -497,7 +499,7 @@ restore_worktree
 # `.supported` entry. The cron's fan-out would never produce this
 # state, but a hand-edit could.
 echo "Setting up: versions.json carries 2.3.0 rows, php-versions.json has no 2.3 key"
-docker run --rm -v "$worktree/dev:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     -c '. + [{"webtrees":"2.3.0","php":"8.4","tags":[]},{"webtrees":"2.3.0","php":"8.5","tags":[]}]' \
     versions.json > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
@@ -512,7 +514,7 @@ restore_worktree
 # entry). The cron's fan-out would then never emit rows for it,
 # making it impossible to ever recover the branch.
 echo "Setting up: php-versions.json has orphan 2.0 key, versions.json has no 2.0 rows"
-docker run --rm -v "$worktree/dev:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     -c '.supported["2.0"] = ["8.3"]' php-versions.json > "$worktree/dev/php-versions.json.new"
 mv "$worktree/dev/php-versions.json.new" "$worktree/dev/php-versions.json"
 assert_lockstep_fails \
@@ -712,11 +714,11 @@ restore_worktree
 # the `.` would silently lump 2.10.x rows into the 2.1 bucket and
 # fail per-minor PHP-set equality unpredictably.
 echo "Setting up: versions.json + php-versions.json carry both 2.1 and 2.10 minors"
-docker run --rm -v "$worktree/dev:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     -c '.supported["2.10"] = ["8.5"]' php-versions.json \
     > "$worktree/dev/php-versions.json.new"
 mv "$worktree/dev/php-versions.json.new" "$worktree/dev/php-versions.json"
-docker run --rm -v "$worktree/dev:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     -c '. + [{"webtrees":"2.10.0","php":"8.5","tags":[]}]' versions.json \
     > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
@@ -1398,7 +1400,7 @@ restore_worktree
 
 echo "Setting up: versions.json 'latest' tag moved off the semver-max row"
 # shellcheck disable=SC2016
-docker run --rm -v "$worktree/dev:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     '(.[0].tags) |= map(select(. != "latest")) | (.[3].tags) |= (. + ["latest"])' \
     versions.json > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
@@ -1410,7 +1412,7 @@ restore_worktree
 
 echo "Setting up: versions.json 'latest' tag duplicated across two rows (different webtrees)"
 # shellcheck disable=SC2016
-docker run --rm -v "$worktree/dev:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     '(.[3].tags) |= (. + ["latest"])' \
     versions.json > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
@@ -1425,7 +1427,7 @@ restore_worktree
 # silently collapse this to one and pass.
 echo "Setting up: versions.json 'latest' tag on two rows with same webtrees (different PHP)"
 # shellcheck disable=SC2016
-docker run --rm -v "$worktree/dev:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     '(.[1].tags) |= (. + ["latest"])' \
     versions.json > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
@@ -1567,7 +1569,7 @@ restore_worktree
 # composer-full-2.2.json doesn't carry. The lockstep must flag the asymmetry.
 echo "Setting up: composer-core-2.2.json gains an extra patch entry not in composer-full-2.2.json"
 # shellcheck disable=SC2016
-docker run --rm -v "$worktree/setup:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/setup:/d" -w /d "$CI_IMAGE_JQ" \
     '.extra.patches["fisharebest/webtrees"]["Bogus extra patch"] = "patches/bogus.patch"' \
     composer-core-2.2.json > "$worktree/setup/composer-core-2.2.json.new"
 mv "$worktree/setup/composer-core-2.2.json.new" "$worktree/setup/composer-core-2.2.json"
@@ -1581,7 +1583,7 @@ restore_worktree
 # Anything outside the documented-divergence keys must be byte-identical.
 echo "Setting up: composer-core-2.1.json gets an unexpected sort-packages flip"
 # shellcheck disable=SC2016
-docker run --rm -v "$worktree/setup:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/setup:/d" -w /d "$CI_IMAGE_JQ" \
     '.config["sort-packages"] = false' \
     composer-core-2.1.json > "$worktree/setup/composer-core-2.1.json.new"
 mv "$worktree/setup/composer-core-2.1.json.new" "$worktree/setup/composer-core-2.1.json"
@@ -1639,6 +1641,18 @@ CHECK_PORTAINER_TEMPLATES=0 assert_lockstep_passes \
     "ci-portainer-templates-lockstep: CHECK_PORTAINER_TEMPLATES=0 short-circuits" \
     "ci-portainer-templates-lockstep" \
     "CHECK_PORTAINER_TEMPLATES=0 — skipping portainer-templates lockstep"
+restore_worktree
+
+assert_lockstep_passes \
+    "ci-images-lockstep: accepts release tags with digests" "ci-images-lockstep"
+restore_worktree
+sed -i -E '/^CI_IMAGE_JQ=/s/@sha256:[a-f0-9]{64}/@sha256:0000000000000000000000000000000000000000000000000000000000000000/' "$worktree/scripts/lib/images.env"
+assert_lockstep_fails "ci-images-lockstep: digest drift flagged" "ci-images-lockstep" "CI image pins drifted"
+restore_worktree
+sed -i -E '/^CI_IMAGE_JQ/s/@sha256:[a-f0-9]{64}//' "$worktree/Make/images.mk" "$worktree/scripts/lib/images.env"
+assert_lockstep_fails \
+    "ci-images-lockstep: rejects matching floating digests" "ci-images-lockstep" \
+    "CI_IMAGE_JQ must use a release tag and SHA-256 digest."
 restore_worktree
 
 # ──────────────────────────────────────────────────────────────────────
