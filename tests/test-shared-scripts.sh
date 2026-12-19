@@ -76,6 +76,56 @@ run_test() {
     results+=("PASS  $name")
 }
 
+# The language updater must not reuse or delete an existing checkout.
+reset_stubs
+lang_fixture=$(mktemp -d "$stub_dir/lang.XXXXXX")
+mkdir -p "$lang_fixture/scripts" "$lang_fixture/tmp" "$lang_fixture/webtrees-languages"
+cp "$repo_root/scripts/configuration" "$lang_fixture/scripts/"
+printf '%s\n' keep > "$lang_fixture/webtrees-languages/sentinel"
+# shellcheck disable=SC2016
+stub git '
+case "$1" in
+    clone)
+        checkout=${@: -1}
+        printf "%s\n" "$checkout" > "$LANG_CHECKOUT_LOG"
+        mkdir -p "$checkout/resources/lang"
+        printf "%s\n" translated > "$checkout/resources/lang/example.po"
+        ;;
+    -C) if [[ "$3" == checkout ]]; then exit "$LANG_CHECKOUT_STATUS"; fi ;;
+    checkout) exit "$LANG_CHECKOUT_STATUS" ;;
+esac'
+for helper in setfacl chown chmod; do
+    stub "$helper" ':'
+done
+
+run_language_update() (
+    cd "$lang_fixture"
+    export APP_DIR=app DEV_DOMAIN=example.invalid ENFORCE_HTTPS=0
+    export MARIADB_HOST=db MARIADB_PORT=3306 MARIADB_USER=fixture
+    export MARIADB_PASSWORD=fixture MARIADB_DATABASE=fixture
+    export WEBTREES_TABLE_PREFIX=wt_ WEBTREES_REWRITE_URLS=0
+    export LOCAL_USER_ID=1000 LOCAL_GROUP_ID=1000 LOCAL_GROUP_NAME=users
+    export TMPDIR="$lang_fixture/tmp" LANG_CHECKOUT_LOG="$lang_fixture/checkout.log"
+    export LANG_CHECKOUT_STATUS=$1
+    "$repo_root/scripts/build/update-languages.sh"
+)
+
+language_result_is_preserved() {
+    grep -qx keep "$lang_fixture/webtrees-languages/sentinel" \
+        && test ! -e "$(cat "$lang_fixture/checkout.log")"
+}
+
+language_update_succeeds() {
+    run_language_update 0 \
+        && grep -qx translated "$lang_fixture/app/vendor/fisharebest/webtrees/resources/lang/example.po" \
+        && language_result_is_preserved
+}
+
+run_test "update-languages: copies languages without removing an existing checkout" \
+    'language_update_succeeds' 0
+run_test "update-languages: propagates failed Git checkout" 'run_language_update 42' 42
+run_test "update-languages: cleans its private checkout on error" 'language_result_is_preserved' 0
+
 # ──────────────────────────────────────────────────────────────────────
 # scripts/workflow/check-docker-hub-minor.sh
 # ──────────────────────────────────────────────────────────────────────
