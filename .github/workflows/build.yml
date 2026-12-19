@@ -986,7 +986,7 @@ jobs:
                   esac
                   set -euo pipefail
                   # 120s rather than 60s: the smoke install now runs the
-                  # full bootstrap (config-ini + schema migrate + Argon2id
+                  # full bootstrap (config-ini + schema migrate +
                   # admin-create + admin role grant) before phpfpm execs and
                   # the healthcheck flips. On a cold runner that serial
                   # chain plus the db-healthcheck warm-up plausibly eats

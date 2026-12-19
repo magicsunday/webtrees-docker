@@ -130,7 +130,8 @@ vol_cat() {
     docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" -c "cat /v/$path 2>/dev/null || true"
 }
 
-# Build an ephemeral image with a php stub that records argv and exits 0.
+# Build an ephemeral image with a php stub that records argv and exits 0,
+# except for the admin lookup.
 # Used by bootstrap-hook tests to exercise the entrypoint's decision logic
 # without needing a real DB connection.
 build_stub_image() {
@@ -141,6 +142,8 @@ build_stub_image() {
     # (inside the volume mount point so tests can inspect via vol_cat) and
     # returns 0. When the volume holds .plant-marker-link, it also links the
     # bootstrap marker to planted-target, like a link that appears during the run.
+    # The admin lookup exits with WT_TEST_USER_LOOKUP_RC, by default 3 for a
+    # missing user.
     docker build -t "$stub_image" --build-arg "BASE_IMAGE=$IMAGE" - >/dev/null <<'EOF'
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
@@ -149,6 +152,7 @@ RUN if [ -f /usr/local/bin/php ]; then mv /usr/local/bin/php /usr/local/bin/php.
         '#!/bin/sh' \
         'echo "PHP-STUB $*" >> /var/www/html/.bootstrap-stub.log 2>/dev/null || true' \
         '[ -e /var/www/html/.plant-marker-link ] && ln -s planted-target /var/www/html/.webtrees-bootstrapped 2>/dev/null && : > /var/www/html/.marker-link-planted' \
+        'case "$*" in *findByUserName*) exit "${WT_TEST_USER_LOOKUP_RC:-3}";; esac' \
         'exit 0' \
         > /usr/local/bin/php && \
     chmod +x /usr/local/bin/php
@@ -1615,9 +1619,11 @@ test_front_controller_serves_2_2() {
         2.2 "web-2.2" "cli-2.2 rc=0" ""
 }
 
-# A SQLite bootstrap that cannot work stops the container before config-ini.
-assert_sqlite_bootstrap_refused() {
-    local name="$1" dbname="$2" prep="$3" message="$4"
+# A bootstrap that cannot work stops the container before the given php call and
+# writes no marker. Extra arguments are passed to `docker run`.
+assert_bootstrap_refused() {
+    local name="$1" dbname="$2" prep="$3" message="$4" forbidden="$5"
+    shift 5
     local vol stub
     mk_vol vol || vol_create_failed "$name" || return
     stub=$(build_stub_image)
@@ -1634,10 +1640,12 @@ assert_sqlite_bootstrap_refused() {
         -e WT_ADMIN_USER=admin \
         -e WT_ADMIN_PASSWORD=test1234 \
         -e SQLITE_DBNAME="$dbname" \
+        "$@" \
         "${PHP_ENV[@]}" \
         --entrypoint=/bin/sh \
         "$stub" \
-        -c '/docker-entrypoint.sh true 2>&1; echo "exit=$?"' 2>&1)
+        -c '/docker-entrypoint.sh true 2>&1; echo "exit=$?"
+            [ -e /var/www/html/.webtrees-bootstrapped ] && echo "marker written"' 2>&1)
     set -e
 
     local log
@@ -1646,7 +1654,8 @@ assert_sqlite_bootstrap_refused() {
 
     if grep -q '^exit=1$' <<<"$out" \
         && grep -q "$message" <<<"$out" \
-        && ! grep -q 'config-ini' <<<"$log"; then
+        && ! grep -q 'marker written' <<<"$out" \
+        && ! grep -qE "$forbidden" <<<"$log"; then
         results+=("PASS  $name")
         pass=$((pass + 1))
     else
@@ -1658,30 +1667,38 @@ assert_sqlite_bootstrap_refused() {
 }
 
 test_bootstrap_sqlite_file_not_creatable() {
-    assert_sqlite_bootstrap_refused \
+    assert_bootstrap_refused \
         "bootstrap: stops when the SQLite file cannot be created" \
-        webtrees 'chown root:root /v/data' 'Cannot create the SQLite database file'
+        webtrees 'chown root:root /v/data' 'Cannot create the SQLite database file' config-ini
 }
 
 test_bootstrap_sqlite_name_with_path() {
-    assert_sqlite_bootstrap_refused \
+    assert_bootstrap_refused \
         "bootstrap: refuses a SQLITE_DBNAME that is a path" \
-        ../public/webtrees true 'must be a file name'
+        ../public/webtrees true 'must be a file name' config-ini
 }
 
-# Runs the real headless bootstrap of the image on SQLite, which needs no
+test_bootstrap_user_lookup_failure_is_not_a_missing_user() {
+    assert_bootstrap_refused \
+        "bootstrap: failed admin lookup stops the start and creates no user" \
+        webtrees true 'Could not check the existing webtrees admin (exit 2)' 'user --create|user-setting' \
+        -e WT_TEST_USER_LOOKUP_RC=2
+}
+
+# The bootstrap against the webtrees in the image, on SQLite, so it needs no
 # database server. The stand-in of the other bootstrap tests accepts calls that
-# webtrees itself refuses.
-test_bootstrap_sqlite_on_real_webtrees() {
-    local name="bootstrap: SQLite installation comes up on an empty volume"
-    local vol
+# webtrees itself refuses. The script runs after the first start with the admin
+# "admin". It has wt (webtrees command), accounts (all stored account data, the
+# password hash included) and unchanged (compares it with $before).
+assert_real_bootstrap() {
+    local name="$1" script="$2"
+    local vol out
     mk_vol vol || vol_create_failed "$name" || return
 
-    local out
-    set +e
-    out=$(docker run --rm \
+    # shellcheck disable=SC2016  # expanded by the shell in the container
+    if out=$(docker run --rm \
         -v "$vol:/var/www/html" \
-        -v "${ENTRYPOINT_SRC}:/docker-entrypoint.sh:ro" \
+        -v "$ENTRYPOINT_SRC:/docker-entrypoint.sh:ro" \
         -e WEBTREES_AUTO_SEED=true \
         -e WEBTREES_VERSION=2.2.6 \
         -e ENVIRONMENT=production \
@@ -1689,24 +1706,153 @@ test_bootstrap_sqlite_on_real_webtrees() {
         -e WT_ADMIN_USER=admin \
         -e WT_ADMIN_PASSWORD=test-password \
         "${PHP_ENV[@]}" \
-        --entrypoint=/bin/sh \
+        --entrypoint=/bin/bash \
         "$IMAGE" \
-        -c '/docker-entrypoint.sh true 2>&1; echo "exit=$?"
-            stat -c "owner=%U" /var/www/html/data/webtrees.sqlite
-            su www-data -s /bin/sh -c "php /var/www/html/public/index.php user-list --format=csv" 2>&1' 2>&1)
-    set -e
-
-    if grep -q '^exit=0$' <<<"$out" \
-        && grep -q '^owner=www-data$' <<<"$out" \
-        && grep -qE '^"?[0-9]+"?,"?admin"?,' <<<"$out"; then
+        -ec 'marker=/var/www/html/.webtrees-bootstrapped
+            wt() { su www-data -s /bin/sh -c "php /var/www/html/public/index.php $*"; }
+            accounts() {
+                php -r "
+                    \$db = new PDO(\"sqlite:/var/www/html/data/webtrees.sqlite\");
+                    foreach ([\"wt_user ORDER BY user_id\", \"wt_user_setting ORDER BY user_id, setting_name\"] as \$rows) {
+                        foreach (\$db->query(\"SELECT * FROM \" . \$rows, PDO::FETCH_NUM) as \$row) {
+                            echo implode(\" \", \$row), PHP_EOL;
+                        }
+                    }
+                "
+            }
+            unchanged() { diff <(echo "$before") <(accounts); }
+            # Leaves the admin as a start does that ends right after the account is stored.
+            break_off() {
+                for setting in canadmin verified verified_by_admin contactmethod visibleonline; do
+                    wt user-setting --delete admin "$setting"
+                done
+                rm "$marker"
+            }
+            /docker-entrypoint.sh true
+            '"$script" 2>&1); then
         results+=("PASS  $name")
         pass=$((pass + 1))
     else
-        results+=("FAIL  $name, output=$(grep -E 'ERROR|✘|exit=|owner=|base_path' <<<"$out" | tail -4 | tr '\n' '|')")
+        results+=("FAIL  $name, output=$(tail -6 <<<"$out" | tr '\n' '|')")
         fail=$((fail + 1))
     fi
 
     vol_rm "$vol"
+}
+
+# The missing settings are the role and those that user --create writes after the
+# account and that have no default in webtrees.
+test_bootstrap_retry_completes_the_admin() {
+    # shellcheck disable=SC2016  # expanded by the shell in the container
+    assert_real_bootstrap "bootstrap: a retry completes the admin of a broken start" '
+            test "$(stat -c %U /var/www/html/data/webtrees.sqlite)" = www-data
+            wt user-list --format=csv | grep -E "^\"1\",\"admin\",\"[^\"]*\",\"[^\"]*\",\"yes\",\"yes\",\"yes\","
+            before=$(accounts)
+            grep -xF "1 contactmethod messaging2" <<<"$before"
+            break_off
+            /docker-entrypoint.sh true
+            test -f "$marker"
+            unchanged'
+}
+
+test_bootstrap_retry_can_break_off_too() {
+    # shellcheck disable=SC2016  # expanded by the shell in the container
+    assert_real_bootstrap "bootstrap: a retry that breaks off is completed by the next start" '
+            before=$(accounts)
+            break_off
+            mv /usr/local/bin/php /usr/local/bin/php.kept
+            printf "%s\n" "#!/bin/sh" \
+                "case \"\$*\" in *\"user-setting admin contactmethod\"*) exit 1;; esac" \
+                "exec /usr/local/bin/php.kept \"\$@\"" >/usr/local/bin/php
+            chmod 755 /usr/local/bin/php
+            rc=0
+            /docker-entrypoint.sh true || rc=$?
+            mv -f /usr/local/bin/php.kept /usr/local/bin/php
+            test "$rc" -eq 1
+            test ! -e "$marker"
+            /docker-entrypoint.sh true
+            unchanged'
+}
+
+# The withdrawn approval shows that the start does not touch the account.
+test_bootstrap_keeps_an_existing_admin() {
+    # shellcheck disable=SC2016  # expanded by the shell in the container
+    assert_real_bootstrap "bootstrap: an existing admin with another password stays unchanged" '
+            wt user admin --password=changed-password
+            wt user-setting admin verified_by_admin 0
+            before=$(accounts)
+            rm "$marker"
+            /docker-entrypoint.sh true
+            test -f "$marker"
+            unchanged'
+}
+
+# DEFAULT_USER is an internal account that webtrees seeds. "member" has another password.
+# The others have the bootstrap password and differ from the account of a broken start
+# in one trace of use each. The user page of webtrees stores a cleared box as an empty
+# value, which the command line cannot write.
+test_bootstrap_refuses_the_name_of_another_account() {
+    # shellcheck disable=SC2016  # expanded by the shell in the container
+    assert_real_bootstrap "bootstrap: the account of another person does not become admin" '
+            for name in member former registered demoted disabled editor; do
+                wt user --create "$name" --real-name="$name" --email="$name@example.org" --password=test-password
+            done
+            wt user member --password=member-password
+            wt user-setting former sessiontime 1700000000
+            wt user-setting registered reg_timestamp 1700000000
+            wt user-setting demoted canadmin 1
+            php -r "
+                \$db = new PDO(\"sqlite:/var/www/html/data/webtrees.sqlite\");
+                \$id = \"(SELECT user_id FROM wt_user WHERE user_name = ?)\";
+                \$clear = \$db->prepare(\"UPDATE wt_user_setting SET setting_value = \x27\x27 WHERE user_id = \$id AND setting_name = ?\");
+                \$clear->execute([\"demoted\", \"canadmin\"]);
+                \$clear->execute([\"disabled\", \"verified_by_admin\"]);
+                \$db->prepare(\"INSERT INTO wt_user_gedcom_setting VALUES (\$id, -1, \x27canedit\x27, \x27edit\x27)\")->execute([\"editor\"]);
+                echo \$db->query(\"SELECT count(*) FROM wt_user_gedcom_setting\")->fetchColumn(), PHP_EOL;
+            " | grep -x 1
+            test "$(accounts | grep -cE "^[0-9]+ (canadmin|verified_by_admin) $")" -eq 2
+            before=$(accounts)
+            rm "$marker"
+            for taken in member former registered demoted disabled editor DEFAULT_USER; do
+                rc=0
+                out=$(WT_ADMIN_USER="$taken" /docker-entrypoint.sh true 2>&1) || rc=$?
+                echo "$out"
+                test "$rc" -eq 1
+                grep -qF "The name '\''$taken'\'' belongs to an account that is no admin" <<<"$out"
+                test ! -e "$marker"
+                unchanged
+            done'
+}
+
+# webtrees prints a failed insert together with the password hash.
+test_bootstrap_failed_create_keeps_its_output_out_of_the_log() {
+    # shellcheck disable=SC2016  # expanded by the shell in the container
+    assert_real_bootstrap "bootstrap: a failed user --create does not print the password hash" '
+            rm "$marker"
+            php -r "(new PDO(\"sqlite:/var/www/html/data/webtrees.sqlite\"))->exec(\"
+                CREATE TRIGGER refuse BEFORE INSERT ON wt_user BEGIN SELECT RAISE(ABORT, \x27refused\x27); END\");"
+            rc=0
+            out=$(WT_ADMIN_USER=second WT_ADMIN_EMAIL=second@example.org /docker-entrypoint.sh true 2>&1) || rc=$?
+            test "$rc" -eq 1
+            grep -F "user --create failed" <<<"$out"
+            if grep -F "\$2y\$" <<<"$out"; then echo "the hash is in the log"; exit 1; fi
+            test ! -e "$marker"'
+}
+
+test_bootstrap_further_admin_needs_its_own_email() {
+    # shellcheck disable=SC2016  # expanded by the shell in the container
+    assert_real_bootstrap "bootstrap: a further admin needs an email that no account uses" '
+            before=$(accounts)
+            rm "$marker"
+            rc=0
+            out=$(WT_ADMIN_USER=second /docker-entrypoint.sh true 2>&1) || rc=$?
+            test "$rc" -eq 1
+            grep -F "Set WT_ADMIN_EMAIL to an address that no account uses" <<<"$out"
+            test ! -e "$marker"
+            unchanged
+            WT_ADMIN_USER=second WT_ADMIN_EMAIL=second@example.org /docker-entrypoint.sh true
+            test -f "$marker"
+            wt user-list --format=csv | grep -E "^\"[0-9]+\",\"second\",\"[^\"]*\",\"second@example.org\",\"yes\",\"yes\",\"yes\","'
 }
 
 main() {
@@ -1753,7 +1899,13 @@ main() {
     test_bootstrap_base_url_without_scheme_is_rejected
     test_bootstrap_sqlite_file_not_creatable
     test_bootstrap_sqlite_name_with_path
-    test_bootstrap_sqlite_on_real_webtrees
+    test_bootstrap_user_lookup_failure_is_not_a_missing_user
+    test_bootstrap_retry_completes_the_admin
+    test_bootstrap_retry_can_break_off_too
+    test_bootstrap_keeps_an_existing_admin
+    test_bootstrap_refuses_the_name_of_another_account
+    test_bootstrap_failed_create_keeps_its_output_out_of_the_log
+    test_bootstrap_further_admin_needs_its_own_email
     test_smtp_prefs_noop_when_unset
     test_smtp_prefs_rejects_newline_injection
     test_smtp_prefs_rejects_malformed_port
