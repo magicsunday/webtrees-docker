@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from jinja2 import Environment, PackageLoader, StrictUndefined
 
@@ -75,6 +77,7 @@ class RenderInput:
     # db_data_path, and media_path — operators who want to mix patterns
     # layer compose.override.yaml manually.
     reuse_volumes_project: str = ""
+    standalone_base_url: str | None = None
 
 
 _VALID_EDITIONS = {"core", "full"}
@@ -166,15 +169,30 @@ def render_files(*, input_model: RenderInput, target_dir: Path) -> None:
 def _base_url(input_model: RenderInput) -> str:
     """Return the public base URL, or an empty string when it cannot be known.
 
-    Only the traefik proxy mode is told the host name that visitors use. The
-    standalone mode knows a host port alone, so it leaves the base URL unset.
+    Traefik knows the visitor-facing domain. Standalone uses only an
+    explicitly supplied URL; the local port alone cannot identify it.
     """
     if input_model.proxy_mode != "traefik":
-        return ""
+        return input_model.standalone_base_url or ""
 
     scheme = "https" if input_model.enforce_https else "http"
 
     return f"{scheme}://{input_model.domain}"
+
+
+def validate_standalone_base_url(value: str) -> None:
+    """Validate an explicit absolute URL safe to emit in Compose."""
+    message = "--base-url must be an absolute HTTP(S) URL without credentials, query, or fragment."
+    # Exclude quotes, controls, and Compose dollar expansion before rendering.
+    if re.fullmatch(r"https?://[A-Za-z0-9._~:/\[\]%-]+", value) is None:
+        raise ValueError(message)
+    try:
+        url = urlsplit(value)
+        port = url.port
+    except ValueError as exc:
+        raise ValueError(message) from exc
+    if not url.hostname or re.fullmatch(r"[A-Za-z0-9.:-]+", url.hostname) is None or port == 0:
+        raise ValueError(message)
 
 
 def _validate(input_model: RenderInput) -> None:
@@ -197,6 +215,10 @@ def _validate(input_model: RenderInput) -> None:
         raise ValueError("standalone proxy_mode requires app_port")
     if input_model.proxy_mode == "traefik" and not input_model.domain:
         raise ValueError("traefik proxy_mode requires domain")
+    if input_model.standalone_base_url is not None:
+        if input_model.proxy_mode != "standalone" or not input_model.admin_bootstrap:
+            raise ValueError("--base-url requires a standalone-proxy headless install.")
+        validate_standalone_base_url(input_model.standalone_base_url)
     if input_model.admin_bootstrap and not input_model.admin_user:
         raise ValueError("admin_bootstrap=True requires admin_user")
     if input_model.admin_bootstrap and not input_model.admin_email:

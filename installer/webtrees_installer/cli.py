@@ -13,6 +13,7 @@ from webtrees_installer._term import Term
 from webtrees_installer.flow import StandaloneArgs, run_standalone
 from webtrees_installer.prereq import PrereqError
 from webtrees_installer.prompts import TRAEFIK_TLS_INCOMPAT_REASON, PromptError
+from webtrees_installer.render import validate_standalone_base_url
 from webtrees_installer.stack import StackError
 
 
@@ -270,6 +271,10 @@ def build_parser() -> argparse.ArgumentParser:
              "value wins over the smart default.",
     )
     parser.add_argument(
+        "--base-url",
+        help="Public HTTP(S) URL for a standalone-proxy headless install.",
+    )
+    parser.add_argument(
         "--pretty-urls",
         action="store_true",
         help="Standalone mode only. Enable webtrees pretty URLs "
@@ -378,6 +383,7 @@ def _dispatch(args: argparse.Namespace) -> int:
         # flow uses; see cli_optout_to_tristate.
         enforce_https=cli_optout_to_tristate(args.no_https),
         pretty_urls=args.pretty_urls,
+        base_url=args.base_url,
         force=args.force,
         no_up=args.no_up,
         db_type=args.db_type,
@@ -418,7 +424,7 @@ def _validate_mode_compatibility(args: argparse.Namespace) -> None:
     its ``--external-db-*`` companions are first-class in both modes
     (see GH-41 BYOD).
 
-    ``--pretty-urls`` is the one explicit exception: a fresh install
+    ``--pretty-urls`` is an explicit exception: a fresh install
     rendered with ``--mode dev --pretty-urls`` would silently ship a stack
     with ``WEBTREES_REWRITE_URLS=0`` (env.dev.j2 hard-codes it) — the
     operator's intent vanishes with no trace. Hard-rejecting at the CLI
@@ -428,6 +434,14 @@ def _validate_mode_compatibility(args: argparse.Namespace) -> None:
     # TODO: lift into a flag→message registry when this if-chain grows
     # another branch; revisit argparse subparsers if dev/standalone flag
     # sets diverge enough that the flat parser stops carrying its weight.
+    if args.base_url is not None:
+        if args.mode == "dev" or args.proxy_mode == "traefik" or args.no_admin:
+            raise PromptError("--base-url requires a standalone-proxy headless install.")
+        try:
+            validate_standalone_base_url(args.base_url)
+        except ValueError as exc:
+            raise PromptError(str(exc)) from exc
+
     if args.mode == "dev" and args.pretty_urls:
         raise PromptError(
             "--pretty-urls is standalone-only. In dev mode set "

@@ -116,6 +116,7 @@ class StandaloneArgs:
     # verifies the volumes exist via `docker volume inspect` before
     # render. None means "create fresh named volumes".
     reuse_volumes_project: str | None = None
+    base_url: str | None = None
 
 
 # Default + fallback ports live in the 28k range (out of the
@@ -238,6 +239,8 @@ def run_standalone(
         stdin=stdin,
         stdout=stdout,
     )
+    if args.base_url is not None and (proxy_mode != "standalone" or not admin_bootstrap):
+        raise PromptError("--base-url requires a standalone-proxy headless install.")
     admin_user: str | None = None
     admin_email: str | None = None
     admin_password: str | None = None
@@ -329,6 +332,7 @@ def run_standalone(
         db_data_path=args.db_data_path or "",
         media_path=args.media_path or "",
         reuse_volumes_project=args.reuse_volumes_project or "",
+        standalone_base_url=args.base_url,
     )
 
     progress = ProgressReporter(
