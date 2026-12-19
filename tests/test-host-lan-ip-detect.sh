@@ -236,6 +236,8 @@ run_test "winhost: '169.254.1.1\\r\\n' (APIPA)           → empty"          "" 
 
 # ──────────────────────────────────────────────────────────────────────
 
+# Called indirectly by the sourced macOS helper.
+# shellcheck disable=SC2329
 ipconfig() {
     [[ "$1" == getifaddr && "$2" == en6 ]] || return 1
     printf '%s\n' '192.168.10.8'
