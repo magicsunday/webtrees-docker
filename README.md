@@ -194,7 +194,7 @@ canonical install path):
 ```text
 <project>_database   ~50 MB+   MariaDB data files
 <project>_media      depends   uploaded photos / documents
-<project>_app        ~80 MB+   webtrees source + vendor (re-seeded on upgrade)
+<project>_app        ~80 MB+   webtrees code, configuration and SQLite data (if used)
 <project>_secrets    ~1 KB     auto-generated DB + admin passwords
 ```
 
@@ -239,10 +239,10 @@ The five things most people hit:
 - **Wizard hangs on a prompt** — you piped `curl` into `bash` without
   `--non-interactive`. Interactive prompts can't read from a pipe;
   add the flag or download the script first.
-- **webtrees lost my data after upgrade** — you removed too many
-  volumes. Only `<project>_app` is safe to drop on upgrade;
-  `<project>_database` and `<project>_media` hold your trees and
-  uploads. Restore from your latest backup.
+- **Upgrading an existing installation** — do not remove
+  `<project>_app`. It may contain your configuration and SQLite database.
+  The upgrade launcher is temporarily disabled; see the
+  [upgrade warning](docs/upgrade.md#updating-to-a-new-webtrees-release).
 
 Everything else lives in the topic docs:
 

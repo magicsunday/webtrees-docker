@@ -1,84 +1,11 @@
 #!/usr/bin/env bash
-# Webtrees self-host upgrade launcher.
-#
-# Usage:
-#   curl -fsSL https://raw.githubusercontent.com/magicsunday/webtrees-docker/main/upgrade | bash
-#   curl -fsSL .../upgrade | bash -s -- --port 8443        # override defaults
-#   ./upgrade [--edition core ...]
-#
-# Stops the running stack, drops the <project>_app volume so the new image
-# can re-seed it, then re-runs install with --force so the wizard rewrites
-# compose.yaml + .env and brings the stack up against the latest pinned
-# release. The <project>_database and <project>_media volumes survive the
-# upgrade. The <project> prefix mirrors compose's own project-name
-# derivation when neither compose.yaml nor .env pins it.
-
+# Keep the public entry point safe for existing bookmarks and scripts.
+# Until there is a tested migration, refusal must not depend on Docker,
+# Compose project naming, or options passed to this launcher.
 set -o errexit -o nounset -o pipefail
 
-INSTALLER_REMOTE="${INSTALLER_REMOTE:-https://raw.githubusercontent.com/magicsunday/webtrees-docker/main/install}"
-
-if ! command -v docker >/dev/null 2>&1; then
-    echo "docker is not on PATH. Install Docker Engine first: https://docs.docker.com/engine/install/" >&2
-    exit 1
-fi
-
-# Mirror docker compose v2's project-name normalisation: honour
-# COMPOSE_PROJECT_NAME if set, else lowercase the cwd basename and
-# strip every char that isn't [a-z0-9_-]. Exported so the downstream
-# `docker compose down`, the volume cleanup, AND the recursive install
-# (`curl | bash`) all see the same project name as the host cwd — a
-# naive `basename` would desync the volume names we touch from the
-# volumes compose actually mounts whenever the cwd has uppercase
-# letters, dots, or other characters compose strips.
-if [ -n "${COMPOSE_PROJECT_NAME:-}" ]; then
-    COMPOSE_PROJECT_NAME=$(printf '%s' "$COMPOSE_PROJECT_NAME" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')
-else
-    COMPOSE_PROJECT_NAME=$(basename "$(pwd)" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')
-fi
-if [ -z "$COMPOSE_PROJECT_NAME" ]; then
-    echo "compose project name is empty after normalisation; rename your install directory or set COMPOSE_PROJECT_NAME to an alphanumeric value" >&2
-    exit 1
-fi
-export COMPOSE_PROJECT_NAME
-
-# `docker compose down` needs a compose.yaml in the working directory. If
-# the user piped curl into bash from the wrong cwd (typically $HOME), the
-# error would be cryptic — fail loud with a path hint instead.
-if [ ! -f compose.yaml ] && [ ! -f docker-compose.yaml ]; then
-    echo "no compose.yaml in $(pwd); cd into your webtrees stack directory first" >&2
-    exit 1
-fi
-
-# No args → use the README quickstart defaults so the typical
-# `curl ... | bash` invocation just works. Anything passed on the command
-# line overrides; --force is always appended so the wizard does not stop
-# at the override prompt.
-#
-# 28080 mirrors installer/webtrees_installer/flow.py:_DEFAULT_PORT.
-if [ "$#" -eq 0 ]; then
-    set -- --non-interactive --no-admin --edition full --proxy standalone --port 28080
-fi
-
-# Fetch the installer launcher BEFORE the destructive volume drop. The
-# `docker volume rm` below is irreversible; if the re-install fetch then
-# failed (transient GitHub/CDN outage, proxy), the operator would be left
-# with the app volume gone AND the stack down with nothing re-rendered.
-# Pulling the script up-front means a network blip aborts here, while the
-# stack is still intact, instead of mid-teardown. The image pull itself
-# stays guarded by install's own `docker run --pull=always`.
-echo "→ Fetching installer launcher..."
-installer_script=$(mktemp)
-trap 'rm -f "$installer_script"' EXIT
-if ! curl -fsSL "$INSTALLER_REMOTE" -o "$installer_script"; then
-    echo "failed to fetch the installer from $INSTALLER_REMOTE; aborting before touching any volume so your stack stays intact" >&2
-    exit 1
-fi
-
-echo "→ Stopping existing stack..."
-docker compose down
-
-echo "→ Removing ${COMPOSE_PROJECT_NAME}_app volume so the new image re-seeds it..."
-docker volume rm -f "${COMPOSE_PROJECT_NAME}_app"
-
-echo "→ Re-running install with --force..."
-bash "$installer_script" "$@" --force
+printf '%s\n' \
+    'Upgrades are temporarily disabled. The stack and volumes were not changed.' \
+    'Do not remove the app volume: it may contain your configuration and SQLite database.' \
+    'Safe upgrade tracking: https://github.com/magicsunday/webtrees-docker/issues/300' >&2
+exit 1

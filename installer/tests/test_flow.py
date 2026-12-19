@@ -1170,7 +1170,7 @@ def test_print_banner_standalone_raises_when_app_port_unresolved() -> None:
 def test_print_banner_includes_what_next_section() -> None:
     """The post-install banner must end with the re-entry guide so an
     operator who lost the launcher (curl-pipe-bash leaves no script
-    behind) can still find install / upgrade / switch commands.
+    behind) can still find the install and switch commands and upgrade status.
     Pins issue #119's integration contract — a refactor that drops
     the helper call from _print_banner breaks this test.
 
@@ -1191,7 +1191,7 @@ def test_print_banner_includes_what_next_section() -> None:
         )
     text = out.getvalue()
     assert "/install | bash" in text
-    assert "/upgrade | bash" in text
+    assert "Upgrades are temporarily disabled" in text
     assert "/switch | bash" in text
 
 
@@ -1200,8 +1200,8 @@ def test_wait_for_phpfpm_seed_raises_actionable_error_on_timeout(
 ) -> None:
     """When the front controller never appears within the poll
     window, the wait raises a StackError that names BOTH the slow-seed
-    AND the reused-incomplete-volume diagnoses + the docker-volume-rm
-    recovery command. Pins issue #124's actionable-error contract:
+    AND the reused-incomplete-volume diagnoses without recommending
+    deletion of an existing volume. Pins issue #124's actionable-error contract:
     a regression that surfaces the opaque PHP "Could not open input
     file" without prefixing the seed-poll context breaks this test."""
     from webtrees_installer.flow import _wait_for_phpfpm_seed
@@ -1216,8 +1216,10 @@ def test_wait_for_phpfpm_seed_raises_actionable_error_on_timeout(
         "webtrees_installer.flow.run_docker",
         return_value=_sp.CompletedProcess(args=[], returncode=1, stdout="", stderr=""),
     ):
-        with pytest.raises(StackError, match=r"docker volume rm.*<project>_app"):
+        with pytest.raises(StackError, match=r"Do not remove the app volume") as exc:
             _wait_for_phpfpm_seed(work_dir=tmp_path)
+        assert "docker compose logs phpfpm" in str(exc.value)
+        assert "docker volume rm" not in str(exc.value)
 
 
 def test_wait_for_phpfpm_seed_probes_the_front_controller_of_the_image(

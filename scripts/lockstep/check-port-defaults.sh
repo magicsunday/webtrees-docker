@@ -16,7 +16,9 @@ default_port=${pair%:*}
 fallback_port=${pair#*:}
 echo "  canonical default: $default_port, fallback: $fallback_port"
 
-default_sites="compose.publish.yaml install upgrade switch README.md docs/customizing.md docs/developing.md docs/env-vars.md templates/portainer/compose.yaml"
+# The disabled upgrade launcher has no port default. Add it back to this
+# inventory when that launcher reads a default port again.
+default_sites="compose.publish.yaml install switch README.md docs/customizing.md docs/developing.md docs/env-vars.md templates/portainer/compose.yaml"
 fallback_sites="README.md"
 
 missing=""

@@ -184,8 +184,8 @@ What the `phpfpm` entrypoint actually does on each boot, in order
    the version in the marker file
    `/var/www/html/.webtrees-bundled-version`. A second boot whose
    marker matches `WEBTREES_VERSION` short-circuits this step; a
-   mismatch logs a warning and continues so the operator can decide
-   whether to wipe the volume.
+   mismatch logs a warning and continues with the existing code.
+   Do not remove the app volume; see the [upgrade warning](upgrade.md).
 2. **Headless bootstrap** (gated on `WT_ADMIN_USER` being set):
    write `data/config.ini.php` from the `MARIADB_*` envs, run the
    webtrees schema migration CLI, and create the admin account with
