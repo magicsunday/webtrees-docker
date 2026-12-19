@@ -945,6 +945,40 @@ def standalone_external_db(catalog: Catalog) -> RenderInput:
     )
 
 
+def test_external_db_healthcheck_waits_for_listener(
+    tmp_path: Path, standalone_external_db: RenderInput, validated_repo_root: Path,
+) -> None:
+    """Verify the actual folded shell command with a local TCP listener."""
+    import os
+    import shutil
+    import socket
+    import subprocess
+
+    if not shutil.which("bash") or not shutil.which("timeout"):
+        pytest.skip("Bash and timeout are required for the healthcheck")
+
+    render_files(input_model=standalone_external_db, target_dir=tmp_path)
+    compose = yaml.safe_load((tmp_path / "compose.yaml").read_text())
+    legacy = yaml.safe_load((validated_repo_root / "compose.external.yaml").read_text())
+    probe = compose["services"]["phpfpm"]["healthcheck"]["test"]
+    assert probe == legacy["services"]["phpfpm"]["healthcheck"]["test"]
+    assert probe[0] == "CMD-SHELL"
+    assert "$$MARIADB_HOST" in probe[1]
+    assert compose["services"]["nginx"]["depends_on"]["phpfpm"]["condition"] == "service_healthy"
+
+    shell = ["bash", "-c", "pgrep() { return 0; }\n" + probe[1].replace("$$", "$")]
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        env = {
+            **os.environ,
+            "MARIADB_HOST": "127.0.0.1",
+            "MARIADB_PORT": str(listener.getsockname()[1]),
+        }
+        assert subprocess.run(shell, check=False, env=env, timeout=4).returncode == 1
+        listener.listen()
+        assert subprocess.run(shell, check=False, env=env, timeout=4).returncode == 0
+
+
 def test_render_external_db_drops_bundled_db_service(
     tmp_path: Path, standalone_external_db: RenderInput,
 ) -> None:

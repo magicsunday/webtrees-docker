@@ -65,9 +65,18 @@ WT_ADMIN_PASSWORD_FILE: /secrets/wt_admin_password
 {%- endmacro -%}
 
 
-{%- macro phpfpm_healthcheck() -%}
+{%- macro phpfpm_healthcheck(use_external_db=false) -%}
 healthcheck:
+{%- if use_external_db %}
+    test:
+        - CMD-SHELL
+        - >-
+            pgrep php-fpm > /dev/null &&
+            timeout 2 bash -c '[[ -n $$MARIADB_HOST ]] &&
+            exec 3<>"/dev/tcp/$$MARIADB_HOST/$${MARIADB_PORT:-3306}"' 2>/dev/null
+{%- else %}
     test: ["CMD-SHELL", "pgrep php-fpm > /dev/null || exit 1"]
+{%- endif %}
     interval: 5s
     timeout: 3s
     retries: 3
