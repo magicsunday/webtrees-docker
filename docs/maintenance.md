@@ -254,6 +254,15 @@ There is no `make bump-php` target. Patch bumps are workflow-driven,
 and minor bumps need a structural review that does not fit a one-shot
 sed sweep.
 
+## Bumping the PHP extension installer
+
+Bump the tagged release URL and the SHA-256 digest in the
+`php-extension-installer` stage together in a manual PR. Read the
+`install-php-extensions` asset's `digest` from the upstream GitHub release
+API, then download that exact asset and compare its SHA-256 before changing
+the pin. BuildKit verifies the digest before either consuming stage can run
+the installer. Test the PHP and module tooling builds when updating the pin.
+
 ## Related
 
 - [`upgrade.md`](upgrade.md) — operator-facing upgrade / switch / line

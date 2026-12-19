@@ -29,6 +29,12 @@ ARG NGINX_BASE=1.30
 # because the committed bundles are compared byte for byte.
 ARG NODE_VERSION=24
 
+# Share one verified release asset between production and module tooling.
+FROM scratch AS php-extension-installer
+ADD --checksum=sha256:2f9a863fcf606b8180893334724f6bd5cb1581fbbe168d433432334d250b3161 \
+    https://github.com/mlocati/docker-php-extension-installer/releases/download/2.13.4/install-php-extensions \
+    /install-php-extensions
+
 # Major-pin: `composer:2` auto-rolls within the 2.x line so patch and
 # minor bumps land without a manual update. A stricter pin would block
 # them; loosening to `composer:latest` would let a 3.x release land
@@ -330,7 +336,7 @@ RUN apk update && \
     tzdata
 
 # Add PHP extension installer
-ADD https://github.com/mlocati/docker-php-extension-installer/releases/latest/download/install-php-extensions /usr/local/bin/
+COPY --from=php-extension-installer /install-php-extensions /usr/local/bin/install-php-extensions
 
 # Install required PHP extensions.
 # bcmath: not required by the pinned 2.2.x webtrees set this image bundles, but
@@ -550,7 +556,7 @@ RUN apk add --no-cache \
     ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
     ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 
-ADD https://github.com/mlocati/docker-php-extension-installer/releases/latest/download/install-php-extensions /usr/local/bin/
+COPY --from=php-extension-installer /install-php-extensions /usr/local/bin/install-php-extensions
 RUN chmod +x /usr/local/bin/install-php-extensions && \
     install-php-extensions gd intl zip && \
     rm -f /usr/local/bin/install-php-extensions
