@@ -826,19 +826,11 @@ def test_render_makefile_cli_and_restore_have_usage_guards(
     # Each guard ends with `exit 1; \` on a recipe continuation line.
     # Counting only the continuation form (`exit 1; \`) is unambiguous:
     # plain `exit 1;` is a substring of the continuation, so a substring
-    # count would double-count and pass loosely. Five guards in total:
-    # cli-ARGS, restore-FILE-empty, restore-FILE-missing, and the two in
-    # the consolidated switch-enforce-https target (VALUE not TRUE/FALSE,
-    # .env missing).
+    # Ignore adjacent usage messages and count only failing guards.
     guard_count = sum(
         1 for line in body.splitlines() if line.rstrip().endswith("exit 1; \\")
     )
-    assert guard_count == 5, (
-        "expected exactly five `exit 1; \\` guard lines "
-        "(cli ARGS, restore FILE empty, restore FILE missing, "
-        "switch-enforce-https VALUE-invalid, switch-enforce-https .env missing); "
-        f"got {guard_count}"
-    )
+    assert guard_count == 6
 
 
 @pytest.mark.parametrize("target_value", ["TRUE", "FALSE"])
@@ -1238,4 +1230,50 @@ def test_render_makefile_cli_runs_the_front_controller_of_the_image(
     render_files(input_model=standalone_core, target_dir=tmp_path)
 
     makefile = (tmp_path / "Makefile").read_text()
-    assert f"phpfpm php {image_front_controller} $$ARGS" in makefile
+    assert f"phpfpm php {image_front_controller} " in makefile
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        (
+            'user admin --password=sample$door --real-name="Family Tree" ""',
+            [b"user", b"admin", b"--password=sample$door", b"--real-name=Family Tree", b""],
+        ),
+        ('--name="Family Tree', None),
+    ],
+)
+def test_rendered_make_cli_preserves_literal_arguments(
+    tmp_path: Path, standalone_core: RenderInput, args: str, expected: list[bytes] | None,
+) -> None:
+    import os
+    import shutil
+    import subprocess
+
+    if shutil.which("make") is None:
+        pytest.skip("GNU make not installed")
+    render_files(input_model=standalone_core, target_dir=tmp_path)
+    compose = tmp_path / "compose-stub"
+    compose.write_text('#!/bin/sh\nprintf "%s\\0" "$@" > captured-args\n')
+    compose.chmod(0o755)
+    result = subprocess.run(
+        ["make", "cli", "COMPOSE_BIN=./compose-stub", f"ARGS={args}"],
+        cwd=tmp_path,
+        env={**os.environ, "TERM": ""},
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    capture = tmp_path / "captured-args"
+    if expected is None:
+        assert result.returncode != 0
+        assert "Invalid ARGS" in result.stderr
+        assert not capture.exists()
+    else:
+        assert result.returncode == 0, result.stderr
+        assert capture.read_bytes().split(b"\0") == [
+            b"exec", b"--user", b"www-data", b"phpfpm", b"php",
+            b"/var/www/html/public/index.php", *expected, b"",
+        ]
+        assert "sample" not in result.stdout + result.stderr
