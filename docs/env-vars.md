@@ -40,6 +40,7 @@ If your installation completed headless setup before
 [#299](https://github.com/magicsunday/webtrees-docker/issues/299) before
 attempting a repair. Keep a verified, restorable backup of the database,
 configuration, and media, and test any repair on a separate copy first.
+Use the [read-only default-row checks](bootstrap-defaults.md) on a copy.
 Review privacy settings on trees that already exist: repairing default
 rows does not retroactively restore the restrictions on those trees.
 
