@@ -140,6 +140,8 @@ setup_php() {
 # installed modules and theme tweaks survive. Operator wipes the volume to
 # re-seed.
 setup_webtrees_dist() {
+    local app_dir="${1:-/var/www/html}"
+    local dist_dir="${2:-/opt/webtrees-dist}"
     if [[ "${WEBTREES_AUTO_SEED:-false}" != "true" ]]; then
         return 0
     fi
@@ -149,14 +151,14 @@ setup_webtrees_dist() {
         return 1
     fi
 
-    if [[ ! -d "/opt/webtrees-dist" ]]; then
+    if [[ ! -d "$dist_dir" ]]; then
         log_error "WEBTREES_AUTO_SEED=true but /opt/webtrees-dist is missing from the image"
         return 1
     fi
 
-    local marker="/var/www/html/.webtrees-bundled-version"
+    local marker="$app_dir/.webtrees-bundled-version"
     local bundled_version="$WEBTREES_VERSION"
-    local front_controller="/var/www/html/public/index.php"
+    local front_controller="$app_dir/public/index.php"
 
     if [[ -f "$marker" ]]; then
         local installed_version
@@ -191,16 +193,25 @@ setup_webtrees_dist() {
 
     log_success "Seeding /var/www/html from bundled webtrees ${bundled_version}"
 
-    # Copy each top-level entry from the image into /var/www/html. We loop
-    # rather than cp -a /opt/webtrees-dist/. /var/www/ wholesale so a
-    # partial failure only rolls back what this run touched — a blanket
-    # rm -rf /var/www/html would wipe a host bind-mount in dev.
+    # data/ may already contain the config, SQLite, or mounted media.
+    # Seed missing defaults without replacing any existing data, and
+    # keep data/ even if this or a later copy fails.
+    if [[ -L "$app_dir/data" || ( -e "$app_dir/data" && ! -d "$app_dir/data" ) ]]; then
+        log_error "Seed destination data/ is not a real directory"
+        return 1
+    fi
+
     local entry
-    for entry in /opt/webtrees-dist/html/*; do
-        if ! cp -a "$entry" /var/www/html/; then
+    local -a copy_options
+    for entry in "$dist_dir"/html/*; do
+        copy_options=(-a)
+        if [[ "${entry##*/}" == data ]]; then
+            copy_options+=(-n)
+        fi
+        if ! cp "${copy_options[@]}" "$entry" "$app_dir/"; then
             log_error "Failed to copy $entry into /var/www/html — rolling back"
-            rm -rf /var/www/html/composer.json /var/www/html/composer.lock \
-                   /var/www/html/vendor /var/www/html/public /var/www/html/data
+            rm -rf "$app_dir/composer.json" "$app_dir/composer.lock" \
+                   "$app_dir/vendor" "$app_dir/public"
             return 1
         fi
     done
@@ -209,8 +220,8 @@ setup_webtrees_dist() {
     # write config.ini.php, cache and updates. chown -h leaves symlinks'
     # targets untouched (the vendor/.../data → ../../../data symlink).
     # The media bind-mount path is pruned so host UIDs there are preserved.
-    if ! find /var/www/html -mindepth 1 \
-            -path /var/www/html/data/media -prune -o \
+    if ! find "$app_dir" -mindepth 1 \
+            -path "$app_dir/data/media" -prune -o \
             -exec chown -h www-data:www-data {} +; then
         log_error "chown of /var/www/html failed — refusing to mark seed complete"
         return 1
@@ -907,5 +918,7 @@ main() {
     exec "$@"
 }
 
-# Run the main function
-main "$@"
+# Do not start the container process when the functions are sourced by tests.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi
