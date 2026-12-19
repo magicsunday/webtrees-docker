@@ -15,7 +15,7 @@ mkdir -p "$app/data/media" "$dist/html/"{data,public,vendor}
 printf 'saved configuration\n' > "$app/data/config.ini.php"
 printf 'saved SQLite bytes\n' > "$app/data/webtrees.sqlite"
 printf 'saved media\n' > "$app/data/media/photo.jpg"
-cp -a "$app/data" "$tmp/original-data"
+command cp -a "$app/data" "$tmp/original-data"
 printf 'bundled config must not win\n' > "$dist/html/data/config.ini.php"
 printf 'bundled default\n' > "$dist/html/data/.htaccess"
 printf 'entry point\n' > "$dist/html/public/index.php"
@@ -30,6 +30,7 @@ export PATH="$tmp/bin:$PATH"
 export WEBTREES_AUTO_SEED=true WEBTREES_VERSION=2.2.6
 
 # Fail on the final code entry, after public/ and data/ have been copied.
+# shellcheck disable=SC2329  # called by the sourced seed function
 cp() {
     if [[ "${*: -2:1}" == "$dist/html/vendor" ]]; then
         return 1
