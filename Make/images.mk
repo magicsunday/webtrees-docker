@@ -7,8 +7,8 @@
 # lockstep — `ci-images-lockstep` enforces the two stay byte-identical, so
 # a future tag change in either file fails CI until both are updated.
 #
-# Pin discipline: prefer immutable digests for reproducibility once the
-# tag stabilises.
+# Pin jq and the linters to release tags and multi-platform image digests.
+# Python intentionally floats on one minor for OS and Python patch updates.
 
 # Python toolchain (pytest, ruff, mypy, vulture, pylint). 3.13-slim is the
 # debian-slim base; a bump of the minor version also updates the FROM
@@ -17,18 +17,18 @@ CI_IMAGE_PYTHON   := python:3.13-slim
 
 # jq CLI for the versions-manifest queries in ci-* targets and the
 # scripts/check-*.sh lockstep helpers. ghcr.io/jqlang/jq is the
-# official jq mirror image, semver-tagged.
-CI_IMAGE_JQ       := ghcr.io/jqlang/jq:latest
+# official jq image, pinned to a release and manifest digest.
+CI_IMAGE_JQ       := ghcr.io/jqlang/jq:1.8.1@sha256:4f34c6d23f4b1372ac789752cc955dc67c2ae177eb1b5860b75cdc5091ce6f91
 
 # Hadolint (Dockerfile lint). Pinned to a release, because a new release
 # can add rules that fail ci-hadolint on an unchanged Dockerfile. Raise
 # the pin by hand and clear the new findings in the same change.
-CI_IMAGE_HADOLINT := hadolint/hadolint:v2.16.1
+CI_IMAGE_HADOLINT := hadolint/hadolint:v2.16.1@sha256:e34c5043282e5d76212d5aff8e0cf002fb9348d6ccf19bd487b4a4675a16ff6d
 
 # Shellcheck (shell-script lint). Pinned to a release for the same reason
 # as hadolint. CI runs it against every tracked shell script via a
 # shebang-scan in ci-shellcheck.
-CI_IMAGE_SHELLCHK := koalaman/shellcheck:v0.12.0
+CI_IMAGE_SHELLCHK := koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149
 
 # =============================================================================
 # CI run wrappers — full `docker run` invocations consumers expand verbatim.
