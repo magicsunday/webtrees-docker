@@ -366,3 +366,17 @@ def test_db_invalid_rejected(capsys: pytest.CaptureFixture[str]) -> None:
         parser.parse_args(["--mode", "standalone", "--db", "postgres"])
     assert exc.value.code == 2
     assert "invalid choice" in capsys.readouterr().err
+
+
+def test_cli_forwards_the_explicit_standalone_base_url() -> None:
+    with patch("webtrees_installer.cli.run_standalone", return_value=0) as run:
+        assert main(["--base-url", "http://nas.local:28080"]) == 0
+    assert run.call_args.args[0].base_url == "http://nas.local:28080"
+
+
+@pytest.mark.parametrize("flags", [["--no-admin"], ["--mode", "dev"], ["--proxy", "traefik"]])
+def test_cli_rejects_base_url_outside_standalone_headless(flags, capsys) -> None:
+    with patch("webtrees_installer.cli.run_standalone") as run:
+        assert main(["--base-url", "http://nas.local:28080", *flags]) == 2
+    run.assert_not_called()
+    assert "--base-url requires a standalone-proxy headless install." in capsys.readouterr().err

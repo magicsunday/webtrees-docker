@@ -1366,3 +1366,27 @@ def test_run_standalone_reports_what_happened_to_the_demo_tree(
         run_standalone(args, stdin=StringIO(), stdout=out)
 
     assert expected in out.getvalue()
+
+
+def test_standalone_renders_an_explicit_public_base_url(tmp_path: Path) -> None:
+    public_url = "https://trees.example.org:8443/family"
+    args = _args(work_dir=tmp_path, base_url=public_url)
+    with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE):
+        run_standalone(args, stdin=StringIO(), stdout=StringIO())
+
+    assert f'WEBTREES_BASE_URL: "{public_url}"' in (tmp_path / "compose.yaml").read_text()
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "trees.example.org", "https:///family", "https://example.org:65536",
+        "https://user@example.org", "https://example.org/?q=1",
+        "https://example.org/with space",
+    ],
+)
+def test_explicit_base_url_is_safe_for_compose(value: str) -> None:
+    from webtrees_installer.render import validate_standalone_base_url
+
+    with pytest.raises(ValueError, match="absolute HTTP"):
+        validate_standalone_base_url(value)

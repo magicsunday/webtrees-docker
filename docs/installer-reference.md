@@ -154,6 +154,7 @@ Dev-only flags:
 | `--version` | Print the installer version and exit. |
 | `--force` | Overwrite an existing `compose.yaml` / `.env` without prompting. Required for re-installs. |
 | `--no-https` | Standalone proxy mode only. Set `ENFORCE_HTTPS=FALSE` in the rendered stack. Rejected with `--proxy traefik`. |
+| `--base-url <URL>` | Optional visitor-facing HTTP(S) URL for standalone headless setup, including any public port or path. Omit it if you do not know the URL. Traefik derives the URL from its domain. |
 | `--pretty-urls` | Standalone proxy mode only. Render `WEBTREES_REWRITE_URLS=1` so tree pages serve as `/tree/.../individual/...` rather than `?route=...`. Dev mode honours the value in `.env` directly. |
 | `--demo` | Generate a 7-generation synthetic GEDCOM family tree and (if the stack is up) import it into a new `demo` tree. An existing `demo` tree is left as it is. |
 | `--demo-seed <N>` | RNG seed for the demo tree. Default 42 — same seed produces the same tree. |
