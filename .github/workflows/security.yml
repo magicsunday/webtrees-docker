@@ -48,29 +48,58 @@ jobs:
         permissions:
             contents: read
 
-    composer-audit:
-        # The audit reads the advisory database of the day. On a pull request a
-        # newly published advisory against an existing dependency would turn
-        # every open pull request red without any change in it, and
-        # dependency-review already covers what a pull request changes.
+    composer-audit-matrix:
+        name: Select shipped Composer audit versions
         if: github.event_name != 'pull_request'
-        # The build copies one manifest of setup/ to composer.json, so each
-        # file there is audited by its own call. The matrix must name exactly
-        # the files of setup/, which the installer test suite checks.
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        outputs:
+            matrix: ${{ steps.catalogue.outputs.matrix }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+            - id: catalogue
+              run: |
+                  set -euo pipefail
+                  matrix=$(python3 scripts/workflow/audit-webtrees-composer.py matrix)
+                  printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
+
+    composer-audit:
+        # Keep new advisories against existing dependencies off unrelated PR
+        # gates; dependency-review covers changes introduced by a PR.
+        if: github.event_name != 'pull_request'
+        needs: composer-audit-matrix
+        name: Composer audit (${{ matrix.edition }} webtrees ${{ matrix.webtrees }}, PHP ${{ matrix.php }})
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
         strategy:
             fail-fast: false
-            matrix:
-                file:
-                    - composer-core-2.1.json
-                    - composer-core-2.2.json
-                    - composer-full-2.1.json
-                    - composer-full-2.2.json
-        uses: magicsunday/.github/.github/workflows/composer-audit.yml@main
-        with:
-            working-directory: setup
-            composer-file: ${{ matrix.file }}
-        permissions:
-            contents: read
+            matrix: ${{ fromJSON(needs.composer-audit-matrix.outputs.matrix) }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+            - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+              with:
+                  php-version: ${{ matrix.php }}
+                  tools: composer:v2
+            - name: Audit the pinned webtrees release
+              env:
+                  EDITION: ${{ matrix.edition }}
+                  WEBTREES_VERSION: ${{ matrix.webtrees }}
+                  PHP_VERSION: ${{ matrix.php }}
+              run: |
+                  set -euo pipefail
+                  audit_dir=$(mktemp -d)
+                  trap 'rm -rf "$audit_dir"' EXIT
+                  python3 scripts/workflow/audit-webtrees-composer.py manifest \
+                      "$EDITION" "$WEBTREES_VERSION" "$PHP_VERSION" > "$audit_dir/composer.json"
+                  cd "$audit_dir"
+                  composer update --no-install --no-scripts --no-plugins --no-interaction --no-progress \
+                      --ignore-platform-req=ext-gd --ignore-platform-req=ext-intl --ignore-platform-req=ext-exif \
+                      --ignore-platform-req=ext-imagick --ignore-platform-req=ext-zip
+                  composer audit --locked --no-scripts --no-plugins --no-interaction
 
     all-security-checks:
         # One stable check name for the branch protection. It runs whatever the
@@ -79,7 +108,7 @@ jobs:
         # list must name every other job of this file.
         name: All security checks
         if: ${{ always() }}
-        needs: [code-scanning, zizmor, scorecard, dependency-review, yamllint, composer-audit]
+        needs: [code-scanning, zizmor, scorecard, dependency-review, yamllint, composer-audit-matrix, composer-audit]
         runs-on: ubuntu-latest
         timeout-minutes: 5
         permissions: {}
