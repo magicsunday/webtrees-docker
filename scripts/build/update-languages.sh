@@ -35,12 +35,12 @@ download_languages() {
 
     rm -rf webtrees-languages
 
-    git clone --quiet --no-checkout --depth=1 --filter=tree:0 \
+    timeout 120 git clone --quiet --no-checkout --depth=1 --filter=tree:0 \
         "${WEBTREES_REPO}" webtrees-languages
 
     cd webtrees-languages || exit 1
     git sparse-checkout set --no-cone /resources/lang
-    git checkout --quiet --no-progress > /dev/null 2>&1
+    timeout 120 git checkout --quiet --no-progress > /dev/null 2>&1
     cd - > /dev/null || exit 1
 
     cp -Rf webtrees-languages/resources/lang/* "${WEBTREES_BASE}/resources/lang"

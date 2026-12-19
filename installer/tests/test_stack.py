@@ -59,3 +59,12 @@ def test_bring_up_propagates_compose_failure(tmp_path: Path) -> None:
         )
         with pytest.raises(StackError, match="image pull failed"):
             bring_up(work_dir=tmp_path, timeout_s=10, poll_interval_s=0.01)
+
+
+def test_bring_up_maps_a_docker_timeout_to_stack_error(tmp_path: Path) -> None:
+    from subprocess import TimeoutExpired
+
+    with patch("webtrees_installer.stack._compose", side_effect=TimeoutExpired(["docker"], 900)) as run:
+        with pytest.raises(StackError, match="compose up timed out after 900s"):
+            bring_up(work_dir=tmp_path)
+    assert run.call_args.kwargs["timeout"] == 900.0

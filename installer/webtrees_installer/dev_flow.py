@@ -509,7 +509,7 @@ def run_dev(
     # `manifest unknown` and abort the wizard. Pullable images
     # (mariadb, browser, etc.) still fetch their latest tags.
     # Requires Compose v2.22+ (already required by check_prerequisites).
-    pull = _compose(["compose", "pull", "--ignore-buildable"], cwd=work_dir)
+    pull = _compose(["compose", "pull", "--ignore-buildable"], cwd=work_dir, timeout=900.0)
     if pull.returncode != 0:
         # Errors route to sys.stderr so a `docker run ... | grep error`
         # in CI picks them up, matching how PrereqError / PromptError /
@@ -525,7 +525,7 @@ def run_dev(
     # run` invokes one of them. `compose run` would build on-demand but
     # surfaces the build output as part of the run step, hiding image-
     # build failures behind the install-script output (issue #132).
-    build = _compose(["compose", "build"], cwd=work_dir)
+    build = _compose(["compose", "build"], cwd=work_dir, timeout=3600.0)
     if build.returncode != 0:
         print(
             f"{err_term.error('error:')} docker compose build failed: "
@@ -538,6 +538,7 @@ def run_dev(
         ["compose", "run", "--rm", "-e", "COMPOSER_AUTH", "buildbox",
          "./scripts/build/install-application.sh"],
         cwd=work_dir,
+        timeout=1800.0,
     )
     if install.returncode != 0:
         print(
