@@ -1366,3 +1366,28 @@ def test_run_standalone_reports_what_happened_to_the_demo_tree(
         run_standalone(args, stdin=StringIO(), stdout=out)
 
     assert expected in out.getvalue()
+
+
+def test_port_probe_failure_warns_and_keeps_requested_port(tmp_path: Path) -> None:
+    from webtrees_installer.flow import _resolve_port
+
+    out = StringIO()
+    with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.CHECK_FAILED):
+        assert _resolve_port(_args(work_dir=tmp_path, app_port=8080), stdin=StringIO(), stdout=out) == 8080
+    assert "could not probe port 8080" in out.getvalue()
+
+
+def test_resolve_port_rejects_non_numeric_input(tmp_path: Path) -> None:
+    from webtrees_installer.flow import _resolve_port
+
+    with patch("webtrees_installer.flow.ask_text", return_value="not numeric"):
+        with pytest.raises(PrereqError, match="port must be numeric"):
+            _resolve_port(_args(work_dir=tmp_path), stdin=StringIO(), stdout=StringIO())
+
+
+def test_unreadable_database_path_becomes_prompt_error(tmp_path: Path) -> None:
+    from webtrees_installer.flow import _probe_db_data_path
+
+    with patch.object(Path, "iterdir", side_effect=PermissionError("fixture")):
+        with pytest.raises(PromptError, match="is unreadable"):
+            _probe_db_data_path(tmp_path)

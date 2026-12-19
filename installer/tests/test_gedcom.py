@@ -85,3 +85,13 @@ def test_serialize_rejects_slash_in_name() -> None:
     )
     with pytest.raises(ValueError, match="GEDCOM names must not contain"):
         serialize(GedcomDocument(people=[bad_given], families=[]), submitter="Test")
+
+
+def test_serialize_living_person_has_no_death_record() -> None:
+    person = Person(
+        xref="I1", given_name="Jane", surname="Doe", sex=Sex.FEMALE,
+        birth_year=2000, death_year=None, parents_xref=None, spouse_xref=None,
+    )
+    out = serialize(GedcomDocument(people=[person], families=[]), submitter="Test")
+    assert "1 BIRT" in out
+    assert "1 DEAT" not in out
