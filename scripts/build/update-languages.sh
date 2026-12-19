@@ -30,22 +30,21 @@ setup_language_directory() {
 }
 
 # Language files management
-download_languages() {
+download_languages() (
+    local checkout
     log_success "Downloading language files"
 
-    rm -rf webtrees-languages
+    # Keep the checkout private, even with concurrent updates.
+    checkout=$(mktemp -d)
+    trap 'rm -rf -- "$checkout"' EXIT
 
     git clone --quiet --no-checkout --depth=1 --filter=tree:0 \
-        "${WEBTREES_REPO}" webtrees-languages
+        "$WEBTREES_REPO" "$checkout"
+    git -C "$checkout" sparse-checkout set --no-cone /resources/lang
+    git -C "$checkout" checkout --quiet --no-progress >/dev/null
 
-    cd webtrees-languages || exit 1
-    git sparse-checkout set --no-cone /resources/lang
-    git checkout --quiet --no-progress > /dev/null 2>&1
-    cd - > /dev/null || exit 1
-
-    cp -Rf webtrees-languages/resources/lang/* "${WEBTREES_BASE}/resources/lang"
-    rm -rf webtrees-languages
-}
+    cp -Rf -- "$checkout"/resources/lang/* "$WEBTREES_BASE/resources/lang"
+)
 
 # Permission management
 setup_language_directory_permissions() {
