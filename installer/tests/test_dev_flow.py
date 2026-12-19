@@ -860,3 +860,12 @@ def test_collect_dev_inputs_defaults_edition_to_full_when_absent() -> None:
         stdin=stdin, stdout=StringIO(),
     )
     assert args.edition == "full"
+
+
+def test_parse_env_skips_bad_lines_and_preserves_embedded_equals(tmp_path: Path) -> None:
+    from webtrees_installer.dev_flow import _parse_env
+
+    path = tmp_path / ".env"
+    assert _parse_env(path) == {}
+    path.write_text("# comment=ignored\n\ninvalid\n KEY = left=right \n")
+    assert _parse_env(path) == {"KEY": "left=right"}

@@ -112,6 +112,21 @@ _filter_lan_ipv4() {
     }' 2>/dev/null || true
 }
 
+_default_route_iface() {
+    awk '{ for (i=1; i<NF; i++) if ($i == "dev") { print $(i+1); exit } }' <<<"$1"
+}
+
+_macos_lan_ipv4() {
+    local iface candidate
+    for iface in en0 en1 en2 en3 en4 en5 en6 en7 en8 en9; do
+        candidate=$(ipconfig getifaddr "$iface" 2>/dev/null || true)
+        if [ -n "$candidate" ]; then
+            printf '%s\n' "$candidate"
+            return
+        fi
+    done
+}
+
 if [ -z "${HOST_LAN_IP+x}" ]; then
     # Default empty — every skip path leaves this untouched, so the
     # installer falls back to the localhost-only banner whenever
@@ -239,8 +254,8 @@ if [ -z "${HOST_LAN_IP+x}" ]; then
         # (Alpine without iproute2, some recovery shells) or yields
         # nothing usable.
         if [ -z "$_lan_ip" ] && command -v ip >/dev/null 2>&1; then
-            _default_iface=$(ip -4 -o route show default 2>/dev/null \
-                | awk '{ for (i=1; i<NF; i++) if ($i == "dev") { print $(i+1); exit } }')
+            _route_default=$(ip -4 -o route show default 2>/dev/null) || _route_default=""
+            _default_iface=$(_default_route_iface "$_route_default")
             if [ -n "$_default_iface" ]; then
                 _default_addr=$(ip -4 -o addr show dev "$_default_iface" 2>/dev/null \
                     | awk '{ split($4, a, "/"); print a[1]; exit }')
@@ -275,13 +290,7 @@ if [ -z "${HOST_LAN_IP+x}" ]; then
         # adds a dependency; the en0..en9 range covers every realistic
         # interface index Apple ships.
         if [ -z "$_lan_ip" ] && command -v ipconfig >/dev/null 2>&1; then
-            for _iface in en0 en1 en2 en3 en4 en5 en6 en7 en8 en9; do
-                _candidate=$(ipconfig getifaddr "$_iface" 2>/dev/null || true)
-                if [ -n "$_candidate" ]; then
-                    _lan_ip="$_candidate"
-                    break
-                fi
-            done
+            _lan_ip=$(_macos_lan_ipv4)
         fi
     fi
     # Probe readonly status before assigning. `readonly -p` lists

@@ -1239,3 +1239,22 @@ def test_render_makefile_cli_runs_the_front_controller_of_the_image(
 
     makefile = (tmp_path / "Makefile").read_text()
     assert f"phpfpm php {image_front_controller} $$ARGS" in makefile
+
+
+@pytest.mark.parametrize(
+    ("updates", "message"),
+    [
+        ({"edition": "other"}, "edition must be"),
+        ({"app_port": None}, "requires app_port"),
+        ({"proxy_mode": "traefik"}, "requires domain"),
+        ({"admin_bootstrap": True, "admin_user": "admin"}, "requires admin_email"),
+    ],
+)
+def test_render_rejects_incomplete_inputs(
+    tmp_path: Path, standalone_core: RenderInput, updates: dict, message: str,
+) -> None:
+    from dataclasses import replace
+
+    with pytest.raises(ValueError, match=message):
+        render_files(input_model=replace(standalone_core, **updates), target_dir=tmp_path)
+    assert not (tmp_path / "compose.yaml").exists()
