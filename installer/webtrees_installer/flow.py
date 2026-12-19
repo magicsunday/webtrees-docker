@@ -1410,8 +1410,12 @@ def _import_demo_tree(*, work_dir: Path, gedcom_path: Path) -> bool:
     for step in import_steps:
         result = run_docker(step, cwd=work_dir)
         if result.returncode != 0:
-            # webtrees 2.2.6 leaves refusing a second create to the database.
-            if step is create_step and "Integrity constraint violation" in result.stderr:
+            # Older webtrees may leave duplicate creates to the database.
+            # Newer releases report that exact refusal directly on stdout.
+            if step is create_step and (
+                "Integrity constraint violation" in result.stderr
+                or 'A tree with the name "demo" already exists.' in result.stdout
+            ):
                 return False
             # `shlex.join` keeps the quoting intact so a user copy-pasting
             # the failing command runs exactly what the wizard tried,
