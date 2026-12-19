@@ -15,4 +15,4 @@ IFS=$'\n\t'
 # Preserve COMPOSER_AUTH if provided
 export COMPOSER_AUTH="${COMPOSER_AUTH:-}"
 
-composer install -d "${APP_DIR}"
+timeout 900 composer install -d "${APP_DIR}"

@@ -366,3 +366,16 @@ def test_db_invalid_rejected(capsys: pytest.CaptureFixture[str]) -> None:
         parser.parse_args(["--mode", "standalone", "--db", "postgres"])
     assert exc.value.code == 2
     assert "invalid choice" in capsys.readouterr().err
+
+
+def test_cli_timeout_message_does_not_expose_command_arguments(capsys) -> None:
+    from subprocess import TimeoutExpired
+
+    with patch(
+        "webtrees_installer.cli.run_standalone",
+        side_effect=TimeoutExpired(["docker", "fixture-value"], 30),
+    ):
+        assert main([]) == 3
+    error = capsys.readouterr().err
+    assert "Docker command timed out after 30s" in error
+    assert "fixture-value" not in error

@@ -1363,6 +1363,15 @@ _PHPFPM_SEED_TIMEOUT_S = 60
 _PHPFPM_SEED_POLL_INTERVAL_S = 2
 
 
+def _run_demo_docker(
+    args: list[str], *, work_dir: Path, timeout: float,
+) -> subprocess.CompletedProcess[str]:
+    try:
+        return run_docker(args, cwd=work_dir, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise StackError(f"Demo setup: docker compose {args[1]} timed out after {timeout:g}s") from exc
+
+
 def _wait_for_phpfpm_seed(*, work_dir: Path) -> None:
     """Poll until the front controller exists inside the phpfpm
     container, or raise StackError on deadline.
@@ -1375,7 +1384,10 @@ def _wait_for_phpfpm_seed(*, work_dir: Path) -> None:
     probe = ["compose", "exec", "-T", "phpfpm",
              "test", "-f", _FRONT_CONTROLLER]
     while True:
-        result = run_docker(probe, cwd=work_dir)
+        remaining = deadline - time.monotonic()
+        result = _run_demo_docker(
+            probe, work_dir=work_dir, timeout=min(10.0, max(0.1, remaining)),
+        )
         if result.returncode == 0:
             return
         if time.monotonic() >= deadline:
@@ -1389,7 +1401,7 @@ def _wait_for_phpfpm_seed(*, work_dir: Path) -> None:
                 f"interrupted seed). To recover: stop the stack, "
                 f"`docker volume rm <project>_app`, re-run the wizard."
             )
-        time.sleep(_PHPFPM_SEED_POLL_INTERVAL_S)
+        time.sleep(min(_PHPFPM_SEED_POLL_INTERVAL_S, max(0.0, deadline - time.monotonic())))
 
 
 def _import_demo_tree(*, work_dir: Path, gedcom_path: Path) -> bool:
@@ -1408,7 +1420,7 @@ def _import_demo_tree(*, work_dir: Path, gedcom_path: Path) -> bool:
         [*as_www_data, f"php {_FRONT_CONTROLLER} tree-import demo /tmp/demo.ged"],
     ]
     for step in import_steps:
-        result = run_docker(step, cwd=work_dir)
+        result = _run_demo_docker(step, work_dir=work_dir, timeout=900.0)
         if result.returncode != 0:
             # webtrees 2.2.6 leaves refusing a second create to the database.
             if step is create_step and "Integrity constraint violation" in result.stderr:

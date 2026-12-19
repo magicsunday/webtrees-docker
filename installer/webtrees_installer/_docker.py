@@ -15,12 +15,15 @@ import subprocess
 from pathlib import Path
 
 
+DOCKER_COMMAND_TIMEOUT_S = 30.0
+
+
 def run_docker(
     args: list[str],
     *,
     cwd: Path | None = None,
     check: bool = False,
-    timeout: float | None = None,
+    timeout: float = DOCKER_COMMAND_TIMEOUT_S,
     input: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run ``docker <args>`` and return the CompletedProcess.

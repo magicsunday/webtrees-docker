@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import subprocess
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -462,6 +463,13 @@ def _run_with_exit_codes(run_fn: Callable[[], int]) -> int:
     err_term = Term.for_stream(sys.stderr)
     try:
         return run_fn()
+    except subprocess.TimeoutExpired as exc:
+        # Docker arguments may contain credentials. Do not echo exc.cmd.
+        print(
+            f"{err_term.error('error:')} Docker command timed out after {exc.timeout:g}s.",
+            file=sys.stderr,
+        )
+        return 3
     except StackError as exc:
         print(f"{err_term.error('error:')} {exc}", file=sys.stderr)
         return 3

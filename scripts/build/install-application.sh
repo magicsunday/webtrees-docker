@@ -47,7 +47,7 @@ copy_application_files() {
 install_application() {
     log_success "Installing webtrees"
 
-    composer install -d "${APP_DIR}" --no-ansi --no-interaction
+    timeout 900 composer install -d "${APP_DIR}" --no-ansi --no-interaction
 }
 
 # Directory management

@@ -17,7 +17,7 @@ from webtrees_installer._docker import run_docker
 
 def test_run_docker_prepends_docker_and_pins_capture_text() -> None:
     """The binary is always `docker`, always in captured text mode, and
-    the optional knobs default to no-cwd / no-raise / no-timeout / no-stdin."""
+    the optional knobs default to no-cwd / no-raise / bounded timeout / no-stdin."""
     with patch("webtrees_installer._docker.subprocess.run") as mock_run:
         run_docker(["volume", "ls"])
 
@@ -27,7 +27,7 @@ def test_run_docker_prepends_docker_and_pins_capture_text() -> None:
     assert kwargs["text"] is True
     assert kwargs["cwd"] is None
     assert kwargs["check"] is False
-    assert kwargs["timeout"] is None
+    assert kwargs["timeout"] == 30.0
     assert kwargs["input"] is None
 
 
