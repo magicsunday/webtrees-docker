@@ -50,19 +50,18 @@ cleanup_volumes() {
 }
 trap cleanup_volumes EXIT
 
-# Create an empty named volume and echo its name. Records the new volume in
-# TRACKED_VOLS so the EXIT trap can clean up even when an assertion failure
-# short-circuits the explicit vol_rm.
+# Assign the created volume to the caller's variable. Keep the helper in
+# the current shell so TRACKED_VOLS is visible to the EXIT trap.
 mk_vol() {
-    local v
-    v=$(docker volume create) || return 1
-    [[ -n "$v" ]] || return 1
-    TRACKED_VOLS+=("$v")
-    printf '%s\n' "$v"
+    local output_var=$1 created_volume
+    created_volume=$(docker volume create) || return 1
+    [[ -n "$created_volume" ]] || return 1
+    TRACKED_VOLS+=("$created_volume")
+    printf -v "$output_var" '%s' "$created_volume"
 }
 
 # Record an mk_vol failure as a test failure and return non-zero so the
-# caller can short-circuit. Used as `vol=$(mk_vol) || vol_create_failed "$name" || return`.
+# caller can short-circuit. Used as `mk_vol vol || vol_create_failed "$name" || return`.
 vol_create_failed() {
     results+=("FAIL  $1 — docker volume create returned non-zero or empty name")
     fail=$((fail + 1))
@@ -185,7 +184,7 @@ test_state_2_version_empty() {
 # State 3: AUTO_SEED=true + WEBTREES_VERSION set + empty volume → seed
 #
 test_state_3_seed_fresh() {
-    local vol; vol=$(mk_vol) || { vol_create_failed "${FUNCNAME[0]}"; return; }
+    local vol; mk_vol vol || vol_create_failed "${FUNCNAME[0]}" || return
     run_entrypoint_test \
         "state 3: AUTO_SEED=true + empty volume → seed" \
         "-v $vol:/var/www/html -e WEBTREES_AUTO_SEED=true -e WEBTREES_VERSION=2.2.6" \
@@ -220,7 +219,7 @@ test_state_3_seed_fresh() {
 # State 4: marker matches + tree intact → skip
 #
 test_state_4_marker_matches() {
-    local vol; vol=$(mk_vol) || { vol_create_failed "${FUNCNAME[0]}"; return; }
+    local vol; mk_vol vol || vol_create_failed "${FUNCNAME[0]}" || return
     vol_prep "$vol" 'mkdir -p /v/public && cp -a /opt/webtrees-dist/html/public/. /v/public/ && echo 2.2.6 > /v/.webtrees-bundled-version'
     run_entrypoint_test \
         "state 4: marker matches + tree intact → skip" \
@@ -235,7 +234,7 @@ test_state_4_marker_matches() {
 # State 5: marker absent + tree present (unmarked install) → warn, no clobber
 #
 test_state_5_unmarked_tree() {
-    local vol; vol=$(mk_vol) || { vol_create_failed "${FUNCNAME[0]}"; return; }
+    local vol; mk_vol vol || vol_create_failed "${FUNCNAME[0]}" || return
     vol_prep "$vol" 'mkdir -p /v/public && echo USERDATA > /v/public/index.php'
     run_entrypoint_test \
         "state 5: marker absent + tree present → warn, no clobber" \
@@ -256,7 +255,7 @@ test_state_5_unmarked_tree() {
 # State 6: marker mismatch + tree intact → warn, no overwrite, exit 0
 #
 test_state_6_version_mismatch() {
-    local vol; vol=$(mk_vol) || { vol_create_failed "${FUNCNAME[0]}"; return; }
+    local vol; mk_vol vol || vol_create_failed "${FUNCNAME[0]}" || return
     vol_prep "$vol" 'mkdir -p /v/public && cp -a /opt/webtrees-dist/html/public/. /v/public/ && echo 2.2.5 > /v/.webtrees-bundled-version'
     run_entrypoint_test \
         "state 6: marker mismatch + tree intact → warn, exit 0" \
@@ -277,7 +276,7 @@ test_state_6_version_mismatch() {
 # State 7: marker present + tree corrupt (no index.php) → fail fast
 #
 test_state_7_marker_no_tree() {
-    local vol; vol=$(mk_vol) || { vol_create_failed "${FUNCNAME[0]}"; return; }
+    local vol; mk_vol vol || vol_create_failed "${FUNCNAME[0]}" || return
     vol_prep "$vol" 'echo 2.2.6 > /v/.webtrees-bundled-version'
     run_entrypoint_test \
         "state 7: marker present + index.php missing → fail fast" \
@@ -292,7 +291,7 @@ test_state_7_marker_no_tree() {
 # State 8: empty marker → fail fast
 #
 test_state_8_empty_marker() {
-    local vol; vol=$(mk_vol) || { vol_create_failed "${FUNCNAME[0]}"; return; }
+    local vol; mk_vol vol || vol_create_failed "${FUNCNAME[0]}" || return
     vol_prep "$vol" 'mkdir -p /v/public && cp -a /opt/webtrees-dist/html/public/. /v/public/ && : > /v/.webtrees-bundled-version'
     run_entrypoint_test \
         "state 8: empty marker → fail fast" \
@@ -501,7 +500,7 @@ bootstrap_prep_volume() {
 test_bootstrap_noop_without_admin_user() {
     local name="bootstrap: no-op when WT_ADMIN_USER unset"
     local vol stub
-    vol=$(mk_vol) || vol_create_failed "$name" || return
+    mk_vol vol || vol_create_failed "$name" || return
     stub=$(build_stub_image)
     bootstrap_prep_volume "$vol"
 
@@ -538,7 +537,7 @@ test_bootstrap_noop_without_admin_user() {
 test_bootstrap_fails_without_password() {
     local name="bootstrap: fails when WT_ADMIN_USER set but password missing"
     local vol stub
-    vol=$(mk_vol) || vol_create_failed "$name" || return
+    mk_vol vol || vol_create_failed "$name" || return
     stub=$(build_stub_image)
     bootstrap_prep_volume "$vol"
 
@@ -570,7 +569,7 @@ test_bootstrap_fails_without_password() {
 test_bootstrap_sets_marker_on_success() {
     local name="bootstrap: marker file of root present after successful run"
     local vol stub
-    vol=$(mk_vol) || vol_create_failed "$name" || return
+    mk_vol vol || vol_create_failed "$name" || return
     stub=$(build_stub_image)
     bootstrap_prep_volume "$vol"
 
@@ -609,7 +608,7 @@ test_bootstrap_sets_marker_on_success() {
 test_bootstrap_single_quote_in_password_is_safe() {
     local name="bootstrap: literal apostrophe in password reaches php verbatim"
     local vol stub
-    vol=$(mk_vol) || vol_create_failed "$name" || return
+    mk_vol vol || vol_create_failed "$name" || return
     stub=$(build_stub_image)
     bootstrap_prep_volume "$vol"
 
@@ -667,7 +666,7 @@ test_bootstrap_single_quote_in_password_is_safe() {
 test_bootstrap_respects_marker_on_second_run() {
     local name="bootstrap: skips when marker already exists"
     local vol stub
-    vol=$(mk_vol) || vol_create_failed "$name" || return
+    mk_vol vol || vol_create_failed "$name" || return
     stub=$(build_stub_image)
     bootstrap_prep_volume "$vol"
     # Pre-set the marker so the hook should skip everything
@@ -706,7 +705,7 @@ test_bootstrap_respects_marker_on_second_run() {
 test_bootstrap_refuses_linked_marker() {
     local name="bootstrap: a symlinked marker stops the start"
     local vol stub
-    vol=$(mk_vol) || vol_create_failed "$name" || return
+    mk_vol vol || vol_create_failed "$name" || return
     stub=$(build_stub_image)
     bootstrap_prep_volume "$vol"
     vol_prep "$vol" 'ln -s planted-target /v/.webtrees-bootstrapped'
@@ -746,7 +745,7 @@ test_bootstrap_refuses_linked_marker() {
 test_bootstrap_replaces_marker_linked_during_run() {
     local name="bootstrap: a marker linked while the bootstrap runs is replaced, not followed"
     local vol stub
-    vol=$(mk_vol) || vol_create_failed "$name" || return
+    mk_vol vol || vol_create_failed "$name" || return
     stub=$(build_stub_image)
     bootstrap_prep_volume "$vol"
     # The stub php runs as www-data between the check and the marker write,
@@ -791,7 +790,7 @@ test_bootstrap_replaces_marker_linked_during_run() {
 test_bootstrap_fails_without_marker() {
     local name="bootstrap: a failed marker write stops the start"
     local vol stub
-    vol=$(mk_vol) || vol_create_failed "$name" || return
+    mk_vol vol || vol_create_failed "$name" || return
     stub=$(build_stub_image)
     bootstrap_prep_volume "$vol"
     vol_prep "$vol" 'mkdir /v/.webtrees-bootstrapped'
@@ -831,7 +830,7 @@ test_bootstrap_fails_without_marker() {
 test_bootstrap_pretty_urls_flag_propagates() {
     local name="bootstrap: WEBTREES_REWRITE_URLS=1 forwards --rewrite-urls"
     local vol stub
-    vol=$(mk_vol) || vol_create_failed "$name" || return
+    mk_vol vol || vol_create_failed "$name" || return
     stub=$(build_stub_image)
     bootstrap_prep_volume "$vol"
 
@@ -873,7 +872,7 @@ test_bootstrap_pretty_urls_flag_propagates() {
 test_bootstrap_pretty_urls_off_passes_no_rewrite_urls() {
     local name="bootstrap: WEBTREES_REWRITE_URLS=0 forwards --no-rewrite-urls"
     local vol stub
-    vol=$(mk_vol) || vol_create_failed "$name" || return
+    mk_vol vol || vol_create_failed "$name" || return
     stub=$(build_stub_image)
     bootstrap_prep_volume "$vol"
 
@@ -914,7 +913,7 @@ test_bootstrap_pretty_urls_off_passes_no_rewrite_urls() {
 test_bootstrap_pretty_urls_accepts_lowercase_true_alias() {
     local name="bootstrap: WEBTREES_REWRITE_URLS=true forwards --rewrite-urls"
     local vol stub
-    vol=$(mk_vol) || vol_create_failed "$name" || return
+    mk_vol vol || vol_create_failed "$name" || return
     stub=$(build_stub_image)
     bootstrap_prep_volume "$vol"
 
@@ -954,7 +953,7 @@ test_bootstrap_pretty_urls_accepts_lowercase_true_alias() {
 test_bootstrap_pretty_urls_unknown_value_falls_through() {
     local name="bootstrap: WEBTREES_REWRITE_URLS=yes (unknown) falls through with no flag"
     local vol stub
-    vol=$(mk_vol) || vol_create_failed "$name" || return
+    mk_vol vol || vol_create_failed "$name" || return
     stub=$(build_stub_image)
     bootstrap_prep_volume "$vol"
 
@@ -995,7 +994,7 @@ test_bootstrap_pretty_urls_unknown_value_falls_through() {
 test_bootstrap_pretty_urls_unset_omits_flag() {
     local name="bootstrap: WEBTREES_REWRITE_URLS unset keeps config-ini default"
     local vol stub
-    vol=$(mk_vol) || vol_create_failed "$name" || return
+    mk_vol vol || vol_create_failed "$name" || return
     stub=$(build_stub_image)
     bootstrap_prep_volume "$vol"
 
@@ -1065,7 +1064,7 @@ bootstrap_stub_log() {
 test_bootstrap_base_url_forwards_flag() {
     local name="bootstrap: WEBTREES_BASE_URL forwards --base-url to config-ini"
     local vol stub log
-    vol=$(mk_vol) || vol_create_failed "$name" || return
+    mk_vol vol || vol_create_failed "$name" || return
     stub=$(build_stub_image)
     bootstrap_prep_volume "$vol"
 
@@ -1086,7 +1085,7 @@ test_bootstrap_base_url_forwards_flag() {
 test_bootstrap_base_url_forwards_flag_sqlite() {
     local name="bootstrap: WEBTREES_BASE_URL forwards --base-url on the SQLite branch"
     local vol stub log
-    vol=$(mk_vol) || vol_create_failed "$name" || return
+    mk_vol vol || vol_create_failed "$name" || return
     stub=$(build_stub_image)
     bootstrap_prep_volume "$vol"
 
@@ -1109,7 +1108,7 @@ test_bootstrap_base_url_forwards_flag_sqlite() {
 test_bootstrap_base_url_unset_omits_flag() {
     local name="bootstrap: WEBTREES_BASE_URL unset keeps config-ini default"
     local vol stub log
-    vol=$(mk_vol) || vol_create_failed "$name" || return
+    mk_vol vol || vol_create_failed "$name" || return
     stub=$(build_stub_image)
     bootstrap_prep_volume "$vol"
 
@@ -1130,7 +1129,7 @@ test_bootstrap_base_url_unset_omits_flag() {
 test_bootstrap_base_url_without_scheme_is_rejected() {
     local name="bootstrap: WEBTREES_BASE_URL without http(s) scheme stops before config-ini"
     local vol stub log
-    vol=$(mk_vol) || vol_create_failed "$name" || return
+    mk_vol vol || vol_create_failed "$name" || return
     stub=$(build_stub_image)
     bootstrap_prep_volume "$vol"
 
@@ -1269,7 +1268,7 @@ test_smtp_prefs_rejects_auth_user_without_password() {
     # auth-user-without-password check (which runs after the launcher
     # + config.ini.php presence checks) actually gets reached.
     local vol
-    vol=$(mk_vol) || vol_create_failed "$name" || return
+    mk_vol vol || vol_create_failed "$name" || return
     docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
         -c 'mkdir -p /v/public /v/data && touch /v/public/index.php /v/data/config.ini.php' >/dev/null
 
@@ -1309,7 +1308,7 @@ test_smtp_prefs_skips_when_db_not_initialised() {
     # absent — this is the browser-setup case the new presence check
     # protects against.
     local vol
-    vol=$(mk_vol) || vol_create_failed "$name" || return
+    mk_vol vol || vol_create_failed "$name" || return
     docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
         -c 'mkdir -p /v/public && touch /v/public/index.php' >/dev/null
 
@@ -1379,7 +1378,7 @@ test_smtp_prefs_rejects_invalid_ssl_mode() {
 test_bootstrap_schema_migration_seeds_default_rows() {
     local name="bootstrap: schema php -r calls seedDatabase after updateSchema"
     local vol stub
-    vol=$(mk_vol) || vol_create_failed "$name" || return
+    mk_vol vol || vol_create_failed "$name" || return
     stub=$(build_stub_image)
     bootstrap_prep_volume "$vol"
 
@@ -1432,7 +1431,7 @@ assert_bootstrap_refuses_2_1() {
     local name="$1" prep="$2"
     shift 2
     local vol stub
-    vol=$(mk_vol) || vol_create_failed "$name" || return
+    mk_vol vol || vol_create_failed "$name" || return
     stub=$(build_stub_image)
     bootstrap_prep_volume "$vol"
     vol_prep "$vol" "$prep"
@@ -1489,7 +1488,7 @@ test_bootstrap_refuses_unmarked_2_1_image() {
 test_smtp_prefs_refuses_2_1() {
     local name="smtp: WT_SMTP_HOST on webtrees 2.1 is refused"
     local vol
-    vol=$(mk_vol) || vol_create_failed "$name" || return
+    mk_vol vol || vol_create_failed "$name" || return
     # No config.ini.php, as before the setup wizard has run: the refusal must
     # not wait for the setup to be finished.
     vol_prep "$vol" 'mkdir -p /v/public && touch /v/public/index.php && echo "2.1.27" > /v/.webtrees-bundled-version'
@@ -1523,7 +1522,7 @@ test_smtp_prefs_refuses_2_1() {
 test_plain_2_1_tree_boots() {
     local name="boot: a webtrees 2.1 volume starts when nothing needs the command line"
     local vol
-    vol=$(mk_vol) || vol_create_failed "$name" || return
+    mk_vol vol || vol_create_failed "$name" || return
     # The front controller fails every command line call, as the 2.1 one does,
     # so the start has to get past the SMTP cleanup that still makes one.
     vol_prep "$vol" 'mkdir -p /v/public /v/data && echo "<?php exit(1);" > /v/public/index.php && touch /v/data/config.ini.php && echo "2.1.27" > /v/.webtrees-bundled-version'
@@ -1557,7 +1556,7 @@ test_plain_2_1_tree_boots() {
 assert_front_controller() {
     local name="$1" line="$2" expected_web="$3" expected_cli="$4" expected_error="$5"
     local vol
-    vol=$(mk_vol) || vol_create_failed "$name" || return
+    mk_vol vol || vol_create_failed "$name" || return
     docker run --rm -i --entrypoint=/bin/sh -v "$vol:/t" -e LINE="$line" "$IMAGE" -c '
         mkdir -p /t/public /t/vendor
         cat > /t/public/index.php
@@ -1620,7 +1619,7 @@ test_front_controller_serves_2_2() {
 assert_sqlite_bootstrap_refused() {
     local name="$1" dbname="$2" prep="$3" message="$4"
     local vol stub
-    vol=$(mk_vol) || vol_create_failed "$name" || return
+    mk_vol vol || vol_create_failed "$name" || return
     stub=$(build_stub_image)
     bootstrap_prep_volume "$vol"
     vol_prep "$vol" "$prep"
@@ -1676,7 +1675,7 @@ test_bootstrap_sqlite_name_with_path() {
 test_bootstrap_sqlite_on_real_webtrees() {
     local name="bootstrap: SQLite installation comes up on an empty volume"
     local vol
-    vol=$(mk_vol) || vol_create_failed "$name" || return
+    mk_vol vol || vol_create_failed "$name" || return
 
     local out
     set +e
