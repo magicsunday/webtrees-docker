@@ -747,7 +747,7 @@ def test_print_dev_banner_includes_what_next_section() -> None:
     _print_dev_banner(stdout=out, args=_args(enforce_https=False, proxy_mode="standalone"))
     text = out.getvalue()
     assert "/install | bash" in text
-    assert "/upgrade | bash" in text
+    assert "Upgrades are temporarily disabled" in text
     assert "/switch | bash" in text
 
 

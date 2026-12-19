@@ -1386,8 +1386,9 @@ def _wait_for_phpfpm_seed(*, work_dir: Path) -> None:
                 f"check `docker compose logs phpfpm` for entrypoint errors.\n"
                 f"  (b) The `<project>_app` volume from a previous install "
                 f"is missing {_FRONT_CONTROLLER} (crashed install, "
-                f"interrupted seed). To recover: stop the stack, "
-                f"`docker volume rm <project>_app`, re-run the wizard."
+                f"interrupted seed). Do not remove the app volume; "
+                f"it may hold the configuration and SQLite database. "
+                f"See https://github.com/magicsunday/webtrees-docker/issues/300."
             )
         time.sleep(_PHPFPM_SEED_POLL_INTERVAL_S)
 
