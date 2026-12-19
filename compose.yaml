@@ -103,6 +103,8 @@ services:
             - WT_SMTP_AUTH_PASSWORD
             - WT_SMTP_AUTH_PASSWORD_FILE
             - WT_SMTP_SSL
+        # Keep this as liveness so browser setup can start. The nginx
+        # /login healthcheck is the HTTP readiness signal.
         healthcheck:
             test: ["CMD-SHELL", "pgrep php-fpm > /dev/null || exit 1"]
             interval: 5s

@@ -102,6 +102,12 @@ configured port, runs the webtrees schema migration against the
 pre-created database, and (if `--admin-bootstrap` was passed)
 creates the initial admin user.
 
+The runtime also checks that the database port is reachable from
+PHP-FPM. Compose waits for that check before starting nginx. This is
+a TCP reachability check, not a check of credentials or schema: browser
+setup can still run when headless setup is disabled. The nginx login
+route remains the HTTP readiness signal.
+
 ### Failure modes
 
 | Symptom | Likely cause | Fix |

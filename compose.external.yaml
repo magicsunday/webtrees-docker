@@ -50,6 +50,13 @@ services:
 
     # PHP-FPM service
     phpfpm:
+        healthcheck:
+            test:
+                - CMD-SHELL
+                - >-
+                    pgrep php-fpm > /dev/null &&
+                    timeout 2 bash -c '[[ -n $$MARIADB_HOST ]] &&
+                    exec 3<>"/dev/tcp/$$MARIADB_HOST/$${MARIADB_PORT:-3306}"' 2>/dev/null
         depends_on:
             db:
                 condition: service_started
