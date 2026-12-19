@@ -14,7 +14,6 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-
 DOCKER_COMMAND_TIMEOUT_S = 30.0
 
 
