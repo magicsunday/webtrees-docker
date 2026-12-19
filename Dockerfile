@@ -428,6 +428,8 @@ LABEL org.opencontainers.image.title="Webtrees PHP-FPM (Magic-Sunday-Edition)" \
 COPY --from=webtrees-build-full /opt/webtrees-dist /opt/webtrees-dist
 
 
+FROM node:${NODE_VERSION}-alpine AS node-source
+
 ############
 # BUILDBOX #
 ############
@@ -457,11 +459,10 @@ RUN apk add --no-cache \
         findutils \
         git \
         jq \
+        libstdc++ \
         make \
         ncurses \
         nano \
-        nodejs \
-        npm \
         openssh-client \
         shadow \
         sudo \
@@ -469,6 +470,13 @@ RUN apk add --no-cache \
 
 # Install composer
 COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
+
+# Share the module-base Node toolchain without replacing the PHP-FPM parent.
+COPY --from=node-source /usr/local/bin/node /usr/local/bin/node
+COPY --from=node-source /usr/local/lib/node_modules/ /usr/local/lib/node_modules/
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
+    ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx && \
+    node --version && npm --version
 
 # Clean up
 # SC2114 (deletes a system directory) fires on /usr/include/*. The header
@@ -513,8 +521,6 @@ ENTRYPOINT ["/docker-entrypoint.sh", "/opt/user-entrypoint.sh"]
 # CI checks, and PHP is the CLI variant of the PHP build argument. The module
 # targets do not depend on the PHP version, so CI publishes the newest minor
 # only.
-FROM node:${NODE_VERSION}-alpine AS node-source
-
 FROM php:${PHP_VERSION}-cli-alpine AS module-base
 
 ARG PHP_VERSION=8.3
