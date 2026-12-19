@@ -109,6 +109,7 @@ LATEST_PHP_TAG = $$($(CI_RUN_JQ) \
 # Also consumed by `test-entrypoint` in Make/test.mk — rename this target
 # (or change its contract) only in lockstep with that delegation.
 ci-entrypoint: .logo ## Runs the docker-entrypoint.sh state-machine tests.
+	bash ./tests/test-seed-preservation.sh
 	echo -e "${FBLUE}▶ entrypoint integration tests${FRESET}"
 	# Pin TEST_IMAGE: the script's default `:8.5` tag does not exist in the
 	# registry — we publish `2.2.6-php8.5` etc. Resolve the canonical tag
