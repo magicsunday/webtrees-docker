@@ -1641,6 +1641,14 @@ CHECK_PORTAINER_TEMPLATES=0 assert_lockstep_passes \
     "CHECK_PORTAINER_TEMPLATES=0 — skipping portainer-templates lockstep"
 restore_worktree
 
+# Omit the overlay that supplies phpMyAdmin's image to the Traefik chain.
+sed -i 's/^#COMPOSE_FILE=compose\.yaml:compose\.pma\.yaml:compose\.traefik\.yaml$/#COMPOSE_FILE=compose.yaml:compose.traefik.yaml/' "$worktree/.env.dist"
+assert_lockstep_fails \
+    "ci-compose-chains-lockstep: missing phpMyAdmin overlay is rejected" \
+    "ci-compose-chains-lockstep" \
+    "Invalid documented COMPOSE_FILE chain: compose.yaml:compose.traefik.yaml"
+restore_worktree
+
 # ──────────────────────────────────────────────────────────────────────
 # Summary
 # ──────────────────────────────────────────────────────────────────────
