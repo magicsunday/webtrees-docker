@@ -458,21 +458,48 @@ test_file_secrets_skips_relative_paths() {
 # _FILE secret pattern: missing file → fail fast
 #
 test_file_secrets_missing() {
+    assert_invalid_secret_file /run/secrets/nonexistent missing "the file does not exist"
+}
+
+test_file_secrets_rejects_directory_or_read_failure() {
+    assert_invalid_secret_file /run/secrets/not-a-file directory "is not a regular file"
+    assert_invalid_secret_file /run/secrets/failing failed-read "Failed to read the file referenced by MARIADB_PASSWORD_FILE"
+}
+
+assert_invalid_secret_file() {
+    local path="$1" fixture="$2" message="$3"
     local out exit_code
     set +e
+    # shellcheck disable=SC2016  # fixture variables are evaluated by the container shell
     out=$(docker run --rm --entrypoint=/bin/bash \
         --tmpfs /var/www:exec,uid=82,gid=82 \
-        -e MARIADB_PASSWORD_FILE=/run/secrets/nonexistent \
+        -v "$ENTRYPOINT_SRC:/docker-entrypoint.sh:ro" \
+        -e "MARIADB_PASSWORD_FILE=$path" \
         "${PHP_ENV[@]}" "$IMAGE" \
-        -c '/docker-entrypoint.sh true' 2>&1)
+        -c 'set -e
+            case "$1" in
+                directory) mkdir -p /run/secrets/not-a-file ;;
+                failed-read)
+                    mkdir -p /run/secrets
+                    printf "fixture\n" > /run/secrets/failing
+                    cat() {
+                        if [[ "${*: -1}" == /run/secrets/failing ]]; then
+                            return 1
+                        fi
+                        command cat "$@"
+                    }
+                    export -f cat
+                    ;;
+            esac
+            /docker-entrypoint.sh echo REACHED_COMMAND' test "$fixture" 2>&1)
     exit_code=$?
     set -e
 
-    if [[ "$exit_code" -eq 1 ]] && grep -q "the file does not exist" <<<"$out"; then
-        results+=("PASS  file-secrets: missing file fails fast")
+    if [[ "$exit_code" -eq 1 ]] && grep -qF "$message" <<<"$out" && ! grep -qF REACHED_COMMAND <<<"$out"; then
+        results+=("PASS  file-secrets: $path refused before starting command")
         pass=$((pass + 1))
     else
-        results+=("FAIL  file-secrets missing — exit=$exit_code, got: $(head -3 <<<"$out" | tr '\n' '|')")
+        results+=("FAIL  file-secrets $path — exit=$exit_code, got: $(head -3 <<<"$out" | tr '\n' '|')")
         fail=$((fail + 1))
     fi
 }
@@ -1080,7 +1107,15 @@ test_smtp_prefs_rejects_newline_injection() {
 }
 
 test_smtp_prefs_rejects_malformed_port() {
-    local name="smtp: non-numeric WT_SMTP_PORT refuses to write site_setting"
+    assert_invalid_smtp_port smtp "not numeric"
+    assert_invalid_smtp_port 0 "must be between 1 and 65535"
+    assert_invalid_smtp_port 65536 "must be between 1 and 65535"
+    assert_invalid_smtp_port 18446744073709551617 "must be between 1 and 65535"
+}
+
+assert_invalid_smtp_port() {
+    local port="$1" message="$2"
+    local name="smtp: WT_SMTP_PORT=$port refuses to write site_setting"
 
     set +e
     local out
@@ -1090,14 +1125,14 @@ test_smtp_prefs_rejects_malformed_port() {
         -e WEBTREES_AUTO_SEED=false \
         -e ENVIRONMENT=production \
         -e WT_SMTP_HOST=relay.example.org \
-        -e WT_SMTP_PORT=smtp \
+        -e "WT_SMTP_PORT=$port" \
         "${PHP_ENV[@]}" \
         --entrypoint=/bin/sh \
         "$IMAGE" \
         -c '/docker-entrypoint.sh true 2>&1; echo "exit=$?"' 2>&1)
     set -e
 
-    if grep -q '^exit=1$' <<<"$out" && grep -q "not numeric" <<<"$out"; then
+    if grep -q '^exit=1$' <<<"$out" && grep -qF "$message" <<<"$out"; then
         results+=("PASS  $name")
         pass=$((pass + 1))
     else
@@ -1137,13 +1172,12 @@ test_smtp_prefs_rejects_whitespace_only_host() {
 test_smtp_prefs_rejects_auth_user_without_password() {
     local name="smtp: WT_SMTP_AUTH_USER set + AUTH_PASSWORD empty refuses (half-configured auth)"
 
-    # Plant a fake launcher + config.ini.php in a volume so the
-    # auth-user-without-password check (which runs after the launcher
-    # + config.ini.php presence checks) actually gets reached.
-    local vol
+    # Use a stubbed CLI so an attempted write is detectable without a database.
+    local vol stub calls
     vol=$(mk_vol) || vol_create_failed "$name" || return
-    docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
-        -c 'mkdir -p /v/public /v/data && touch /v/public/index.php /v/data/config.ini.php' >/dev/null
+    stub=$(build_stub_image)
+    bootstrap_prep_volume "$vol"
+    vol_prep "$vol" 'touch /v/data/config.ini.php'
 
     set +e
     local out
@@ -1156,11 +1190,14 @@ test_smtp_prefs_rejects_auth_user_without_password() {
         -e WT_SMTP_AUTH_USER=alice \
         "${PHP_ENV[@]}" \
         --entrypoint=/bin/sh \
-        "$IMAGE" \
+        "$stub" \
         -c '/docker-entrypoint.sh true 2>&1; echo "exit=$?"' 2>&1)
     set -e
 
-    if grep -q '^exit=1$' <<<"$out" && grep -q 'half-configured SMTP auth' <<<"$out"; then
+    calls=$(vol_cat "$vol" ".bootstrap-stub.log")
+    if grep -q '^exit=1$' <<<"$out" \
+        && grep -q 'half-configured SMTP auth' <<<"$out" \
+        && ! grep -q 'site-setting' <<<"$calls"; then
         results+=("PASS  $name")
         pass=$((pass + 1))
     else
@@ -1606,6 +1643,7 @@ main() {
     test_file_secrets_skips_compose_file
     test_file_secrets_skips_relative_paths
     test_file_secrets_missing
+    test_file_secrets_rejects_directory_or_read_failure
     test_bootstrap_noop_without_admin_user
     test_bootstrap_fails_without_password
     test_bootstrap_sets_marker_on_success
