@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Exercise the real distribution seeder against a disposable app tree.
+set -euo pipefail
+
+repo_root=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=/dev/null
+source "$repo_root/rootfs/docker-entrypoint.sh"
+
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+
+app="$tmp/app"
+dist="$tmp/dist"
+mkdir -p "$app/data/media" "$dist/html/"{data,public,vendor}
+printf 'saved configuration\n' > "$app/data/config.ini.php"
+printf 'saved SQLite bytes\n' > "$app/data/webtrees.sqlite"
+printf 'saved media\n' > "$app/data/media/photo.jpg"
+cp -a "$app/data" "$tmp/original-data"
+printf 'bundled config must not win\n' > "$dist/html/data/config.ini.php"
+printf 'bundled default\n' > "$dist/html/data/.htaccess"
+printf 'entry point\n' > "$dist/html/public/index.php"
+printf 'test autoloader\n' > "$dist/html/vendor/autoload.php"
+
+# chown needs root in the image. Keep the structure/copy checks independent
+# of the account running this test.
+mkdir "$tmp/bin"
+printf '%s\n' '#!/bin/sh' 'exit 0' > "$tmp/bin/chown"
+chmod +x "$tmp/bin/chown"
+export PATH="$tmp/bin:$PATH"
+export WEBTREES_AUTO_SEED=true WEBTREES_VERSION=2.2.6
+
+# Fail on the final code entry, after public/ and data/ have been copied.
+cp() {
+    if [[ "${*: -2:1}" == "$dist/html/vendor" ]]; then
+        return 1
+    fi
+    command cp "$@"
+}
+if setup_webtrees_dist "$app" "$dist"; then
+    echo "Expected seed to fail on vendor copy" >&2
+    exit 1
+fi
+unset -f cp
+
+test ! -e "$app/.webtrees-bundled-version"
+test ! -e "$app/public/index.php"
+test ! -e "$app/vendor"
+for file in config.ini.php webtrees.sqlite media/photo.jpg; do
+    cmp "$tmp/original-data/$file" "$app/data/$file"
+done
+
+# A retry must install the code without altering any of the saved data.
+setup_webtrees_dist "$app" "$dist"
+test "$(cat "$app/.webtrees-bundled-version")" = "$WEBTREES_VERSION"
+test -f "$app/public/index.php"
+cmp "$dist/html/data/.htaccess" "$app/data/.htaccess"
+for file in config.ini.php webtrees.sqlite media/photo.jpg; do
+    cmp "$tmp/original-data/$file" "$app/data/$file"
+done
+echo "PASS: failed seed and retry preserve pre-existing app data"
