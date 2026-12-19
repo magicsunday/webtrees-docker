@@ -169,6 +169,7 @@ printf 'name: preserved-project\n' > "$wd/compose.yaml"
 printf 'COMPOSE_PROJECT_NAME=preserved-project\n' > "$wd/.env"
 : > "$wd/calls.log"
 export LAUNCHER_TEST_CALLS="$wd/calls.log"
+# shellcheck disable=SC2016  # expansions belong to the generated Docker stub
 stub_into "$wd/stub" docker 'printf "docker %s\\n" "$*" >> "$LAUNCHER_TEST_CALLS"'
 # Report a successful download without ever accessing the network.
 # shellcheck disable=SC2016
