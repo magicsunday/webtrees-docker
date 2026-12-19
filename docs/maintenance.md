@@ -9,26 +9,24 @@ installer's user-facing wizard see `docs/installer-reference.md`.
 
 ## Polling workflow overview
 
-Four cron-driven workflows under `.github/workflows/check-*.yml` poll
-their respective registries once a day and open a tracking issue when
-upstream publishes a tag newer than the current pin:
+Five daily workflows under [`.github/workflows/`](../.github/workflows/)
+track upstream image tags or application releases:
 
-  * `check-mariadb.yml` — Docker Hub library/mariadb, daily 12:15 UTC.
-  * `check-php.yml` — Docker Hub library/php (digest + minor scan), daily 12:30 UTC.
-  * `check-alpine.yml` — Docker Hub library/alpine, daily 12:45 UTC.
-  * `check-nginx.yml` — Docker Hub library/nginx, daily 13:00 UTC.
+  * `check-versions.yml` (12:00 UTC) — collects new webtrees releases
+    into one PR updating `dev/versions.json` and the README badges.
+    It dispatches the image build for each new version and opens a
+    tracking issue per version. The tracker links back to the batch PR.
+  * `check-mariadb.yml` (12:15 UTC) — opens a tracking issue for a
+    newer MariaDB minor.
+  * `check-php.yml` (12:30 UTC) — tracks newer PHP minors and opens
+    a lockfile PR for changed digests of the supported base tags.
+  * `check-alpine.yml` (12:45 UTC) — opens a tracking issue for a
+    newer Alpine minor.
+  * `check-nginx.yml` (13:00 UTC) — opens a tracking issue for a
+    newer nginx minor.
 
-The workflows never mutate the repo. Each issue body links here, and
-each section below carries the corresponding `./scripts/bump/bump-*.sh`
-invocation (and equivalent `make bump-*` form) plus the post-bump
-review and verification steps.
-
-A fifth workflow, `.github/workflows/check-versions.yml`, polls
-fisharebest/webtrees for new application releases. Unlike the four
-check-\* workflows above, it opens an auto-merge PR per new version
-directly (appending a row to `dev/versions.json` and regenerating the
-README badges) rather than a tracking issue — see the workflow file
-itself for the exact loop semantics.
+See the individual procedures below to review and verify changes
+that need a manual pin bump.
 
 ## Renovate stays out of the pins
 
@@ -239,16 +237,20 @@ lockstep and entrypoint checks. Open a PR.
 
 `check-php.yml` distinguishes two cases:
 
-  * **Patch bump** (8.5.6 → 8.5.7): handled automatically by the
-    workflow's digest scan + `dev/php_digests.lock` mechanism. No
-    operator action required beyond approving the auto-generated PR.
+  * **Patch bump**: when a supported `php:X.Y-fpm-alpine` digest
+    changes, the workflow opens a PR updating `dev/php_digests.lock`,
+    dispatches the image rebuild and enables auto-merge. The PR merge
+    and image publication are separate results; check both. A later
+    poll that finds no digest change does not retry a failed build.
 
-  * **New minor** (8.6, 9.0): the workflow opens a tracking issue
-    only. Adding a PHP minor expands the build matrix; review the
-    PHP release notes for ABI / extension-availability changes, then
-    add the new minor to the auto-bump fan-out in
-    `.github/workflows/check-versions.yml`. A separate refactor will
-    consolidate the PHP-minor list into a single source of truth.
+  * **New minor**: the workflow opens a tracking issue only. Review
+    the PHP release notes and extension availability. Update the
+    supported-minor map for each affected webtrees line in
+    [`dev/php-versions.json`](../dev/php-versions.json) and update
+    the matching rows in [`dev/versions.json`](../dev/versions.json).
+    Run `make ci-php-versions-lockstep` and verify the image builds
+    before enabling that minor. The release-bump workflow reads the
+    support map; do not edit a separate fan-out list.
 
 There is no `make bump-php` target. Patch bumps are workflow-driven,
 and minor bumps need a structural review that does not fit a one-shot

@@ -69,11 +69,12 @@ rather than silently degrading.
 
 ## Updating to a newer release
 
-Portainer's *Stacks → … → Update* button re-pulls the registered
-compose URL and re-runs `compose up -d`. Because the rendered
-templates pin image versions (not `:latest`), updating is opt-in:
-the operator chooses when to bump by re-importing this URL after the
-upstream repo's `main` branch has rolled a new release.
+Refreshing a stack from its URL updates the Compose definition; it does
+not migrate an existing webtrees installation. The existing app volume
+retains the installed application files even if the image tag changes.
+It can also hold the configuration and SQLite database. Do not remove
+it to force a new version. See the [upgrade guide](upgrade.md) for the
+status of upgrades for existing installations.
 
 ## Keeping the templates in sync
 
