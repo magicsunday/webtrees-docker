@@ -247,12 +247,13 @@ ci-shared-scripts-tests: .logo ## Failure-path tests for the workflow-shared scr
 ci-launchers-tests: .logo ## Behaviour tests for the root operator launchers (install/upgrade/switch + scripts/configuration).
 	echo -e "${FBLUE}▶ operator-launcher tests${FRESET}"
 	# Pins the GH-114 fixes: scripts/configuration's sed-escaping +
-	# required-var validation, the composer-* APP_DIR guard, upgrade's
-	# fetch-before-destroy ordering, and switch's env_value parser parity
-	# (CRLF / quotes / export-prefix) + edition persistence. A regression
-	# in any of these — e.g. dropping the escape, re-hard-coding
-	# `--edition full`, or moving the volume drop ahead of the fetch —
-	# fails a test here instead of silently mis-serving operators.
+	# required-var validation, the composer-* APP_DIR guard, the upgrade
+	# launcher's refusal to touch Docker or fetch an installer, and
+	# switch's env_value parser parity (CRLF / quotes / export-prefix) +
+	# edition persistence. A regression in any of these, such as
+	# dropping the escape, re-hard-coding `--edition full` or letting the
+	# upgrade launcher reach Docker, fails a test here instead of
+	# silently mis-serving operators.
 	./tests/test-launchers.sh
 
 ci-hadolint: .logo ## Lints the Dockerfiles.

@@ -208,7 +208,8 @@ external database, third-party modules) plus Backup / Restore.
 
 ## Upgrades, mode switches, line choice
 
-- **Updating to a new webtrees release** (one-liner + manual fallback)
+- **Updating to a new webtrees release** (upgrades are temporarily
+  disabled, see the warning)
   → [`docs/upgrade.md`](docs/upgrade.md#updating-to-a-new-webtrees-release)
 - **Switching between standalone and dev mode**
   → [`docs/upgrade.md`](docs/upgrade.md#switching-modes)
@@ -239,9 +240,9 @@ The five things most people hit:
 - **Wizard hangs on a prompt** — you piped `curl` into `bash` without
   `--non-interactive`. Interactive prompts can't read from a pipe;
   add the flag or download the script first.
-- **Upgrading an existing installation** — do not remove
+- **Upgrading an existing installation.** Do not remove
   `<project>_app`. It may contain your configuration and SQLite database.
-  The upgrade launcher is temporarily disabled; see the
+  The upgrade launcher is temporarily disabled. See the
   [upgrade warning](docs/upgrade.md#updating-to-a-new-webtrees-release).
 
 Everything else lives in the topic docs:

@@ -6,6 +6,6 @@ set -o errexit -o nounset -o pipefail
 
 printf '%s\n' \
     'Upgrades are temporarily disabled. The stack and volumes were not changed.' \
-    'Do not remove the app volume: it may contain your configuration and SQLite database.' \
+    'Do not remove the app volume. It may contain your configuration and SQLite database.' \
     'Safe upgrade tracking: https://github.com/magicsunday/webtrees-docker/issues/300' >&2
 exit 1

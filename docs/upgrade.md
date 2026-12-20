@@ -17,7 +17,7 @@ protect those files.
 
 Keep the installation on its current working version. Before any future
 upgrade, make and verify a restorable backup of the app data, media,
-configuration, and any separate database; see [Backup](customizing.md#backup).
+configuration, and any separate database. See [Backup](customizing.md#backup).
 A supported migration is tracked in
 [issue #300](https://github.com/magicsunday/webtrees-docker/issues/300).
 

@@ -62,8 +62,9 @@ docker compose up -d
 If the previous install left volumes that should not survive (e.g. a
 test run that landed an admin you cannot log in as), the wizard
 detects them and offers an interactive wipe. The non-interactive
-path requires the operator to wipe manually:
-`docker compose -p <project> down -v` before re-running.
+path requires the operator to remove them by hand before
+re-running, except `<project>_app`, which holds `config.ini.php`
+and any SQLite database.
 
 ## Headless / non-interactive
 

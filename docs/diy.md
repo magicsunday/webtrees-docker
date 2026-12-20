@@ -185,7 +185,7 @@ What the `phpfpm` entrypoint actually does on each boot, in order
    `/var/www/html/.webtrees-bundled-version`. A second boot whose
    marker matches `WEBTREES_VERSION` short-circuits this step; a
    mismatch logs a warning and continues with the existing code.
-   Do not remove the app volume; see the [upgrade warning](upgrade.md).
+   Do not remove the app volume. See the [upgrade warning](upgrade.md).
 2. **Headless bootstrap** (gated on `WT_ADMIN_USER` being set):
    write `data/config.ini.php` from the `MARIADB_*` envs, run the
    webtrees schema migration CLI, and create the admin account with
@@ -204,10 +204,11 @@ What the `phpfpm` entrypoint actually does on each boot, in order
    day one without error. A 2.1 container with `WT_SMTP_HOST` set
    stops with an error.
 
-To force a fresh seed (e.g. after a catastrophic data loss), wipe
-the `app:` volume entirely. The marker file controls the seed
-state machine; deleting only the marker without wiping the volume
-puts the entrypoint into an ambiguous state.
+Do not wipe the `app:` volume to force a fresh seed. It also holds
+`data/` with `config.ini.php` and, for a SQLite installation, the
+database. The marker file controls the seed state machine, and
+deleting only the marker puts the entrypoint into an ambiguous
+state.
 
 ## Minimal hand-written compose example
 

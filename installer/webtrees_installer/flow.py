@@ -126,9 +126,8 @@ class StandaloneArgs:
 # across the repo to catch any new sites for either port):
 #   - compose.publish.yaml      `${APP_PORT:-28080}`
 #   - switch                    `env_value APP_PORT 28080`
-#   - upgrade                   `--port 28080` (no-arg default)
 #   - install                   `--port 28080` (usage comment)
-#   - README.md                 quickstart + upgrade examples
+#   - README.md                 quickstart
 #                               (default), troubleshooting (fallback)
 #   - docs/customizing.md       APP_PORT row
 #   - docs/developing.md        render-only smoke example
@@ -1405,7 +1404,7 @@ def _wait_for_phpfpm_seed(*, work_dir: Path) -> None:
                 f"check `docker compose logs phpfpm` for entrypoint errors.\n"
                 f"  (b) The `<project>_app` volume from a previous install "
                 f"is missing {_FRONT_CONTROLLER} (crashed install, "
-                f"interrupted seed). Do not remove the app volume; "
+                f"interrupted seed). Do not remove the app volume. "
                 f"it may hold the configuration and SQLite database. "
                 f"See https://github.com/magicsunday/webtrees-docker/issues/300."
             )
