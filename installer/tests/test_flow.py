@@ -315,11 +315,12 @@ def test_run_standalone_wipes_when_interactive_user_answers_yes(tmp_path: Path) 
     assert "Wiped 2 stale volume(s)" in out.getvalue()
 
 
-def test_run_standalone_non_interactive_cleanup_never_names_the_app_volume(
+def test_run_standalone_non_interactive_offers_no_cleanup_when_an_app_volume_survives(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The app volume holds data/ with config.ini.php and a SQLite database,
-    so no output suggests removing it."""
+    """An app volume holds data/ with config.ini.php and a SQLite database.
+    Removing only the other volumes would leave a configuration that no
+    longer matches its database, so no removal command is printed."""
     monkeypatch.setenv("COMPOSE_PROJECT_NAME", "myproj")
     out = StringIO()
     with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
@@ -329,15 +330,16 @@ def test_run_standalone_non_interactive_cleanup_never_names_the_app_volume(
         run_standalone(_args(work_dir=tmp_path), stdin=StringIO(), stdout=out)
 
     body = out.getvalue()
-    assert "docker volume rm myproj_database myproj_secrets" in body
-    assert "myproj_app is not part of the cleanup" in body
-    assert "volume rm myproj_app" not in body
+    assert "myproj_app holds data/" in body
+    assert "docker volume rm" not in body
+    assert "To start clean" not in body
     wipe.assert_not_called()
 
 
-def test_run_standalone_interactive_wipe_never_receives_the_app_volume(
+def test_run_standalone_interactive_asks_nothing_when_an_app_volume_survives(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Even a yes on stdin cannot reach the wipe, because no question is asked."""
     monkeypatch.setenv("COMPOSE_PROJECT_NAME", "myproj")
     out = StringIO()
     with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
@@ -349,29 +351,48 @@ def test_run_standalone_interactive_wipe_never_receives_the_app_volume(
             stdin=StringIO("y\n"), stdout=out,
         )
 
-    wipe.assert_called_once_with(["myproj_database", "myproj_secrets"])
-    assert "Wiped 2 stale volume(s)" in out.getvalue()
-    assert "myproj_app is not part of the cleanup" in out.getvalue()
+    body = out.getvalue()
+    assert "Wipe them now" not in body
+    assert "myproj_app holds data/" in body
+    wipe.assert_not_called()
 
 
-def test_run_standalone_asks_nothing_when_only_the_app_volume_survives(
+def test_run_standalone_offers_no_cleanup_for_the_app_volume_of_a_sibling_project(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """The volume scan matches every name that starts with the project name, so
+    the app volume of a project named myproj_archive counts as well."""
     monkeypatch.setenv("COMPOSE_PROJECT_NAME", "myproj")
     out = StringIO()
     with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
          patch("webtrees_installer.flow._list_surviving_volumes",
-               return_value=["myproj_app"]), \
+               return_value=["myproj_archive_app", "myproj_database"]), \
+         patch("webtrees_installer.flow._wipe_volumes") as wipe:
+        run_standalone(_args(work_dir=tmp_path), stdin=StringIO(), stdout=out)
+
+    body = out.getvalue()
+    assert "myproj_archive_app holds data/" in body
+    assert "docker volume rm" not in body
+    wipe.assert_not_called()
+
+
+def test_run_standalone_still_offers_the_wipe_when_no_app_volume_survives(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without an app volume the earlier wipe behaviour stays."""
+    monkeypatch.setenv("COMPOSE_PROJECT_NAME", "myproj")
+    out = StringIO()
+    with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
+         patch("webtrees_installer.flow._list_surviving_volumes",
+               return_value=["myproj_database", "myproj_secrets"]), \
          patch("webtrees_installer.flow._wipe_volumes") as wipe:
         run_standalone(
             _args(work_dir=tmp_path, interactive=True, force=True),
             stdin=StringIO("y\n"), stdout=out,
         )
 
-    body = out.getvalue()
-    assert "Wipe them now" not in body
-    assert "myproj_app is not part of the cleanup" in body
-    wipe.assert_not_called()
+    wipe.assert_called_once_with(["myproj_database", "myproj_secrets"])
+    assert "Wiped 2 stale volume(s)" in out.getvalue()
 
 
 def test_run_standalone_no_volume_prompt_when_none_survive(tmp_path: Path) -> None:
@@ -886,7 +907,8 @@ def test_wipe_volumes_translates_docker_failure_to_prereq_error() -> None:
     assert "mywebtrees_database" in msg
     assert "mywebtrees_secrets" in msg
     assert "volume is in use" in msg
-    assert "docker compose -p <project> down -v" in msg
+    assert "docker compose -p <project> down`" in msg
+    assert "down -v" not in msg
 
 
 def test_wipe_volumes_collects_partial_failures_without_aborting() -> None:

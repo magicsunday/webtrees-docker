@@ -1052,8 +1052,9 @@ def _wipe_volumes(volumes: list[str]) -> None:
         raise PrereqError(
             "failed to remove the following docker volumes "
             "(other volumes in the same batch may have succeeded; "
-            "run `docker compose -p <project> down -v` to release "
-            "any remaining mounts, then re-run the installer):\n"
+            "run `docker compose -p <project> down` to release "
+            "any remaining mounts, then re-run the installer. The "
+            "app volume is never part of the removal):\n"
             + "\n".join(lines)
         )
 
@@ -1077,17 +1078,19 @@ def _handle_surviving_volumes(
         return
 
     project = _compose_project_name(work_dir)
-    # The app volume holds data/ with config.ini.php and, for a SQLite
-    # installation, the database, so it is never offered for removal.
-    app_volume = f"{project}_app"
-    removable = [name for name in surviving if name != app_volume]
-    app_kept = len(removable) != len(surviving)
-    volume_list = ", ".join(removable)
-    volume_args = " ".join(removable)
+    # An app volume holds data/ with config.ini.php and, for a SQLite
+    # installation, the database. The scan also matches the volumes of a
+    # project whose name starts with this one, so every name ending in _app
+    # counts. Removing only the other volumes would leave a configuration
+    # that no longer matches its database, so nothing is offered then.
+    app_volumes = [name for name in surviving if name.endswith("_app")]
+    volume_list = ", ".join(surviving)
+    volume_args = " ".join(surviving)
     app_note = (
-        f"{app_volume} is not part of the cleanup. It holds data/ with "
-        "config.ini.php and, for a SQLite installation, the database. "
-        "Do not remove it. See https://github.com/magicsunday/webtrees-docker/issues/300."
+        f"{', '.join(app_volumes)} holds data/ with config.ini.php and, for a "
+        "SQLite installation, the database, so none of these volumes is offered "
+        "for removal. Do not remove it. "
+        "See https://github.com/magicsunday/webtrees-docker/issues/300."
     )
     # `compose down` first because docker volume rm refuses to delete a
     # volume that is still mounted by a running container.
@@ -1100,9 +1103,13 @@ def _handle_surviving_volumes(
     term = Term.for_stream(stdout)
 
     if interactive:
-        if not removable:
+        if app_volumes:
             if stdout:
-                print(f"{term.warning('⚠')} {app_note}", file=stdout)
+                print(
+                    f"{term.warning('⚠')} Existing docker volumes from a previous "
+                    f"install were detected: {volume_list}. {app_note}",
+                    file=stdout,
+                )
             return
         wipe = ask_yesno(
             f"Existing docker volumes from a previous install were detected: "
@@ -1114,10 +1121,10 @@ def _handle_surviving_volumes(
             stdout=stdout,
         )
         if wipe:
-            _wipe_volumes(removable)
+            _wipe_volumes(surviving)
             if stdout:
                 print(
-                    f"{term.success('✓')} Wiped {len(removable)} stale volume(s).",
+                    f"{term.success('✓')} Wiped {len(surviving)} stale volume(s).",
                     file=stdout,
                 )
         else:
@@ -1130,8 +1137,6 @@ def _handle_surviving_volumes(
                 )
                 for line in cleanup_lines:
                     print(line, file=stdout)
-        if app_kept and stdout:
-            print(f"{term.warning('⚠')} {app_note}", file=stdout)
         return
 
     # Non-interactive: never auto-delete data. Loud warning + ready-to-paste
@@ -1141,7 +1146,7 @@ def _handle_surviving_volumes(
         print(file=stdout)
         print(
             f"{term.warning('WARNING:')} existing docker volumes from a previous install at "
-            f"this project name were detected: {', '.join(surviving)}. They will be "
+            f"this project name were detected: {volume_list}. They will be "
             "re-mounted on the next `compose up`, so the install banner's "
             "admin password may not match the running stack. Reused volumes "
             "from a CRASHED previous install can also carry incomplete state "
@@ -1150,17 +1155,16 @@ def _handle_surviving_volumes(
             "browser request (issue #124).",
             file=stdout,
         )
-        if removable:
+        if app_volumes:
+            print(app_note, file=stdout)
+        else:
             print(
-                "To start clean (data loss — irreversible), run:",
+                "To start clean (irreversible data loss), run:",
                 file=stdout,
             )
             for line in cleanup_lines:
                 print(line, file=stdout)
-        if app_kept:
-            print(app_note, file=stdout)
         print(file=stdout)
-
 
 def _write_admin_password_secret(*, work_dir: Path, password: str) -> None:
     """Pre-seed the secrets volume with the wizard's admin password.
@@ -1405,7 +1409,7 @@ def _wait_for_phpfpm_seed(*, work_dir: Path) -> None:
                 f"  (b) The `<project>_app` volume from a previous install "
                 f"is missing {_FRONT_CONTROLLER} (crashed install, "
                 f"interrupted seed). Do not remove the app volume. "
-                f"it may hold the configuration and SQLite database. "
+                f"It may hold the configuration and SQLite database. "
                 f"See https://github.com/magicsunday/webtrees-docker/issues/300."
             )
         time.sleep(_PHPFPM_SEED_POLL_INTERVAL_S)
