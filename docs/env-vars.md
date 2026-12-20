@@ -95,7 +95,7 @@ boot), so it does not carry the first-boot tag.
 | `WT_ADMIN_EMAIL` | `admin@example.org` | `compose.yaml`, `rootfs/docker-entrypoint.sh` | Headless admin bootstrap: email (first-boot only). |
 | `WT_ADMIN_REAL_NAME` | derived from `WT_ADMIN_USER` | `compose.yaml`, `rootfs/docker-entrypoint.sh` | Headless admin bootstrap: display name (first-boot only). |
 | `COMPOSE_FILE` | none | Docker Compose itself (chain selection) | The dev-mode wizard writes the desired overlay chain. The production wizard renders a single self-contained `compose.yaml` and leaves this empty. Same semantic as Compose's own variable. |
-| `COMPOSE_PROJECT_NAME` | `webtrees` | Docker Compose itself; interpolated into `compose.traefik.yaml`, `Make/application.mk`, `Make/docker.mk`, plus the `install` / `switch` launchers | Project name for container/volume naming. Same semantic as Compose's own variable. |
+| `COMPOSE_PROJECT_NAME` | `webtrees` | Docker Compose itself, interpolated into `compose.traefik.yaml`, `Make/application.mk`, `Make/docker.mk`, plus the `install` / `switch` launchers | Project name for container/volume naming. Same semantic as Compose's own variable. |
 
 ## Dev-only or buildbox-scope
 

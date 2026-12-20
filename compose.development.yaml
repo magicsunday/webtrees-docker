@@ -9,8 +9,8 @@ volumes:
             device: ${WORK_DIR:-${PWD}}/app
             o: bind
     # Media files volume - maps to local ./persistent/media directory.
-    # Only media is bind-mounted. data/ (config.ini.php, any SQLite database)
-    # and the cache stay inside the app volume, which must be preserved.
+    # data/ (config.ini.php, any SQLite database) and the cache live in the
+    # app volume, which is the host ./app directory and must be preserved.
     # WORK_DIR is exported by the wizard's .env (set from the host's $PWD
     # by the launcher script) so bind-mount paths resolve on the host
     # docker daemon even when compose runs inside the installer container.
