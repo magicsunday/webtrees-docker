@@ -221,7 +221,7 @@ setup_webtrees_dist() {
     # interrupted or partially-failed seed leaves the marker absent, so the
     # next start retries cleanly.
     if ! echo "$bundled_version" > "$marker"; then
-        log_error "Failed to write seed marker. Check app volume permissions and free space. Do not remove the volume"
+        log_error "Failed to write seed marker. Check app volume permissions and free space. Do not remove the volume."
         # An empty or partial marker would hard-fail on the next start.
         # Remove it so the seed branch reruns instead.
         rm -f "$marker"

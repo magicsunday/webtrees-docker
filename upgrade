@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Keep the public entry point safe for existing bookmarks and scripts.
-# Until there is a tested migration, refusal must not depend on Docker,
-# Compose project naming, or options passed to this launcher.
+# Until a tested migration lands (issue 300), refusal must not depend on
+# Docker, Compose project naming, or options passed to this launcher.
 set -o errexit -o nounset -o pipefail
 
 printf '%s\n' \

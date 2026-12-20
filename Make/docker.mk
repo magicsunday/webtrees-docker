@@ -28,7 +28,7 @@ down: .logo ## Stops and removes containers. Named volumes (database, media, app
 	@echo ""
 	@echo -e "\033[0;32m ✔\033[0m Docker containers for ${COMPOSE_PROJECT_NAME} ... successfully STOPPED"
 
-down-volumes: .logo ## Stops containers AND removes named volumes — wipes the database. Irreversible.
+down-volumes: .logo ## Stops containers AND removes named volumes (database, media and app, which holds data/ and any SQLite database). Irreversible.
 	${COMPOSE_BIN} down -v
 	@echo ""
 	@echo -e "\033[0;33m ⚠\033[0m Docker containers AND named volumes for ${COMPOSE_PROJECT_NAME} removed."
