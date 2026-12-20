@@ -7,6 +7,8 @@ IFS=$'\n\t'
 
 # shellcheck source=scripts/configuration
 source scripts/configuration
+# shellcheck source=scripts/lib/keep-webtrees-data.sh
+source scripts/lib/keep-webtrees-data.sh
 
 # Configuration
 readonly WEBTREES_BASE="${APP_DIR}/vendor/fisharebest/webtrees"
@@ -40,6 +42,8 @@ copy_application_files() {
 
     # Patches consumed by cweagans/composer-patches must sit next to
     # composer.json — paths in composer.json's extra.patches are relative to it.
+    # Removed first, because cp would nest into an existing directory.
+    rm -rf "${APP_DIR:?}"/patches
     cp -R "${APP_DIR}"/../setup/patches "${APP_DIR}"/patches
 }
 
@@ -47,7 +51,7 @@ copy_application_files() {
 install_application() {
     log_success "Installing webtrees"
 
-    composer install -d "${APP_DIR}" --no-ansi --no-interaction
+    run_composer_keeping_data install -d "${APP_DIR}" --no-ansi --no-interaction
 }
 
 # Directory management

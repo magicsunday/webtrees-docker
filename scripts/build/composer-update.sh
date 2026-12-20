@@ -15,4 +15,7 @@ IFS=$'\n\t'
 # Preserve COMPOSER_AUTH if provided
 export COMPOSER_AUTH="${COMPOSER_AUTH:-}"
 
-composer update -d "${APP_DIR}"
+# shellcheck source=scripts/lib/keep-webtrees-data.sh
+source scripts/lib/keep-webtrees-data.sh
+
+run_composer_keeping_data update -d "${APP_DIR}"

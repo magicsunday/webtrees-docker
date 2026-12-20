@@ -1012,6 +1012,111 @@ run_test \
     0 "MOUNT_OK"
 
 # ──────────────────────────────────────────────────────────────────────
+# build/install-application.sh
+# ──────────────────────────────────────────────────────────────────────
+
+# The stub stands in for a composer run that replaces the webtrees package
+# directory, as happens when the patch list of the manifest changed. It
+# recreates the package unless COMPOSER_GONE is set, fails with COMPOSER_RC and
+# takes COMPOSER_SLEEP seconds first.
+# The stub body expands when it runs.
+# shellcheck disable=SC2016
+install_stub='package=app/vendor/fisharebest/webtrees
+echo "$*" >> "${COMPOSER_LOG:-/dev/null}"
+sleep "${COMPOSER_SLEEP:-0}"
+rm -rf "$package"
+[ "${COMPOSER_GONE:-0}" = 1 ] || mkdir -p "$package/data"
+exit "${COMPOSER_RC:-0}"'
+reset_stubs
+stub composer "$install_stub"
+install_sandbox="$stub_dir/sandbox"
+install_data=app/vendor/fisharebest/webtrees/data
+mkdir -p "$install_sandbox/scripts/build" "$install_sandbox/scripts/lib" \
+    "$install_sandbox/setup/public" "$install_sandbox/setup/patches" \
+    "$install_sandbox/app/public"
+cp scripts/build/install-application.sh scripts/build/composer-install.sh \
+    scripts/build/composer-update.sh "$install_sandbox/scripts/build/"
+cp scripts/lib/keep-webtrees-data.sh "$install_sandbox/scripts/lib/"
+cat > "$install_sandbox/scripts/configuration" <<'EOF'
+APP_DIR="$PWD/app"
+WEBTREES_VERSION=2.2.6
+USE_EXISTING_DB=0
+LOCAL_USER_ID=$(id -u)
+LOCAL_GROUP_ID=$(id -g)
+validate_environment() { :; }
+log_success() { echo "$*"; }
+log_warning() { echo "$*"; }
+log_error() { echo "$*" >&2; }
+EOF
+touch "$install_sandbox/setup/public/index.php" \
+    "$install_sandbox/setup/composer-core-2.2.json" \
+    "$install_sandbox/setup/patches/first.patch"
+
+# Every case starts from a package that holds data, so no case depends on the
+# state another one left behind.
+seed_install_data() {
+    rm -rf "$install_sandbox/app/vendor" "$install_sandbox/app/webtrees-data.kept"
+    mkdir -p "$install_sandbox/$install_data/media" "$install_sandbox/$install_data/cache"
+    touch "$install_sandbox/$install_data/media/kept" \
+        "$install_sandbox/$install_data/cache/stale"
+}
+
+# A repeated install into an existing app/ must deliver a patch that was
+# added since the first run to the path the composer manifest names.
+run_test \
+    "install-application.sh: a repeated install delivers a patch added since" \
+    "cd '$install_sandbox' && ./scripts/build/install-application.sh && touch setup/patches/added.patch && ./scripts/build/install-application.sh && test -f app/patches/added.patch" \
+    0
+
+run_test \
+    "install-application.sh: a reinstalled package keeps its data directory" \
+    "seed_install_data && cd '$install_sandbox' && rm -f composer.log && COMPOSER_LOG=composer.log ./scripts/build/install-application.sh && test -f $install_data/media/kept && grep -qxF 'install -d $install_sandbox/app --no-ansi --no-interaction' composer.log" \
+    0
+
+# The directory is back in place before the later steps of the script run, so
+# they act on it and not on the fresh one of the package.
+run_test \
+    "install-application.sh: the restored data directory gets the later setup steps" \
+    "seed_install_data && cd '$install_sandbox' && ./scripts/build/install-application.sh && test ! -e $install_data/cache/stale && test -d $install_data/cache && test -f $install_data/media/kept" \
+    0
+
+run_test \
+    "install-application.sh: a failing composer run keeps the data directory" \
+    "seed_install_data && cd '$install_sandbox' && ! COMPOSER_RC=1 ./scripts/build/install-application.sh && test -f $install_data/media/kept && test ! -e app/webtrees-data.kept" \
+    0
+
+# A composer run can remove the package and fail before it installs it again.
+run_test \
+    "install-application.sh: data comes back when composer removed the package and failed" \
+    "seed_install_data && cd '$install_sandbox' && ! COMPOSER_GONE=1 COMPOSER_RC=1 ./scripts/build/install-application.sh && test -f $install_data/media/kept && test ! -e app/webtrees-data.kept" \
+    0
+
+run_test \
+    "install-application.sh: a leftover from an interrupted run stops it before composer" \
+    "seed_install_data && cd '$install_sandbox' && mkdir app/webtrees-data.kept && rm -f composer.log && COMPOSER_LOG=composer.log ./scripts/build/install-application.sh" \
+    1 "left from an interrupted run"
+run_test \
+    "install-application.sh: a leftover from an interrupted run keeps composer from running" \
+    "cd '$install_sandbox' && test ! -e composer.log" \
+    0
+
+for composer_script in composer-install.sh composer-update.sh; do
+    composer_subcommand=${composer_script#composer-}
+    composer_subcommand=${composer_subcommand%.sh}
+    run_test \
+        "$composer_script: a reinstalled package keeps its data directory" \
+        "seed_install_data && cd '$install_sandbox' && rm -f composer.log && COMPOSER_LOG=composer.log APP_DIR=\"\$PWD/app\" ./scripts/build/$composer_script && test -f $install_data/media/kept && test ! -e app/webtrees-data.kept && grep -qxF '$composer_subcommand -d $install_sandbox/app' composer.log" \
+        0
+done
+
+# A script that is stopped while composer still runs must not put data/ back
+# under the running composer, which replaces the package when it finishes.
+run_test \
+    "install-application.sh: a stop while composer runs keeps the data parked" \
+    "seed_install_data && cd '$install_sandbox' && { COMPOSER_SLEEP=2 ./scripts/build/install-application.sh >/dev/null 2>&1 & install_pid=\$!; sleep 1; kill -TERM \$install_pid; wait \$install_pid 2>/dev/null; sleep 3; true; } && test -f app/webtrees-data.kept/media/kept" \
+    0
+
+# ──────────────────────────────────────────────────────────────────────
 # Summary
 # ──────────────────────────────────────────────────────────────────────
 
