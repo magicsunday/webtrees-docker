@@ -379,7 +379,7 @@ def test_run_standalone_offers_no_cleanup_for_the_app_volume_of_a_sibling_projec
 def test_run_standalone_still_offers_the_wipe_when_no_app_volume_survives(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Without an app volume the earlier wipe behaviour stays."""
+    """Without an app volume the interactive wipe is still offered."""
     monkeypatch.setenv("COMPOSE_PROJECT_NAME", "myproj")
     out = StringIO()
     with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
@@ -1282,8 +1282,8 @@ def test_wait_for_phpfpm_seed_raises_actionable_error_on_timeout(
     """When the front controller never appears within the poll
     window, the wait raises a StackError that names BOTH the slow-seed
     AND the reused-incomplete-volume diagnoses without recommending
-    deletion of an existing volume. Pins issue #124's actionable-error contract:
-    a regression that surfaces the opaque PHP "Could not open input
+    deletion of an existing volume. Pins issue #124's actionable-error contract.
+    A regression that surfaces the opaque PHP "Could not open input
     file" without prefixing the seed-poll context breaks this test."""
     from webtrees_installer.flow import _wait_for_phpfpm_seed
     from webtrees_installer.stack import StackError

@@ -197,7 +197,7 @@ def print_standalone_enforce_https_warning(
     )
 
 
-# Canonical upstream URLs the curl-pipe-bash launchers live behind.
+# Canonical upstream URLs: the curl-pipe-bash launchers and the upgrade guide.
 # Centralised so a future repo rename (or branch flip) is one edit.
 _REPO_RAW = "https://raw.githubusercontent.com/magicsunday/webtrees-docker/main"
 _INSTALL_URL = f"{_REPO_RAW}/install"

@@ -10,7 +10,7 @@
 #     unzip some-module.zip -d modules/
 #     docker compose restart phpfpm nginx
 #
-# Modules placed here live on the host; include this directory in backups.
+# Modules placed here live on the host. Include this directory in backups.
 
 services:
     phpfpm:

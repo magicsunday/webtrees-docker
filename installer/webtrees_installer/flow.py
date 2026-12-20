@@ -1072,6 +1072,9 @@ def _handle_surviving_volumes(
     wiping data is irreversible). In non-interactive mode the
     volumes are preserved and a loud warning is printed — automating
     a destructive default would let a stray CI run torch user data.
+    When any surviving volume is an app volume (name ending in `_app`),
+    neither mode offers a removal and only a warning that names it is
+    printed.
     """
     surviving = _list_surviving_volumes(work_dir)
     if not surviving:
@@ -1165,6 +1168,7 @@ def _handle_surviving_volumes(
             for line in cleanup_lines:
                 print(line, file=stdout)
         print(file=stdout)
+
 
 def _write_admin_password_secret(*, work_dir: Path, password: str) -> None:
     """Pre-seed the secrets volume with the wizard's admin password.
