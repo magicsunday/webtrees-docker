@@ -1078,8 +1078,18 @@ def _handle_surviving_volumes(
         return
 
     project = _compose_project_name(work_dir)
-    volume_list = ", ".join(surviving)
-    volume_args = " ".join(surviving)
+    # The app volume holds data/ with config.ini.php and, for a SQLite
+    # installation, the database, so it is never offered for removal.
+    app_volume = f"{project}_app"
+    removable = [name for name in surviving if name != app_volume]
+    app_kept = len(removable) != len(surviving)
+    volume_list = ", ".join(removable)
+    volume_args = " ".join(removable)
+    app_note = (
+        f"{app_volume} is not part of the cleanup. It holds data/ with "
+        "config.ini.php and, for a SQLite installation, the database. "
+        "Do not remove it. See https://github.com/magicsunday/webtrees-docker/issues/300."
+    )
     # `compose down` first because docker volume rm refuses to delete a
     # volume that is still mounted by a running container.
     cleanup_lines = (
@@ -1091,6 +1101,10 @@ def _handle_surviving_volumes(
     term = Term.for_stream(stdout)
 
     if interactive:
+        if not removable:
+            if stdout:
+                print(f"{term.warning('⚠')} {app_note}", file=stdout)
+            return
         wipe = ask_yesno(
             f"Existing docker volumes from a previous install were detected: "
             f"{volume_list}. These will be re-mounted on the next `compose up` "
@@ -1101,10 +1115,10 @@ def _handle_surviving_volumes(
             stdout=stdout,
         )
         if wipe:
-            _wipe_volumes(surviving)
+            _wipe_volumes(removable)
             if stdout:
                 print(
-                    f"{term.success('✓')} Wiped {len(surviving)} stale volume(s).",
+                    f"{term.success('✓')} Wiped {len(removable)} stale volume(s).",
                     file=stdout,
                 )
         else:
@@ -1117,6 +1131,8 @@ def _handle_surviving_volumes(
                 )
                 for line in cleanup_lines:
                     print(line, file=stdout)
+        if app_kept and stdout:
+            print(f"{term.warning('⚠')} {app_note}", file=stdout)
         return
 
     # Non-interactive: never auto-delete data. Loud warning + ready-to-paste
@@ -1126,7 +1142,7 @@ def _handle_surviving_volumes(
         print(file=stdout)
         print(
             f"{term.warning('WARNING:')} existing docker volumes from a previous install at "
-            f"this project name were detected: {volume_list}. They will be "
+            f"this project name were detected: {', '.join(surviving)}. They will be "
             "re-mounted on the next `compose up`, so the install banner's "
             "admin password may not match the running stack. Reused volumes "
             "from a CRASHED previous install can also carry incomplete state "
@@ -1135,12 +1151,15 @@ def _handle_surviving_volumes(
             "browser request (issue #124).",
             file=stdout,
         )
-        print(
-            "To start clean (data loss — irreversible), run:",
-            file=stdout,
-        )
-        for line in cleanup_lines:
-            print(line, file=stdout)
+        if removable:
+            print(
+                "To start clean (data loss — irreversible), run:",
+                file=stdout,
+            )
+            for line in cleanup_lines:
+                print(line, file=stdout)
+        if app_kept:
+            print(app_note, file=stdout)
         print(file=stdout)
 
 

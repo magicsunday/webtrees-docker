@@ -315,6 +315,65 @@ def test_run_standalone_wipes_when_interactive_user_answers_yes(tmp_path: Path) 
     assert "Wiped 2 stale volume(s)" in out.getvalue()
 
 
+def test_run_standalone_non_interactive_cleanup_never_names_the_app_volume(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The app volume holds data/ with config.ini.php and a SQLite database,
+    so no output suggests removing it."""
+    monkeypatch.setenv("COMPOSE_PROJECT_NAME", "myproj")
+    out = StringIO()
+    with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
+         patch("webtrees_installer.flow._list_surviving_volumes",
+               return_value=["myproj_app", "myproj_database", "myproj_secrets"]), \
+         patch("webtrees_installer.flow._wipe_volumes") as wipe:
+        run_standalone(_args(work_dir=tmp_path), stdin=StringIO(), stdout=out)
+
+    body = out.getvalue()
+    assert "docker volume rm myproj_database myproj_secrets" in body
+    assert "myproj_app is not part of the cleanup" in body
+    assert "volume rm myproj_app" not in body
+    wipe.assert_not_called()
+
+
+def test_run_standalone_interactive_wipe_never_receives_the_app_volume(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("COMPOSE_PROJECT_NAME", "myproj")
+    out = StringIO()
+    with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
+         patch("webtrees_installer.flow._list_surviving_volumes",
+               return_value=["myproj_app", "myproj_database", "myproj_secrets"]), \
+         patch("webtrees_installer.flow._wipe_volumes") as wipe:
+        run_standalone(
+            _args(work_dir=tmp_path, interactive=True, force=True),
+            stdin=StringIO("y\n"), stdout=out,
+        )
+
+    wipe.assert_called_once_with(["myproj_database", "myproj_secrets"])
+    assert "Wiped 2 stale volume(s)" in out.getvalue()
+    assert "myproj_app is not part of the cleanup" in out.getvalue()
+
+
+def test_run_standalone_asks_nothing_when_only_the_app_volume_survives(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("COMPOSE_PROJECT_NAME", "myproj")
+    out = StringIO()
+    with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
+         patch("webtrees_installer.flow._list_surviving_volumes",
+               return_value=["myproj_app"]), \
+         patch("webtrees_installer.flow._wipe_volumes") as wipe:
+        run_standalone(
+            _args(work_dir=tmp_path, interactive=True, force=True),
+            stdin=StringIO("y\n"), stdout=out,
+        )
+
+    body = out.getvalue()
+    assert "Wipe them now" not in body
+    assert "myproj_app is not part of the cleanup" in body
+    wipe.assert_not_called()
+
+
 def test_run_standalone_no_volume_prompt_when_none_survive(tmp_path: Path) -> None:
     args = _args(work_dir=tmp_path, interactive=True)
     out = StringIO()
