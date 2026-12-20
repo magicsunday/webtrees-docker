@@ -1142,9 +1142,9 @@ def _handle_surviving_volumes(
                     print(line, file=stdout)
         return
 
-    # Non-interactive: never auto-delete data. Loud warning + ready-to-paste
-    # cleanup commands so the operator does not have to assemble the volume
-    # list by hand.
+    # Non-interactive: never auto-delete data. Loud warning, plus ready-to-paste
+    # cleanup commands when no app volume survives, so the operator does not
+    # have to assemble the volume list by hand.
     if stdout:
         print(file=stdout)
         print(

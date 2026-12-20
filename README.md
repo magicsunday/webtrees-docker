@@ -229,9 +229,10 @@ The five things most people hit:
   falls back to 28081 automatically. If 28081 is also taken, pass
   `--port <a-different-port-number, e.g. 28090>` explicitly.
 - **Admin login fails** — the password is printed once in the install
-  banner and not saved to disk. If you missed it, re-run the wizard
-  with `--force` to regenerate (your tree data in the named volumes
-  survives).
+  banner and not saved to disk. If you missed it, reset it with the
+  webtrees CLI as described under *Admin password lost* in
+  [`docs/customizing.md`](docs/customizing.md). A re-run of the wizard
+  does not help, because the existing volumes keep the old password.
 - **`docker: command not found` / permission denied on the docker
   socket** — see *Before you start* above and follow the Docker
   Engine install guide for your platform. After installing, add your
