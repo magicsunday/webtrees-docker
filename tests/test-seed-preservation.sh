@@ -68,4 +68,18 @@ setup_webtrees_dist "$fresh" "$dist"
 for file in .htaccess index.php config.ini.php; do
     cmp "$dist/html/data/$file" "$fresh/data/$file"
 done
+
+# A data/ that is a symlink or a plain file is refused before anything is copied.
+mkdir "$tmp/linked" "$tmp/plain" "$tmp/elsewhere"
+ln -s "$tmp/elsewhere" "$tmp/linked/data"
+printf 'not a directory\n' > "$tmp/plain/data"
+for volume in "$tmp/linked" "$tmp/plain"; do
+    if setup_webtrees_dist "$volume" "$dist"; then
+        echo "Expected the seed to refuse $volume/data" >&2
+        exit 1
+    fi
+    test ! -e "$volume/public"
+    test ! -e "$volume/.webtrees-bundled-version"
+done
+test -z "$(ls -A "$tmp/elsewhere")"
 echo "PASS: failed seed and retry preserve pre-existing app data"
