@@ -118,6 +118,14 @@ setup_php() {
     return 0
 }
 
+# The entrypoint writes its markers as root into a volume that www-data can
+# change, so a link there would direct the write elsewhere.
+refuse_linked_marker() {
+    [[ -L "$1" ]] || return 0
+    log_error "Marker $1 is a symlink. Remove the link and start again."
+    return 1
+}
+
 # Copies the bundled defaults that the data directory lacks. Entry by entry,
 # because BusyBox `cp -n` does not merge into an existing directory.
 seed_missing_data() {
@@ -180,11 +188,7 @@ setup_webtrees_dist() {
     local bundled_version="$WEBTREES_VERSION"
     local front_controller="$app_dir/public/index.php"
 
-    # This runs as root, and a link would direct the marker write elsewhere.
-    if [[ -L "$marker" ]]; then
-        log_error "Seed marker $marker is a symlink. Remove the link and start again."
-        return 1
-    fi
+    refuse_linked_marker "$marker" || return 1
 
     if [[ -f "$marker" ]]; then
         local installed_version
@@ -320,6 +324,7 @@ setup_webtrees_bootstrap() {
     local marker="/var/www/html/.webtrees-bootstrapped"
     local launcher="/var/www/html/public/index.php"
 
+    refuse_linked_marker "$marker" || return 1
     if [[ -f "$marker" ]]; then
         return 0
     fi

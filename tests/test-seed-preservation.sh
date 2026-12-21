@@ -61,4 +61,13 @@ if setup_webtrees_dist "$tmp/marked" "$dist"; then
 fi
 test ! -e "$tmp/marker-target"
 test ! -e "$tmp/marked/public"
+# A link to an existing file is refused too, so it is never read as a marker.
+mkdir -p "$tmp/read/public"
+printf 'entry point\n' > "$tmp/read/public/index.php"
+printf '%s\n' "$WEBTREES_VERSION" > "$tmp/version-file"
+ln -s "$tmp/version-file" "$tmp/read/.webtrees-bundled-version"
+if setup_webtrees_dist "$tmp/read" "$dist"; then
+    echo "Expected the seed to refuse a marker linking to a file" >&2
+    exit 1
+fi
 echo "PASS: failed seed and retry preserve pre-existing app data"

@@ -700,6 +700,46 @@ test_bootstrap_respects_marker_on_second_run() {
     vol_rm "$vol"
 }
 
+test_bootstrap_refuses_linked_marker() {
+    local name="bootstrap: a symlinked marker stops the start"
+    local vol stub
+    vol=$(mk_vol) || vol_create_failed "$name" || return
+    stub=$(build_stub_image)
+    bootstrap_prep_volume "$vol"
+    vol_prep "$vol" 'ln -s planted-target /v/.webtrees-bootstrapped'
+
+    local status=0
+    docker run --rm \
+        -v "$vol:/var/www/html" \
+        -v "$ENTRYPOINT_SRC:/docker-entrypoint.sh:ro" \
+        -e WEBTREES_AUTO_SEED=false \
+        -e ENVIRONMENT=production \
+        -e WT_ADMIN_USER=admin \
+        -e WT_ADMIN_PASSWORD=test1234 \
+        -e MARIADB_HOST=db \
+        -e MARIADB_USER=webtrees \
+        -e MARIADB_DATABASE=webtrees \
+        -e MARIADB_PASSWORD=webtrees \
+        "${PHP_ENV[@]}" \
+        --entrypoint=/docker-entrypoint.sh \
+        "$stub" \
+        true >/dev/null 2>&1 || status=$?
+
+    local got
+    got=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
+        -c '[ -e /v/planted-target ] && echo created; wc -l < /v/.bootstrap-stub.log')
+
+    if [[ "$status" -ne 0 && "$got" == 0 ]]; then
+        results+=("PASS  $name")
+        pass=$((pass + 1))
+    else
+        results+=("FAIL  $name — exit $status, target and stub calls: ${got//$'\n'/ }")
+        fail=$((fail + 1))
+    fi
+
+    vol_rm "$vol"
+}
+
 test_bootstrap_pretty_urls_flag_propagates() {
     local name="bootstrap: WEBTREES_REWRITE_URLS=1 forwards --rewrite-urls"
     local vol stub
@@ -1611,6 +1651,7 @@ main() {
     test_bootstrap_sets_marker_on_success
     test_bootstrap_single_quote_in_password_is_safe
     test_bootstrap_respects_marker_on_second_run
+    test_bootstrap_refuses_linked_marker
     test_bootstrap_pretty_urls_flag_propagates
     test_bootstrap_pretty_urls_off_passes_no_rewrite_urls
     test_bootstrap_pretty_urls_unset_omits_flag
