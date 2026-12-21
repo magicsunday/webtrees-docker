@@ -152,6 +152,7 @@ seed_missing_data() {
 #   marker present + matches     → verify tree intact, then skip
 #   marker present + mismatch    → log warning (upgrade pending), skip
 #   marker present + tree broken → fail fast (volume needs operator attention)
+#   marker is a symlink          → fail fast, nothing is read or written
 #
 # Upgrades (WEBTREES_VERSION bump on the image) are NOT auto-applied: the
 # function logs a warning and leaves the volume untouched so user data,
@@ -178,6 +179,12 @@ setup_webtrees_dist() {
     local marker="$app_dir/.webtrees-bundled-version"
     local bundled_version="$WEBTREES_VERSION"
     local front_controller="$app_dir/public/index.php"
+
+    # This runs as root, and a link would direct the marker write elsewhere.
+    if [[ -L "$marker" ]]; then
+        log_error "Seed marker $marker is a symlink. Remove the link and start again."
+        return 1
+    fi
 
     if [[ -f "$marker" ]]; then
         local installed_version

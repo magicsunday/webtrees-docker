@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# A failed seed keeps application data and user modules, and a data path
-# that is no directory is refused.
+# A failed seed keeps application data and user modules. A data path that is
+# no directory and a linked seed marker are refused.
 set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=lib/seed-fixture.sh
 source "$(dirname "$0")/lib/seed-fixture.sh"
@@ -52,4 +52,13 @@ done
 test ! -e "$tmp/linked/composer.json"
 test "$(cat "$tmp/plain/composer.json")" = 'own manifest'
 test -z "$(ls -A "$tmp/elsewhere")"
+# A marker that is a link is refused, so nothing is written through it.
+mkdir "$tmp/marked"
+ln -s "$tmp/marker-target" "$tmp/marked/.webtrees-bundled-version"
+if setup_webtrees_dist "$tmp/marked" "$dist"; then
+    echo "Expected the seed to refuse a linked marker" >&2
+    exit 1
+fi
+test ! -e "$tmp/marker-target"
+test ! -e "$tmp/marked/public"
 echo "PASS: failed seed and retry preserve pre-existing app data"
