@@ -1105,15 +1105,7 @@ def _handle_surviving_volumes(
     # once — see _term.Term docstring.
     term = Term.for_stream(stdout)
 
-    if interactive:
-        if app_volumes:
-            if stdout:
-                print(
-                    f"{term.warning('⚠')} Existing docker volumes from a previous "
-                    f"install were detected: {volume_list}. {app_note}",
-                    file=stdout,
-                )
-            return
+    if interactive and not app_volumes:
         wipe = ask_yesno(
             f"Existing docker volumes from a previous install were detected: "
             f"{volume_list}. These will be re-mounted on the next `compose up` "
@@ -1142,9 +1134,9 @@ def _handle_surviving_volumes(
                     print(line, file=stdout)
         return
 
-    # Non-interactive: never auto-delete data. Loud warning, plus ready-to-paste
-    # cleanup commands when no app volume survives, so the operator does not
-    # have to assemble the volume list by hand.
+    # Without a question, either non-interactive or with a surviving app volume:
+    # never delete data. Loud warning, plus ready-to-paste cleanup commands when
+    # no app volume survives.
     if stdout:
         print(file=stdout)
         print(

@@ -354,6 +354,8 @@ def test_run_standalone_interactive_asks_nothing_when_an_app_volume_survives(
     body = out.getvalue()
     assert "Wipe them now" not in body
     assert "myproj_app holds data/" in body
+    assert "admin password may not match" in body
+    assert "docker volume rm" not in body
     wipe.assert_not_called()
 
 
