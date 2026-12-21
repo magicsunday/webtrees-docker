@@ -122,12 +122,17 @@ setup_php() {
 # because BusyBox `cp -n` does not merge into an existing directory.
 seed_missing_data() {
     local source_dir="$1" target_dir="$2" default target
+    # A default is copied under a temporary name first, so a failed or killed
+    # copy never leaves a partial file under the final name.
+    local staging="$target_dir/.webtrees-seed-staging"
     mkdir -p "$target_dir" || return 1
     for default in "$source_dir"/* "$source_dir"/.[!.]*; do
         [[ -e "$default" ]] || continue
         target="$target_dir/${default##*/}"
         [[ -e "$target" || -L "$target" ]] && continue
-        cp -a "$default" "$target" || return 1
+        rm -rf "$staging" || return 1
+        cp -a "$default" "$staging" || return 1
+        mv "$staging" "$target" || return 1
     done
 }
 
@@ -223,8 +228,9 @@ setup_webtrees_dist() {
             cp -a "$entry" "$app_dir/" && continue
         fi
         log_error "Failed to copy $entry into /var/www/html — rolling back"
-        rm -rf "$app_dir/composer.json" "$app_dir/composer.lock" \
-               "$app_dir/vendor" "$app_dir/public"
+        # Only the front controller goes, so the next start seeds again. The
+        # trees are kept, because user modules can be mounted below them.
+        rm -f "$app_dir/public/index.php"
         return 1
     done
 
