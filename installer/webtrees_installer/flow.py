@@ -1358,9 +1358,9 @@ def _print_banner(
     else:
         print(f"{term.info('•')} Starting the stack now (docker compose up -d).", file=stdout)
 
-    # Re-entry guide so an operator who closes the terminal can still
-    # find the curl-pipe-bash commands for re-running the wizard,
-    # upgrading the image, or switching edition / proxy mode (issue #119).
+    # Re-entry guide so an operator who closes the terminal can still find
+    # the commands for re-running the wizard and switching edition or proxy
+    # mode, and the upgrade status (issue #119).
     print_what_next_section(stdout=stdout, term=term)
 
     print(term.bold(bar), file=stdout)

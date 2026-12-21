@@ -1,8 +1,8 @@
 Disable the in-app webtrees upgrade prompt.
 
-The bundled docker image is immutable: bumping WEBTREES_VERSION is the
-only supported upgrade path. Letting the admin UI's "upgrade now" button
-run against an image-bound install would corrupt the tree.
+The bundled docker image is immutable, so webtrees never upgrades itself
+in place. Letting the admin UI's "upgrade now" button run against an
+image-bound install would corrupt the tree.
 
 --- a/app/Services/UpgradeService.php
 +++ b/app/Services/UpgradeService.php

@@ -63,9 +63,9 @@ If the previous install left volumes that should not survive (e.g. a
 test run that landed an admin you cannot log in as), the wizard
 detects them. It offers an interactive wipe only when none of them
 is an app volume. A `<project>_app` volume holds `config.ini.php`
-and any SQLite database, so while one exists the wizard prints a
-warning and removes nothing, interactive or not, and no removal
-command is printed. Without an app volume the non-interactive path
+and any SQLite database, so while one exists the volume cleanup
+only prints a warning, interactive or not. It offers no wipe and
+prints no removal command. Without an app volume the non-interactive path
 prints the removal commands for the operator to run by hand.
 
 ## Headless / non-interactive
