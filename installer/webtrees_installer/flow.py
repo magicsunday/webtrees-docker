@@ -1083,8 +1083,8 @@ def _handle_surviving_volumes(
     project = _compose_project_name(work_dir)
     # An app volume holds data/ with config.ini.php and, for a SQLite
     # installation, the database. The scan also matches the volumes of a
-    # project whose name starts with this one, so every name ending in _app
-    # counts. Removing only the other volumes would leave a configuration
+    # project named like this one plus an underscore and more, so every name
+    # ending in _app counts. Removing only the other volumes would leave a configuration
     # that no longer matches its database, so nothing is offered then.
     app_volumes = [name for name in surviving if name.endswith("_app")]
     volume_list = ", ".join(surviving)

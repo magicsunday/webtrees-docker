@@ -362,8 +362,8 @@ def test_run_standalone_interactive_asks_nothing_when_an_app_volume_survives(
 def test_run_standalone_offers_no_cleanup_for_the_app_volume_of_a_sibling_project(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The volume scan matches every name that starts with the project name, so
-    the app volume of a project named myproj_archive counts as well."""
+    """The volume scan matches names that start with the project name and an
+    underscore, so the app volume of a project named myproj_archive counts."""
     monkeypatch.setenv("COMPOSE_PROJECT_NAME", "myproj")
     out = StringIO()
     with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
