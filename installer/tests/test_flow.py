@@ -315,6 +315,88 @@ def test_run_standalone_wipes_when_interactive_user_answers_yes(tmp_path: Path) 
     assert "Wiped 2 stale volume(s)" in out.getvalue()
 
 
+def test_run_standalone_non_interactive_offers_no_cleanup_when_an_app_volume_survives(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An app volume holds data/ with config.ini.php and a SQLite database.
+    Removing only the other volumes would leave a configuration that no
+    longer matches its database, so no removal command is printed."""
+    monkeypatch.setenv("COMPOSE_PROJECT_NAME", "myproj")
+    out = StringIO()
+    with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
+         patch("webtrees_installer.flow._list_surviving_volumes",
+               return_value=["myproj_app", "myproj_database", "myproj_secrets"]), \
+         patch("webtrees_installer.flow._wipe_volumes") as wipe:
+        run_standalone(_args(work_dir=tmp_path), stdin=StringIO(), stdout=out)
+
+    body = out.getvalue()
+    assert "myproj_app holds data/" in body
+    assert "docker volume rm" not in body
+    assert "To start clean" not in body
+    wipe.assert_not_called()
+
+
+def test_run_standalone_interactive_asks_nothing_when_an_app_volume_survives(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Even a yes on stdin cannot reach the wipe, because no question is asked."""
+    monkeypatch.setenv("COMPOSE_PROJECT_NAME", "myproj")
+    out = StringIO()
+    with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
+         patch("webtrees_installer.flow._list_surviving_volumes",
+               return_value=["myproj_app", "myproj_database", "myproj_secrets"]), \
+         patch("webtrees_installer.flow._wipe_volumes") as wipe:
+        run_standalone(
+            _args(work_dir=tmp_path, interactive=True, force=True),
+            stdin=StringIO("y\n"), stdout=out,
+        )
+
+    body = out.getvalue()
+    assert "Wipe them now" not in body
+    assert "myproj_app holds data/" in body
+    assert "admin password may not match" in body
+    assert "docker volume rm" not in body
+    wipe.assert_not_called()
+
+
+def test_run_standalone_offers_no_cleanup_for_the_app_volume_of_a_sibling_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The volume scan matches names that start with the project name and an
+    underscore, so the app volume of a project named myproj_archive counts."""
+    monkeypatch.setenv("COMPOSE_PROJECT_NAME", "myproj")
+    out = StringIO()
+    with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
+         patch("webtrees_installer.flow._list_surviving_volumes",
+               return_value=["myproj_archive_app", "myproj_database"]), \
+         patch("webtrees_installer.flow._wipe_volumes") as wipe:
+        run_standalone(_args(work_dir=tmp_path), stdin=StringIO(), stdout=out)
+
+    body = out.getvalue()
+    assert "myproj_archive_app holds data/" in body
+    assert "docker volume rm" not in body
+    wipe.assert_not_called()
+
+
+def test_run_standalone_still_offers_the_wipe_when_no_app_volume_survives(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without an app volume the interactive wipe is still offered."""
+    monkeypatch.setenv("COMPOSE_PROJECT_NAME", "myproj")
+    out = StringIO()
+    with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
+         patch("webtrees_installer.flow._list_surviving_volumes",
+               return_value=["myproj_database", "myproj_secrets"]), \
+         patch("webtrees_installer.flow._wipe_volumes") as wipe:
+        run_standalone(
+            _args(work_dir=tmp_path, interactive=True, force=True),
+            stdin=StringIO("y\n"), stdout=out,
+        )
+
+    wipe.assert_called_once_with(["myproj_database", "myproj_secrets"])
+    assert "Wiped 2 stale volume(s)" in out.getvalue()
+
+
 def test_run_standalone_no_volume_prompt_when_none_survive(tmp_path: Path) -> None:
     args = _args(work_dir=tmp_path, interactive=True)
     out = StringIO()
@@ -827,7 +909,8 @@ def test_wipe_volumes_translates_docker_failure_to_prereq_error() -> None:
     assert "mywebtrees_database" in msg
     assert "mywebtrees_secrets" in msg
     assert "volume is in use" in msg
-    assert "docker compose -p <project> down -v" in msg
+    assert "docker compose -p <project> down`" in msg
+    assert "down -v" not in msg
 
 
 def test_wipe_volumes_collects_partial_failures_without_aborting() -> None:
@@ -1170,7 +1253,7 @@ def test_print_banner_standalone_raises_when_app_port_unresolved() -> None:
 def test_print_banner_includes_what_next_section() -> None:
     """The post-install banner must end with the re-entry guide so an
     operator who lost the launcher (curl-pipe-bash leaves no script
-    behind) can still find install / upgrade / switch commands.
+    behind) can still find the install and switch commands and upgrade status.
     Pins issue #119's integration contract — a refactor that drops
     the helper call from _print_banner breaks this test.
 
@@ -1191,7 +1274,7 @@ def test_print_banner_includes_what_next_section() -> None:
         )
     text = out.getvalue()
     assert "/install | bash" in text
-    assert "/upgrade | bash" in text
+    assert "Upgrades are temporarily disabled" in text
     assert "/switch | bash" in text
 
 
@@ -1200,9 +1283,9 @@ def test_wait_for_phpfpm_seed_raises_actionable_error_on_timeout(
 ) -> None:
     """When the front controller never appears within the poll
     window, the wait raises a StackError that names BOTH the slow-seed
-    AND the reused-incomplete-volume diagnoses + the docker-volume-rm
-    recovery command. Pins issue #124's actionable-error contract:
-    a regression that surfaces the opaque PHP "Could not open input
+    AND the reused-incomplete-volume diagnoses without recommending
+    deletion of an existing volume. Pins issue #124's actionable-error contract.
+    A regression that surfaces the opaque PHP "Could not open input
     file" without prefixing the seed-poll context breaks this test."""
     from webtrees_installer.flow import _wait_for_phpfpm_seed
     from webtrees_installer.stack import StackError
@@ -1216,8 +1299,10 @@ def test_wait_for_phpfpm_seed_raises_actionable_error_on_timeout(
         "webtrees_installer.flow.run_docker",
         return_value=_sp.CompletedProcess(args=[], returncode=1, stdout="", stderr=""),
     ):
-        with pytest.raises(StackError, match=r"docker volume rm.*<project>_app"):
+        with pytest.raises(StackError, match=r"Do not remove the app volume") as exc:
             _wait_for_phpfpm_seed(work_dir=tmp_path)
+        assert "docker compose logs phpfpm" in str(exc.value)
+        assert "docker volume rm" not in str(exc.value)
 
 
 def test_wait_for_phpfpm_seed_probes_the_front_controller_of_the_image(

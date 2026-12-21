@@ -11,7 +11,7 @@
 #     dir holds the .env / compose.yaml fixtures, a PATH-shimmed stub dir
 #     mocks docker/curl, and a local `./install` stub records the exact
 #     flags the launcher hands it — the only way to prove the .env parser
-#     and the destructive-ordering / edition-persistence fixes.
+#     and the upgrade safety / edition-persistence contracts.
 
 set -o errexit -o nounset -o pipefail
 
@@ -140,7 +140,7 @@ for script in composer-install.sh composer-update.sh; do
 done
 
 # ──────────────────────────────────────────────────────────────────────
-# upgrade: fetch-before-destroy ordering (GH-114 C)
+# upgrade: refuse before touching an existing installation (GH-300)
 # ──────────────────────────────────────────────────────────────────────
 
 # Helper: build a throwaway work dir with a stub dir on PATH. Echoes the
@@ -162,52 +162,44 @@ EOF
     chmod +x "$dir/$name"
 }
 
-# Failing fetch must abort BEFORE any docker call — no volume rm.
+# Both supported launch styles must refuse before calling Docker or
+# downloading an installer, even with an explicit project name and --force.
 wd=$(new_workdir)
-: > "$wd/compose.yaml"
-echo "" > "$wd/docker_calls.log"
-stub_into "$wd/stub" docker "echo \"\$*\" >> '$wd/docker_calls.log'"
-stub_into "$wd/stub" curl 'exit 22'   # transient network failure
-out=$(cd "$wd" && PATH="$wd/stub:$PATH" INSTALLER_REMOTE='https://example/install' \
-    "$repo_root/upgrade" 2>&1) && rc=0 || rc=$?
-check "upgrade: failed fetch aborts with an intact-stack message" "$rc" 1 \
-    "aborting before touching any volume"
-out=$(cat "$wd/docker_calls.log")
-check_absent "upgrade: failed fetch never reaches 'docker volume rm'" 0 0 "volume rm"
+printf 'name: preserved-project\n' > "$wd/compose.yaml"
+printf 'COMPOSE_PROJECT_NAME=preserved-project\n' > "$wd/.env"
+: > "$wd/calls.log"
+export LAUNCHER_TEST_CALLS="$wd/calls.log"
+# shellcheck disable=SC2016  # expansions belong to the generated Docker stub
+stub_into "$wd/stub" docker 'printf "docker %s\\n" "$*" >> "$LAUNCHER_TEST_CALLS"'
+# Report a successful download without ever accessing the network.
+# shellcheck disable=SC2016
+stub_into "$wd/stub" curl '
+    printf "curl %s\\n" "$*" >> "$LAUNCHER_TEST_CALLS"
+    while [ "$#" -gt 0 ]; do
+        if [ "$1" = "-o" ]; then
+            printf "%s\\n" "exit 0" > "$2"
+            exit 0
+        fi
+        shift
+    done
+    exit 22
+'
 
-# Happy path: fetch succeeds, THEN down + volume rm, THEN the fetched
-# script runs.
-wd=$(new_workdir)
-: > "$wd/compose.yaml"
-echo "" > "$wd/docker_calls.log"
-stub_into "$wd/stub" docker "echo \"\$*\" >> '$wd/docker_calls.log'"
-# curl -o <file>: write a harmless installer that proves it ran.
-# shellcheck disable=SC2016
-# $#/$1/$2/$out are the stub's OWN runtime positional args, not values to
-# expand when the stub body is written.
-stub_into "$wd/stub" curl 'out=""; while [ $# -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done; printf "echo INSTALL_RAN\n" > "$out"'
-out=$(cd "$wd" && PATH="$wd/stub:$PATH" INSTALLER_REMOTE='https://example/install' \
-    "$repo_root/upgrade" 2>&1) && rc=0 || rc=$?
-check "upgrade: happy path runs the fetched installer" "$rc" 0 "INSTALL_RAN"
-out=$(cat "$wd/docker_calls.log")
-check "upgrade: happy path does drop the app volume" 0 0 "volume rm"
+out=$(cd "$wd" && PATH="$wd/stub:$PATH" "$repo_root/upgrade" 2>&1) && rc=0 || rc=$?
+check "upgrade: direct invocation refuses with a data-preservation warning" "$rc" 1 \
+    "Upgrades are temporarily disabled" "SQLite" "issues/300"
 
-# Fetch succeeds but `docker compose down` fails → errexit aborts BEFORE
-# the destructive volume rm, leaving the app volume intact.
-wd=$(new_workdir)
-: > "$wd/compose.yaml"
-echo "" > "$wd/docker_calls.log"
-# shellcheck disable=SC2016
-# $*/$1/$2/$#/$out below are the stubs' OWN runtime args; only $wd is
-# interpolated (via the concatenated double-quoted segment).
-stub_into "$wd/stub" docker 'echo "$*" >> '"$wd"'/docker_calls.log; if [ "$1" = compose ] && [ "$2" = down ]; then exit 1; fi; exit 0'
-# shellcheck disable=SC2016
-stub_into "$wd/stub" curl 'out=""; while [ $# -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done; printf "echo INSTALL_RAN\n" > "$out"'
-out=$(cd "$wd" && PATH="$wd/stub:$PATH" INSTALLER_REMOTE='https://example/install' \
-    "$repo_root/upgrade" 2>&1) && rc=0 || rc=$?
-check "upgrade: compose-down failure aborts the run" "$rc" 1
-out=$(cat "$wd/docker_calls.log")
-check_absent "upgrade: down failure never reaches 'docker volume rm'" 0 0 "volume rm"
+out=$(cd "$wd" && PATH="$wd/stub:$PATH" COMPOSE_PROJECT_NAME=custom-project \
+    bash -s -- --force --port 8443 < "$repo_root/upgrade" 2>&1) && rc=0 || rc=$?
+check "upgrade: piped invocation cannot override the safety stop" "$rc" 1 \
+    "Upgrades are temporarily disabled"
+
+if [[ -s "$wd/calls.log" ]]; then
+    ko "upgrade: no Docker or installer fetch calls" "$(cat "$wd/calls.log")"
+else
+    ok "upgrade: no Docker or installer fetch calls"
+fi
+unset LAUNCHER_TEST_CALLS
 
 # ──────────────────────────────────────────────────────────────────────
 # switch: env_value parser parity + edition persistence (GH-114 E, F)

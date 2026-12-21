@@ -137,8 +137,9 @@ setup_php() {
 #
 # Upgrades (WEBTREES_VERSION bump on the image) are NOT auto-applied: the
 # function logs a warning and leaves the volume untouched so user data,
-# installed modules and theme tweaks survive. Operator wipes the volume to
-# re-seed.
+# installed modules and theme tweaks survive. The volume is never to be
+# wiped to re-seed, because it also holds data/ with config.ini.php and,
+# for a SQLite installation, the database (issue 300).
 setup_webtrees_dist() {
     if [[ "${WEBTREES_AUTO_SEED:-false}" != "true" ]]; then
         return 0
@@ -170,7 +171,7 @@ setup_webtrees_dist() {
         fi
 
         if [[ "$installed_version" != "$bundled_version" ]]; then
-            log_warn "Bundled webtrees ${bundled_version} differs from installed ${installed_version}. The on-disk vendor/ is the source of truth and is running with the patches it was seeded with — wipe the volume to seed the new image's vendor/ + patches."
+            log_warn "Bundled webtrees ${bundled_version} differs from installed ${installed_version}. The on-disk vendor/ is the source of truth and is running with the patches it was seeded with. Do not remove the app volume. See https://github.com/magicsunday/webtrees-docker/issues/300."
         fi
 
         if [[ ! -f "$front_controller" ]]; then
@@ -185,7 +186,7 @@ setup_webtrees_dist() {
     # know about (e.g. seeded by an older image without marker support, or
     # installed manually), do not clobber it.
     if [[ -f "$front_controller" ]]; then
-        log_warn "Volume holds an unmarked webtrees install — leaving it alone. Write ${marker} manually to silence this warning, or wipe the volume to re-seed."
+        log_warn "Volume holds an unmarked webtrees install, leaving it alone. Do not remove the app volume. It may hold the configuration and SQLite database."
         return 0
     fi
 
@@ -220,7 +221,7 @@ setup_webtrees_dist() {
     # interrupted or partially-failed seed leaves the marker absent, so the
     # next start retries cleanly.
     if ! echo "$bundled_version" > "$marker"; then
-        log_error "Failed to write seed marker — wipe the volume to re-seed"
+        log_error "Failed to write seed marker. Check app volume permissions and free space. Do not remove the volume."
         # An empty or partial marker would hard-fail on the next start.
         # Remove it so the seed branch reruns instead.
         rm -f "$marker"

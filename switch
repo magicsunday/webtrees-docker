@@ -130,8 +130,8 @@ edition=$(env_value EDITION full)
 # argparse only accepts core|full. Coerce any other persisted token (an
 # empty value already defaults via env_value; a hand-edited garbage value
 # would otherwise reach `./install --edition <garbage>` and abort with
-# exit 2 AFTER `docker compose down` has torn the stack down — the exact
-# stack-down-nothing-rendered failure the upgrade ordering fix prevents).
+# exit 2 AFTER `docker compose down` has torn the stack down, leaving
+# nothing rendered).
 case "$edition" in
     core|full) ;;
     *) edition=full ;;

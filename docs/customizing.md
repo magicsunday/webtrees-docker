@@ -69,8 +69,8 @@ and the failure-modes table: [`byod.md`](byod.md).
 Webtrees discovers custom modules under
 `/var/www/html/vendor/fisharebest/webtrees/modules_v4/`. Bind-mount a
 host directory there to drop modules in without rebuilding the image.
-Modules added this way survive image upgrades (the `app` volume is
-re-seeded on a `WEBTREES_VERSION` bump; a bind-mount is not).
+Modules added this way live on the host. Keep a backup of that
+directory as well as the installation data.
 
 ```yaml
 services:
@@ -90,6 +90,14 @@ including the ones the image used to provide.
 ## Backup
 
 ### Daily snapshot
+
+The commands below cover the bundled MariaDB database and media only.
+They are **not a complete backup**. Also back up `data/` from the app
+volume, which contains `config.ini.php` and any SQLite database, plus
+your Compose files, `.env` and any secrets. For SQLite, take the snapshot
+with webtrees stopped or use a consistent SQLite backup. Keep media and
+any separate database in the backup, and test the restore on a disposable
+stack before relying on it. Do not remove the app volume.
 
 ```bash
 # Database (single transaction, no table locks). The bundled `db`
@@ -111,13 +119,14 @@ docker run --rm \
     tar -C /m -czf "/host/media-$(date +%F).tar.gz" .
 ```
 
-The wizard names volumes `<project>_database`, `<project>_media` and
-`<project>_app`, where `<project>` is the cwd basename (`webtrees` for
-the canonical install path). Only `<project>_media` and the SQL dump
-need a backup — `<project>_app` is re-seeded from the image on every
-fresh boot.
+Verify the actual volume names in the running stack before copying data.
+A custom Compose project or volume name can differ from the directory
+basename used in the example.
 
 ### Restore
+
+These examples restore bundled MariaDB and media only. They do not
+restore the app volume or a SQLite database.
 
 ```bash
 # Database (same secret-file dance as the backup direction)
@@ -158,7 +167,7 @@ rather than written by the wizard. Add them by hand when you need them:
 | Variable | Purpose |
 |---|---|
 | `ENFORCE_HTTPS` | `TRUE` forces HTTPS redirects in nginx + webtrees. Fresh wizard installs default to `TRUE`; pass `--no-https` (standalone proxy mode only) for `FALSE`. The wizard rejects `--no-https --proxy traefik` because the rendered Traefik router still terminates TLS at the edge. Runtime fallback when the key is unset is `FALSE`. See the **HTTPS trust gate** section below for which proxies are allowed to flip the redirect off via `X-Forwarded-Proto`. Cert provisioning itself is a separate concern — see [`https-certs.md`](https-certs.md). Flipping the value post-install: run `make switch-https` (or `make switch-http`) from the install directory — see below. |
-| `WEBTREES_VERSION` | Pins the webtrees image tag. The wizard writes this; bump it manually for an out-of-cycle upgrade. |
+| `WEBTREES_VERSION` | The webtrees version, written by the wizard. Editing it on an existing installation upgrades nothing, upgrades are temporarily disabled, see [`upgrade.md`](upgrade.md). |
 | `EXTERNAL_DB_*` | Five-key set (`HOST`, `PORT`, `NAME`, `USER`, `PASSWORD_FILE`) populated when the install was run with `--use-external-db`. The bundled `db` service is dropped from `compose.yaml`; phpfpm reads these via `${EXTERNAL_DB_*}` substitution. See [`byod.md`](byod.md). |
 | `APP_PORT` | Host port published by the standalone overlay (default `28080` — the 28k range stays out of the 80/8080 drive-by-scan band; override with `--port`). |
 | `WEBTREES_REWRITE_URLS` | `1` enables webtrees pretty URLs (`/tree/.../individual/...` instead of `?route=...`); `0` keeps query-string routing. The wizard wires this from `--pretty-urls`. The entrypoint applies it on first boot only (gated on the `.webtrees-bootstrapped` marker inside the app volume); webtrees has no admin-UI toggle for `rewrite_urls`. To flip the value post-install, run `docker compose exec phpfpm php /var/www/html/public/index.php config-ini --rewrite-urls` (or `--no-rewrite-urls`) — the same CLI the entrypoint invokes. |

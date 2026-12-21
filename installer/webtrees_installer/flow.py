@@ -126,9 +126,8 @@ class StandaloneArgs:
 # across the repo to catch any new sites for either port):
 #   - compose.publish.yaml      `${APP_PORT:-28080}`
 #   - switch                    `env_value APP_PORT 28080`
-#   - upgrade                   `--port 28080` (no-arg default)
 #   - install                   `--port 28080` (usage comment)
-#   - README.md                 quickstart + upgrade examples
+#   - README.md                 quickstart
 #                               (default), troubleshooting (fallback)
 #   - docs/customizing.md       APP_PORT row
 #   - docs/developing.md        render-only smoke example
@@ -1053,8 +1052,9 @@ def _wipe_volumes(volumes: list[str]) -> None:
         raise PrereqError(
             "failed to remove the following docker volumes "
             "(other volumes in the same batch may have succeeded; "
-            "run `docker compose -p <project> down -v` to release "
-            "any remaining mounts, then re-run the installer):\n"
+            "run `docker compose -p <project> down` to release "
+            "any remaining mounts, then re-run the installer. The "
+            "app volume is never part of the removal):\n"
             + "\n".join(lines)
         )
 
@@ -1072,14 +1072,29 @@ def _handle_surviving_volumes(
     wiping data is irreversible). In non-interactive mode the
     volumes are preserved and a loud warning is printed — automating
     a destructive default would let a stray CI run torch user data.
+    When any surviving volume is an app volume (name ending in `_app`),
+    neither mode offers a removal and only a warning that names it is
+    printed.
     """
     surviving = _list_surviving_volumes(work_dir)
     if not surviving:
         return
 
     project = _compose_project_name(work_dir)
+    # An app volume holds data/ with config.ini.php and, for a SQLite
+    # installation, the database. The scan also matches the volumes of a
+    # project named like this one plus an underscore and more, so every name
+    # ending in _app counts. Removing only the other volumes would leave a configuration
+    # that no longer matches its database, so nothing is offered then.
+    app_volumes = [name for name in surviving if name.endswith("_app")]
     volume_list = ", ".join(surviving)
     volume_args = " ".join(surviving)
+    app_note = (
+        f"{', '.join(app_volumes)} holds data/ with config.ini.php and, for a "
+        "SQLite installation, the database, so none of these volumes is offered "
+        "for removal. Do not remove it. "
+        "See https://github.com/magicsunday/webtrees-docker/issues/300."
+    )
     # `compose down` first because docker volume rm refuses to delete a
     # volume that is still mounted by a running container.
     cleanup_lines = (
@@ -1090,7 +1105,7 @@ def _handle_surviving_volumes(
     # once — see _term.Term docstring.
     term = Term.for_stream(stdout)
 
-    if interactive:
+    if interactive and not app_volumes:
         wipe = ask_yesno(
             f"Existing docker volumes from a previous install were detected: "
             f"{volume_list}. These will be re-mounted on the next `compose up` "
@@ -1119,9 +1134,9 @@ def _handle_surviving_volumes(
                     print(line, file=stdout)
         return
 
-    # Non-interactive: never auto-delete data. Loud warning + ready-to-paste
-    # cleanup commands so the operator does not have to assemble the volume
-    # list by hand.
+    # Without a question, either non-interactive or with a surviving app volume:
+    # never delete data. Loud warning, plus ready-to-paste cleanup commands when
+    # no app volume survives.
     if stdout:
         print(file=stdout)
         print(
@@ -1135,12 +1150,15 @@ def _handle_surviving_volumes(
             "browser request (issue #124).",
             file=stdout,
         )
-        print(
-            "To start clean (data loss — irreversible), run:",
-            file=stdout,
-        )
-        for line in cleanup_lines:
-            print(line, file=stdout)
+        if app_volumes:
+            print(app_note, file=stdout)
+        else:
+            print(
+                "To start clean (irreversible data loss), run:",
+                file=stdout,
+            )
+            for line in cleanup_lines:
+                print(line, file=stdout)
         print(file=stdout)
 
 
@@ -1340,9 +1358,9 @@ def _print_banner(
     else:
         print(f"{term.info('•')} Starting the stack now (docker compose up -d).", file=stdout)
 
-    # Re-entry guide so an operator who closes the terminal can still
-    # find the curl-pipe-bash commands for re-running the wizard,
-    # upgrading the image, or switching edition / proxy mode (issue #119).
+    # Re-entry guide so an operator who closes the terminal can still find
+    # the commands for re-running the wizard and switching edition or proxy
+    # mode, and the upgrade status (issue #119).
     print_what_next_section(stdout=stdout, term=term)
 
     print(term.bold(bar), file=stdout)
@@ -1386,8 +1404,9 @@ def _wait_for_phpfpm_seed(*, work_dir: Path) -> None:
                 f"check `docker compose logs phpfpm` for entrypoint errors.\n"
                 f"  (b) The `<project>_app` volume from a previous install "
                 f"is missing {_FRONT_CONTROLLER} (crashed install, "
-                f"interrupted seed). To recover: stop the stack, "
-                f"`docker volume rm <project>_app`, re-run the wizard."
+                f"interrupted seed). Do not remove the app volume. "
+                f"It may hold the configuration and SQLite database. "
+                f"See https://github.com/magicsunday/webtrees-docker/issues/300."
             )
         time.sleep(_PHPFPM_SEED_POLL_INTERVAL_S)
 

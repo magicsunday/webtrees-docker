@@ -158,7 +158,7 @@ Stack lifecycle:
 |---|---|
 | `make up` | Bring the compose chain up (`docker compose up -d`). |
 | `make down` | Stop and remove containers; named volumes (database, media, app) survive. |
-| `make down-volumes` | Stop containers AND remove named volumes — wipes the database. Irreversible. |
+| `make down-volumes` | Stop containers AND remove named volumes (database, media and app, which holds `data/` and any SQLite database). Irreversible. |
 | `make restart` | Restart all services. |
 | `make status` | `docker compose ps`. |
 | `make logs` | Tail container logs. |

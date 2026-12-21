@@ -194,7 +194,7 @@ canonical install path):
 ```text
 <project>_database   ~50 MB+   MariaDB data files
 <project>_media      depends   uploaded photos / documents
-<project>_app        ~80 MB+   webtrees source + vendor (re-seeded on upgrade)
+<project>_app        ~80 MB+   webtrees code, configuration and SQLite data (if used)
 <project>_secrets    ~1 KB     auto-generated DB + admin passwords
 ```
 
@@ -208,7 +208,8 @@ external database, third-party modules) plus Backup / Restore.
 
 ## Upgrades, mode switches, line choice
 
-- **Updating to a new webtrees release** (one-liner + manual fallback)
+- **Updating to a new webtrees release** (upgrades are temporarily
+  disabled, see the warning)
   → [`docs/upgrade.md`](docs/upgrade.md#updating-to-a-new-webtrees-release)
 - **Switching between standalone and dev mode**
   → [`docs/upgrade.md`](docs/upgrade.md#switching-modes)
@@ -228,9 +229,10 @@ The five things most people hit:
   falls back to 28081 automatically. If 28081 is also taken, pass
   `--port <a-different-port-number, e.g. 28090>` explicitly.
 - **Admin login fails** — the password is printed once in the install
-  banner and not saved to disk. If you missed it, re-run the wizard
-  with `--force` to regenerate (your tree data in the named volumes
-  survives).
+  banner and not saved to disk. If you missed it, reset it with the
+  webtrees CLI as described under *Admin password lost* in
+  [`docs/customizing.md`](docs/customizing.md). A re-run of the wizard
+  does not help, because the existing volumes keep the old password.
 - **`docker: command not found` / permission denied on the docker
   socket** — see *Before you start* above and follow the Docker
   Engine install guide for your platform. After installing, add your
@@ -239,10 +241,10 @@ The five things most people hit:
 - **Wizard hangs on a prompt** — you piped `curl` into `bash` without
   `--non-interactive`. Interactive prompts can't read from a pipe;
   add the flag or download the script first.
-- **webtrees lost my data after upgrade** — you removed too many
-  volumes. Only `<project>_app` is safe to drop on upgrade;
-  `<project>_database` and `<project>_media` hold your trees and
-  uploads. Restore from your latest backup.
+- **Upgrading an existing installation.** Do not remove
+  `<project>_app`. It may contain your configuration and SQLite database.
+  The upgrade launcher is temporarily disabled. See the
+  [upgrade warning](docs/upgrade.md#updating-to-a-new-webtrees-release).
 
 Everything else lives in the topic docs:
 

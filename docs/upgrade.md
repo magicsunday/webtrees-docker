@@ -8,36 +8,18 @@ see [`maintenance.md`](maintenance.md) instead.
 
 ## Updating to a new webtrees release
 
-The fast path:
+**Upgrades of existing installations are temporarily disabled.** The
+`upgrade` launcher exits without stopping the stack or changing any volume.
+Do not remove the app volume manually or run a saved copy of the old
+launcher. The app volume contains `data/config.ini.php` and, for SQLite
+installations, the database. A separate media or MariaDB volume does not
+protect those files.
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/magicsunday/webtrees-docker/main/upgrade | bash
-```
-
-The `upgrade` launcher stops the stack, drops the `<project>_app`
-volume so the new image can re-seed it, and re-runs the installer
-with `--force`. The `<project>_database` and `<project>_media`
-volumes survive the upgrade — your trees and uploaded media are
-preserved. Pass custom flags via `bash -s -- --port 8443` if you
-deviate from the quickstart defaults.
-
-If you prefer to step through manually (audit each command before
-it runs, or tweak individual steps):
-
-```bash
-docker compose down
-docker volume rm "$(basename "$PWD")_app"
-curl -fsSL https://raw.githubusercontent.com/magicsunday/webtrees-docker/main/install \
-  | bash -s -- --non-interactive --no-admin --edition full --proxy standalone --port 28080 --force
-docker compose pull
-docker compose up -d
-```
-
-The drop-and-reseed of `<project>_app` is required: webtrees ships
-its own code inside the image, the `<project>_app` volume mirrors
-that code at first-boot, and a stale volume would override the new
-image's files. The other two named volumes (`<project>_database`,
-`<project>_media`) hold your data and **must not** be dropped.
+Keep the installation on its current working version. Before any future
+upgrade, make and verify a restorable backup of the app data, media,
+configuration, and any separate database. See [Backup](customizing.md#backup).
+A supported migration is tracked in
+[issue #300](https://github.com/magicsunday/webtrees-docker/issues/300).
 
 ## Switching modes
 
@@ -76,26 +58,11 @@ The 2.1 line is set up in the browser only. The headless bootstrap
 (`WT_ADMIN_USER`) and the SMTP variables (`WT_SMTP_*`) need 2.2 or
 later, because 2.1 has no command line.
 
-A 2.1 installation that answers every request with a fatal error about
-`Webtrees::new()` never finished its setup. Only the PHP versions of the
-table above get new builds, so switch an image pinned to another one to
-`2.1` first. Then fetch the current image and remove the `app` volume, so
-the next start seeds it again:
-
-```bash
-docker compose pull
-docker compose down
-docker volume rm "<project>_app"
-docker compose up -d
-```
-
-`docker volume ls` shows the name of the volume.
-
-Pointing the image at 2.2 does not upgrade a working 2.1 installation,
-because the `app` volume keeps the old code. That volume also holds
-`data/`, with `config.ini.php` and, for a SQLite installation, the
-database, so removing it loses them. A way to upgrade that keeps them is
-tracked in [issue 300](https://github.com/magicsunday/webtrees-docker/issues/300).
+If an existing 2.1 installation fails to start or needs to move to 2.2,
+do not remove its app volume to re-seed the code. Keep the existing data
+and see the [upgrade warning](#updating-to-a-new-webtrees-release) above.
+The version tags in the table are for choosing a line, not a migration
+procedure.
 
 ## Related
 

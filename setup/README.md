@@ -53,8 +53,9 @@ Each invariant is enforced by a `ci-*-lockstep` Make target.
 ## Patch lifecycle
 
 * `disable-upgrade-prompt.patch` is **permanent**. The bundled image is
-  immutable; bumping `WEBTREES_VERSION` is the only supported upgrade
-  path. The patch forces `isUpgradeAvailable()` to return false so the
+  immutable, so webtrees never upgrades itself in place. Upgrades of
+  existing installations are temporarily disabled, see
+  [`docs/upgrade.md`](../docs/upgrade.md). The patch forces `isUpgradeAvailable()` to return false so the
   admin UI's upgrade button never runs against an image-bound install.
 * `add-vendor-module-service.patch` is **transitional**. When webtrees
   core lands an equivalent service, drop the reference from
