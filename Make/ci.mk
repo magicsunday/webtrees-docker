@@ -110,6 +110,7 @@ LATEST_PHP_TAG = $$($(CI_RUN_JQ) \
 # (or change its contract) only in lockstep with that delegation.
 ci-entrypoint: .logo ## Runs the docker-entrypoint.sh state-machine tests.
 	bash ./tests/test-seed-preservation.sh
+	bash ./tests/test-seed-defaults.sh
 	echo -e "${FBLUE}▶ entrypoint integration tests${FRESET}"
 	# Pin TEST_IMAGE: the script's default `:8.5` tag does not exist in the
 	# registry — we publish `2.2.6-php8.5` etc. Resolve the canonical tag
@@ -119,8 +120,10 @@ ci-entrypoint: .logo ## Runs the docker-entrypoint.sh state-machine tests.
 	IMAGE="ghcr.io/magicsunday/webtrees-php:$(LATEST_PHP_TAG)"; \
 		./scripts/lib/pull-or-fail.sh "$$IMAGE" && \
 		TEST_IMAGE="$$IMAGE" ./tests/test-entrypoint.sh && \
-		docker run --rm --network none -v "$(CURDIR)":/repo:ro --entrypoint bash \
-			"$$IMAGE" /repo/tests/test-seed-preservation.sh
+		for test in test-seed-preservation test-seed-defaults; do \
+			docker run --rm --network none -v "$(CURDIR)":/repo:ro --entrypoint bash \
+				"$$IMAGE" "/repo/tests/$$test.sh" || exit 1; \
+		done
 
 ci-nginx-config: .logo ## Runs the nginx config syntax + trust-gate regression tests.
 	echo -e "${FBLUE}▶ nginx config tests${FRESET}"
