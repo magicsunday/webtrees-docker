@@ -120,12 +120,28 @@ setup_php() {
 
 # The entrypoint writes its markers as root into a volume that www-data can
 # change, so a link there would direct the write elsewhere. This stops a link
-# that exists at the start. The writes themselves create the marker exclusively
-# and never follow a link that appears later.
+# that exists at the start, write_marker covers one that appears later.
 refuse_linked_marker() {
     [[ -L "$1" ]] || return 0
     log_error "Marker $1 is a symlink. Remove the link and start again."
     return 1
+}
+
+# Publishes a marker by renaming a private file onto it. It runs as www-data, so
+# a link planted in the volume leads nowhere that www-data cannot write already.
+# The rename replaces a link at the marker path and never follows it.
+write_marker() {
+    # shellcheck disable=SC2016  # inner shell expands $1/$2 from positional args
+    su www-data -s /bin/sh -c '
+        staged=$(mktemp "$1.XXXXXX") || exit 1
+        if ! printf "%s\n" "$2" > "$staged" || ! chmod 0644 "$staged" \
+            || ! mv -f "$staged" "$1"; then
+            rm -f "$staged"
+            exit 1
+        fi
+        # The rename moves the file into a directory that sits at the marker path.
+        [ -f "$1" ] && [ ! -L "$1" ]
+    ' write-marker "$1" "$2"
 }
 
 # Copies the bundled defaults that the data directory lacks. Entry by entry,
@@ -261,14 +277,13 @@ setup_webtrees_dist() {
     # Marker written LAST and only after cp+chown both succeeded. An
     # interrupted or partially-failed seed leaves the marker absent, so the
     # next start retries cleanly.
-    if ! ( set -C; echo "$bundled_version" > "$marker" ); then
+    if ! write_marker "$marker" "$bundled_version"; then
         log_error "Failed to write seed marker. Check app volume permissions and free space. Do not remove the volume."
         # An empty or partial marker would hard-fail on the next start.
         # Remove it so the seed branch reruns instead.
         rm -f "$marker"
         return 1
     fi
-    chown -h www-data:www-data "$marker" 2>/dev/null || true
 
     return 0
 }
@@ -555,11 +570,10 @@ setup_webtrees_bootstrap() {
         return 1
     fi
 
-    if ! ( set -C; : > "$marker" ); then
+    if ! write_marker "$marker" ""; then
         log_error "Cannot create marker ${marker} — bootstrap would re-run on every start"
         return 1
     fi
-    chown -h www-data:www-data "$marker" 2>/dev/null || true
 
     log_success "Webtrees bootstrap complete"
     return 0

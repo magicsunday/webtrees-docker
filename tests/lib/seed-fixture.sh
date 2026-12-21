@@ -18,11 +18,13 @@ printf 'entry point\n' > "$dist/html/public/index.php"
 printf 'test autoloader\n' > "$dist/html/vendor/autoload.php"
 printf 'bundled manifest\n' > "$dist/html/composer.json"
 
-# chown needs root in the image. Keep the structure/copy checks independent
-# of the account running this test.
+# chown and su need root in the image. Keep the structure/copy checks
+# independent of the account running this test.
 mkdir "$tmp/bin"
 printf '%s\n' '#!/bin/sh' "echo \"\$@\" >> '$tmp/chown.log'" 'exit 0' > "$tmp/bin/chown"
-chmod +x "$tmp/bin/chown"
+# Logs the account and runs the inner script as the test user.
+printf '%s\n' '#!/bin/sh' "echo \"\$1\" >> '$tmp/su.log'" 'shift 4' 'exec sh -c "$@"' > "$tmp/bin/su"
+chmod +x "$tmp/bin/chown" "$tmp/bin/su"
 export PATH="$tmp/bin:$PATH"
 export WEBTREES_AUTO_SEED=true WEBTREES_VERSION=2.2.6
 

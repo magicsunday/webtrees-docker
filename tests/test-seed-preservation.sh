@@ -35,8 +35,8 @@ setup_webtrees_dist "$app" "$dist"
 test "$(cat "$app/.webtrees-bundled-version")" = "$WEBTREES_VERSION"
 test -f "$app/public/index.php"
 assert_data_kept "$app"
-# The marker is handed over without following a link.
-grep -qF -- "-h www-data:www-data $app/.webtrees-bundled-version" "$tmp/chown.log"
+# The marker is written without root rights.
+grep -qx 'www-data' "$tmp/su.log"
 
 # A data/ that is a symlink or a plain file is refused before anything is copied.
 mkdir "$tmp/linked" "$tmp/plain" "$tmp/elsewhere"
@@ -72,19 +72,31 @@ if setup_webtrees_dist "$tmp/read" "$dist"; then
     echo "Expected the seed to refuse a marker linking to a file" >&2
     exit 1
 fi
-# A link planted while the seed runs is not followed by the marker write.
-mkdir "$tmp/raced"
-# shellcheck disable=SC2329  # called by the sourced seed function
-cp() {
-    command cp "$@"
-    if [[ "${*: -1}" == "$tmp/raced/" && ! -L "$tmp/raced/.webtrees-bundled-version" ]]; then
-        ln -s "$tmp/raced-target" "$tmp/raced/.webtrees-bundled-version"
-    fi
-}
-if setup_webtrees_dist "$tmp/raced" "$dist"; then
-    echo "Expected the seed to refuse a marker linked during the run" >&2
+# A link planted while the seed runs is replaced, never followed. A missing
+# target must stay missing, and nothing may be written into a FIFO.
+mkfifo "$tmp/target-fifo"
+exec 3<> "$tmp/target-fifo"
+for kind in dangling fifo; do
+    race_volume="$tmp/raced-$kind"
+    race_target="$tmp/target-$kind"
+    mkdir "$race_volume"
+    # shellcheck disable=SC2329  # called by the sourced seed function
+    cp() {
+        command cp "$@"
+        if [[ "${*: -1}" == "$race_volume/" && ! -L "$race_volume/.webtrees-bundled-version" ]]; then
+            ln -s "$race_target" "$race_volume/.webtrees-bundled-version"
+        fi
+    }
+    setup_webtrees_dist "$race_volume" "$dist"
+    unset -f cp
+    test -f "$race_volume/.webtrees-bundled-version"
+    test ! -L "$race_volume/.webtrees-bundled-version"
+    test "$(cat "$race_volume/.webtrees-bundled-version")" = "$WEBTREES_VERSION"
+done
+test ! -e "$tmp/target-dangling"
+if read -r -t 1 -u 3 _; then
+    echo "Expected nothing to be written through the link to the FIFO" >&2
     exit 1
 fi
-unset -f cp
-test ! -e "$tmp/raced-target"
+exec 3>&-
 echo "PASS: failed seed and retry preserve pre-existing app data"

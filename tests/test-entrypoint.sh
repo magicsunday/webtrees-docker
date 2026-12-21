@@ -742,17 +742,18 @@ test_bootstrap_refuses_linked_marker() {
 }
 
 test_bootstrap_refuses_marker_linked_during_run() {
-    local name="bootstrap: a marker linked while the bootstrap runs is not followed"
+    local name="bootstrap: a marker linked while the bootstrap runs is replaced, not followed"
     local vol stub
     vol=$(mk_vol) || vol_create_failed "$name" || return
     stub=$(build_stub_image)
     bootstrap_prep_volume "$vol"
     # The stub php runs as www-data between the check and the marker write,
     # and the volume root is writable for it, as in the image.
-    vol_prep "$vol" 'chmod 777 /v && touch /v/.plant-marker-link'
+    vol_prep "$vol" 'chmod 777 /v && touch /v/.plant-marker-link && mkfifo /v/planted-target'
 
+    # A write through the link to the FIFO would block, so the run is bounded.
     local status=0
-    docker run --rm \
+    timeout 120 docker run --rm --name "wt-linked-marker-$$" \
         -v "$vol:/var/www/html" \
         -v "$ENTRYPOINT_SRC:/docker-entrypoint.sh:ro" \
         -e WEBTREES_AUTO_SEED=false \
@@ -767,16 +768,20 @@ test_bootstrap_refuses_marker_linked_during_run() {
         --entrypoint=/docker-entrypoint.sh \
         "$stub" \
         true >/dev/null 2>&1 || status=$?
+    # A timed-out client leaves its container behind.
+    if [[ "$status" -eq 124 ]]; then
+        docker rm -f "wt-linked-marker-$$" >/dev/null 2>&1 || true
+    fi
 
     local got
     got=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
-        -c '[ -e /v/planted-target ] && echo created; true')
+        -c '[ -f /v/.webtrees-bootstrapped ] && [ ! -L /v/.webtrees-bootstrapped ] && stat -c %U /v/.webtrees-bootstrapped')
 
-    if [[ "$status" -ne 0 && -z "$got" ]]; then
+    if [[ "$status" -eq 0 && "$got" == www-data ]]; then
         results+=("PASS  $name")
         pass=$((pass + 1))
     else
-        results+=("FAIL  $name, exit $status, target: ${got:-absent}")
+        results+=("FAIL  $name, exit $status, marker owner: ${got:-not a regular file}")
         fail=$((fail + 1))
     fi
 
