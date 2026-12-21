@@ -35,6 +35,8 @@ setup_webtrees_dist "$app" "$dist"
 test "$(cat "$app/.webtrees-bundled-version")" = "$WEBTREES_VERSION"
 test -f "$app/public/index.php"
 assert_data_kept "$app"
+# The marker is handed over without following a link.
+grep -qF -- "-h www-data:www-data $app/.webtrees-bundled-version" "$tmp/chown.log"
 
 # A data/ that is a symlink or a plain file is refused before anything is copied.
 mkdir "$tmp/linked" "$tmp/plain" "$tmp/elsewhere"
@@ -70,4 +72,19 @@ if setup_webtrees_dist "$tmp/read" "$dist"; then
     echo "Expected the seed to refuse a marker linking to a file" >&2
     exit 1
 fi
+# A link planted while the seed runs is not followed by the marker write.
+mkdir "$tmp/raced"
+# shellcheck disable=SC2329  # called by the sourced seed function
+cp() {
+    command cp "$@"
+    if [[ "${*: -1}" == "$tmp/raced/" && ! -L "$tmp/raced/.webtrees-bundled-version" ]]; then
+        ln -s "$tmp/raced-target" "$tmp/raced/.webtrees-bundled-version"
+    fi
+}
+if setup_webtrees_dist "$tmp/raced" "$dist"; then
+    echo "Expected the seed to refuse a marker linked during the run" >&2
+    exit 1
+fi
+unset -f cp
+test ! -e "$tmp/raced-target"
 echo "PASS: failed seed and retry preserve pre-existing app data"

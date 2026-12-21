@@ -21,7 +21,7 @@ printf 'bundled manifest\n' > "$dist/html/composer.json"
 # chown needs root in the image. Keep the structure/copy checks independent
 # of the account running this test.
 mkdir "$tmp/bin"
-printf '%s\n' '#!/bin/sh' 'exit 0' > "$tmp/bin/chown"
+printf '%s\n' '#!/bin/sh' "echo \"\$@\" >> '$tmp/chown.log'" 'exit 0' > "$tmp/bin/chown"
 chmod +x "$tmp/bin/chown"
 export PATH="$tmp/bin:$PATH"
 export WEBTREES_AUTO_SEED=true WEBTREES_VERSION=2.2.6

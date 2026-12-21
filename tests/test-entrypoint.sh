@@ -148,6 +148,7 @@ RUN if [ -f /usr/local/bin/php ]; then mv /usr/local/bin/php /usr/local/bin/php.
     printf '%s\n' \
         '#!/bin/sh' \
         'echo "PHP-STUB $*" >> /var/www/html/.bootstrap-stub.log 2>/dev/null || true' \
+        '[ -e /var/www/html/.plant-marker-link ] && ln -s planted-target /var/www/html/.webtrees-bootstrapped 2>/dev/null' \
         'exit 0' \
         > /usr/local/bin/php && \
     chmod +x /usr/local/bin/php
@@ -733,7 +734,49 @@ test_bootstrap_refuses_linked_marker() {
         results+=("PASS  $name")
         pass=$((pass + 1))
     else
-        results+=("FAIL  $name — exit $status, target and stub calls: ${got//$'\n'/ }")
+        results+=("FAIL  $name, exit $status, target and stub calls: ${got//$'\n'/ }")
+        fail=$((fail + 1))
+    fi
+
+    vol_rm "$vol"
+}
+
+test_bootstrap_refuses_marker_linked_during_run() {
+    local name="bootstrap: a marker linked while the bootstrap runs is not followed"
+    local vol stub
+    vol=$(mk_vol) || vol_create_failed "$name" || return
+    stub=$(build_stub_image)
+    bootstrap_prep_volume "$vol"
+    # The stub php runs as www-data between the check and the marker write,
+    # and the volume root is writable for it, as in the image.
+    vol_prep "$vol" 'chmod 777 /v && touch /v/.plant-marker-link'
+
+    local status=0
+    docker run --rm \
+        -v "$vol:/var/www/html" \
+        -v "$ENTRYPOINT_SRC:/docker-entrypoint.sh:ro" \
+        -e WEBTREES_AUTO_SEED=false \
+        -e ENVIRONMENT=production \
+        -e WT_ADMIN_USER=admin \
+        -e WT_ADMIN_PASSWORD=test1234 \
+        -e MARIADB_HOST=db \
+        -e MARIADB_USER=webtrees \
+        -e MARIADB_DATABASE=webtrees \
+        -e MARIADB_PASSWORD=webtrees \
+        "${PHP_ENV[@]}" \
+        --entrypoint=/docker-entrypoint.sh \
+        "$stub" \
+        true >/dev/null 2>&1 || status=$?
+
+    local got
+    got=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
+        -c '[ -e /v/planted-target ] && echo created; true')
+
+    if [[ "$status" -ne 0 && -z "$got" ]]; then
+        results+=("PASS  $name")
+        pass=$((pass + 1))
+    else
+        results+=("FAIL  $name, exit $status, target: ${got:-absent}")
         fail=$((fail + 1))
     fi
 
@@ -1652,6 +1695,7 @@ main() {
     test_bootstrap_single_quote_in_password_is_safe
     test_bootstrap_respects_marker_on_second_run
     test_bootstrap_refuses_linked_marker
+    test_bootstrap_refuses_marker_linked_during_run
     test_bootstrap_pretty_urls_flag_propagates
     test_bootstrap_pretty_urls_off_passes_no_rewrite_urls
     test_bootstrap_pretty_urls_unset_omits_flag
