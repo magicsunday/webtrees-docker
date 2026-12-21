@@ -118,6 +118,19 @@ setup_php() {
     return 0
 }
 
+# Copies the bundled defaults that the data directory lacks. Entry by entry,
+# because BusyBox `cp -n` does not merge into an existing directory.
+seed_missing_data() {
+    local source_dir="$1" target_dir="$2" default target
+    mkdir -p "$target_dir" || return 1
+    for default in "$source_dir"/* "$source_dir"/.[!.]*; do
+        [[ -e "$default" ]] || continue
+        target="$target_dir/${default##*/}"
+        [[ -e "$target" || -L "$target" ]] && continue
+        cp -a "$default" "$target" || return 1
+    done
+}
+
 # Seed /var/www from the bundled webtrees release on first run.
 #
 # Opt-in via WEBTREES_AUTO_SEED=true (the base compose.yaml sets it; the dev
@@ -203,18 +216,16 @@ setup_webtrees_dist() {
     fi
 
     local entry
-    local -a copy_options
     for entry in "$dist_dir"/html/*; do
-        copy_options=(-a)
         if [[ "${entry##*/}" == data ]]; then
-            copy_options+=(-n)
+            seed_missing_data "$entry" "$app_dir/data" && continue
+        else
+            cp -a "$entry" "$app_dir/" && continue
         fi
-        if ! cp "${copy_options[@]}" "$entry" "$app_dir/"; then
-            log_error "Failed to copy $entry into /var/www/html — rolling back"
-            rm -rf "$app_dir/composer.json" "$app_dir/composer.lock" \
-                   "$app_dir/vendor" "$app_dir/public"
-            return 1
-        fi
+        log_error "Failed to copy $entry into /var/www/html — rolling back"
+        rm -rf "$app_dir/composer.json" "$app_dir/composer.lock" \
+               "$app_dir/vendor" "$app_dir/public"
+        return 1
     done
 
     # Hand ownership of the freshly-seeded tree to www-data so PHP-FPM can

@@ -118,7 +118,9 @@ ci-entrypoint: .logo ## Runs the docker-entrypoint.sh state-machine tests.
 	# not trip on a fresh runner that has never built/pulled the image.
 	IMAGE="ghcr.io/magicsunday/webtrees-php:$(LATEST_PHP_TAG)"; \
 		./scripts/lib/pull-or-fail.sh "$$IMAGE" && \
-		TEST_IMAGE="$$IMAGE" ./tests/test-entrypoint.sh
+		TEST_IMAGE="$$IMAGE" ./tests/test-entrypoint.sh && \
+		docker run --rm --network none -v "$(CURDIR)":/repo:ro --entrypoint bash \
+			"$$IMAGE" /repo/tests/test-seed-preservation.sh
 
 ci-nginx-config: .logo ## Runs the nginx config syntax + trust-gate regression tests.
 	echo -e "${FBLUE}▶ nginx config tests${FRESET}"

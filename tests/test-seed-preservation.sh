@@ -15,9 +15,11 @@ mkdir -p "$app/data/media" "$dist/html/"{data,public,vendor}
 printf 'saved configuration\n' > "$app/data/config.ini.php"
 printf 'saved SQLite bytes\n' > "$app/data/webtrees.sqlite"
 printf 'saved media\n' > "$app/data/media/photo.jpg"
+printf 'customised guard\n' > "$app/data/index.php"
 command cp -a "$app/data" "$tmp/original-data"
 printf 'bundled config must not win\n' > "$dist/html/data/config.ini.php"
 printf 'bundled default\n' > "$dist/html/data/.htaccess"
+printf 'bundled guard\n' > "$dist/html/data/index.php"
 printf 'entry point\n' > "$dist/html/public/index.php"
 printf 'test autoloader\n' > "$dist/html/vendor/autoload.php"
 
@@ -46,7 +48,7 @@ unset -f cp
 test ! -e "$app/.webtrees-bundled-version"
 test ! -e "$app/public/index.php"
 test ! -e "$app/vendor"
-for file in config.ini.php webtrees.sqlite media/photo.jpg; do
+for file in config.ini.php webtrees.sqlite media/photo.jpg index.php; do
     cmp "$tmp/original-data/$file" "$app/data/$file"
 done
 
@@ -55,7 +57,15 @@ setup_webtrees_dist "$app" "$dist"
 test "$(cat "$app/.webtrees-bundled-version")" = "$WEBTREES_VERSION"
 test -f "$app/public/index.php"
 cmp "$dist/html/data/.htaccess" "$app/data/.htaccess"
-for file in config.ini.php webtrees.sqlite media/photo.jpg; do
+for file in config.ini.php webtrees.sqlite media/photo.jpg index.php; do
     cmp "$tmp/original-data/$file" "$app/data/$file"
+done
+
+# A volume without data/ gets the bundled defaults.
+fresh="$tmp/fresh"
+mkdir "$fresh"
+setup_webtrees_dist "$fresh" "$dist"
+for file in .htaccess index.php config.ini.php; do
+    cmp "$dist/html/data/$file" "$fresh/data/$file"
 done
 echo "PASS: failed seed and retry preserve pre-existing app data"
