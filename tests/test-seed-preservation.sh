@@ -35,8 +35,6 @@ setup_webtrees_dist "$app" "$dist"
 test "$(cat "$app/.webtrees-bundled-version")" = "$WEBTREES_VERSION"
 test -f "$app/public/index.php"
 assert_data_kept "$app"
-# The marker is written without root rights.
-grep -q 'mktemp' "$tmp/su.log"
 test "$(stat -c %a "$app/.webtrees-bundled-version")" = 644
 
 # A data/ that is a symlink or a plain file is refused before anything is copied.
@@ -103,24 +101,40 @@ if read -r -t 1 -u 3 _; then
     exit 1
 fi
 exec 3>&-
-# Without a working su nobody writes the marker, root does not step in. The link
-# planted during the seed is removed, because it would stop the next start.
-mkdir "$tmp/no-su"
+# A link that takes the place of the new file fails the write and is not followed.
+printf 'private\n' > "$tmp/private"
+(
+    # shellcheck disable=SC2329  # called by the sourced marker function
+    mktemp() {
+        ln -s "$tmp/private" "$tmp/swapped"
+        echo "$tmp/swapped"
+    }
+    if write_marker "$tmp/swapped-marker" value; then
+        echo "Expected the marker write to refuse a planted link" >&2
+        exit 1
+    fi
+)
+test "$(cat "$tmp/private")" = private
+test ! -e "$tmp/swapped-marker"
+# A failed write removes a link planted during the seed, because it would stop
+# the next start.
+mkdir "$tmp/failed"
 # shellcheck disable=SC2329  # called by the sourced seed function
 cp() {
     command cp "$@"
-    ln -sfn "$tmp/target-dangling" "$tmp/no-su/.webtrees-bundled-version"
+    ln -sfn "$tmp/elsewhere" "$tmp/failed/.webtrees-bundled-version"
 }
-# shellcheck disable=SC2329  # called by the sourced seed function
-su() { return 125; }
-if setup_webtrees_dist "$tmp/no-su" "$dist"; then
-    echo "Expected the seed to fail without a working su" >&2
+# shellcheck disable=SC2329  # called by the sourced marker function
+mv() {
+    [[ "${*: -1}" != "$tmp/failed/.webtrees-bundled-version" ]] && command mv "$@"
+}
+if setup_webtrees_dist "$tmp/failed" "$dist"; then
+    echo "Expected the seed to fail when the marker cannot be renamed" >&2
     exit 1
 fi
-unset -f cp su
-test -f "$tmp/no-su/public/index.php"
-test ! -L "$tmp/no-su/.webtrees-bundled-version"
-test ! -e "$tmp/no-su/.webtrees-bundled-version"
+unset -f cp mv
+test -f "$tmp/failed/public/index.php"
+test -z "$(find "$tmp/failed" -maxdepth 1 -name '.webtrees-bundled-version*')"
 # A directory at the marker path fails the seed and receives no stray file.
 mkdir -p "$tmp/occupied/.webtrees-bundled-version"
 if setup_webtrees_dist "$tmp/occupied" "$dist"; then

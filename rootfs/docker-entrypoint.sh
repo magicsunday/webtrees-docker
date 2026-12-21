@@ -120,40 +120,25 @@ setup_php() {
 
 # The markers live in a volume that www-data can change, so a link there would
 # redirect a read or a write. This stops a link that exists at the check.
-# write_marker replaces a link at the path and never writes through it.
+# write_marker never writes through one that appears later.
 refuse_linked_marker() {
     [[ -L "$1" ]] || return 0
     log_error "Marker $1 is a symlink. Remove the link and start again."
     return 1
 }
 
-# Publishes a marker by renaming a private file onto it, so a link that sits at
-# the marker path is never written through. A directory there, linked or not,
-# fails the rename.
-# www-data writes wherever it can plant a link. Its own directory counts too when
-# the write bit is missing, because the owner can set it again at any time. Root
-# writes only in a closed directory of another owner, never when the check fails.
-write_marker() {
-    # shellcheck disable=SC2016  # inner shell expands $1/$2 from positional args
-    local publish='
-        staged=$(mktemp "$1.XXXXXX") || exit 1
-        if ! printf "%s\n" "$2" > "$staged" || ! chmod 0644 "$staged" \
-            || ! mv -fT "$staged" "$1"; then
-            rm -f "$staged"
-            exit 1
-        fi
-    '
-    # shellcheck disable=SC2016  # inner shell expands $1 from positional args
-    local probe='if [ -w "$1" ] || [ -O "$1" ]; then echo www-data; else echo root; fi'
-    local writer
-    writer=$(su www-data -s /bin/sh -c "$probe" write-marker "${1%/*}") || return 1
-    if [[ "$writer" != root ]]; then
-        su www-data -s /bin/sh -c "$publish" write-marker "$1" "$2"
-        return
+# Publishes a marker by renaming a new file onto it, which replaces a link at the
+# marker path. A directory there, linked or not, fails the rename.
+# www-data may be able to swap the new file at any time. So noclobber creates it
+# without following a link, and nothing opens or changes it by name afterwards.
+write_marker() (
+    set -o noclobber
+    staged=$(mktemp -u "$1.XXXXXX") || exit 1
+    if ! printf '%s\n' "$2" > "$staged" || ! mv -fT "$staged" "$1"; then
+        rm -f "$staged"
+        exit 1
     fi
-    sh -c "$publish" write-marker "$1" "$2" || return 1
-    chown -h www-data:www-data "$1" 2>/dev/null || true
-}
+)
 
 # Copies the bundled defaults that the data directory lacks. Entry by entry,
 # because BusyBox `cp -n` does not merge into an existing directory.
