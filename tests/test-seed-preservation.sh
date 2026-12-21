@@ -36,7 +36,8 @@ test "$(cat "$app/.webtrees-bundled-version")" = "$WEBTREES_VERSION"
 test -f "$app/public/index.php"
 assert_data_kept "$app"
 # The marker is written without root rights.
-grep -qx 'www-data' "$tmp/su.log"
+grep -q 'mktemp' "$tmp/su.log"
+test "$(stat -c %a "$app/.webtrees-bundled-version")" = 644
 
 # A data/ that is a symlink or a plain file is refused before anything is copied.
 mkdir "$tmp/linked" "$tmp/plain" "$tmp/elsewhere"
@@ -80,15 +81,18 @@ for kind in dangling fifo; do
     race_volume="$tmp/raced-$kind"
     race_target="$tmp/target-$kind"
     mkdir "$race_volume"
+    planted=
     # shellcheck disable=SC2329  # called by the sourced seed function
     cp() {
         command cp "$@"
         if [[ "${*: -1}" == "$race_volume/" && ! -L "$race_volume/.webtrees-bundled-version" ]]; then
             ln -s "$race_target" "$race_volume/.webtrees-bundled-version"
+            planted=yes
         fi
     }
     setup_webtrees_dist "$race_volume" "$dist"
     unset -f cp
+    test "$planted" = yes
     test -f "$race_volume/.webtrees-bundled-version"
     test ! -L "$race_volume/.webtrees-bundled-version"
     test "$(cat "$race_volume/.webtrees-bundled-version")" = "$WEBTREES_VERSION"
@@ -99,4 +103,12 @@ if read -r -t 1 -u 3 _; then
     exit 1
 fi
 exec 3>&-
+# A directory at the marker path fails the seed and receives no stray file.
+mkdir -p "$tmp/occupied/.webtrees-bundled-version"
+if setup_webtrees_dist "$tmp/occupied" "$dist"; then
+    echo "Expected the seed to refuse a directory at the marker path" >&2
+    exit 1
+fi
+test -z "$(ls -A "$tmp/occupied/.webtrees-bundled-version")"
+test -z "$(find "$tmp/occupied" -maxdepth 1 -name '.webtrees-bundled-version.*')"
 echo "PASS: failed seed and retry preserve pre-existing app data"

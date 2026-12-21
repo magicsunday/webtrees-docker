@@ -140,7 +140,8 @@ build_stub_image() {
     # Use a heredoc'd Dockerfile via `docker build -`. The image is identical
     # to $IMAGE except /usr/local/bin/php logs args to /var/www/html/.bootstrap-stub.log
     # (inside the volume mount point so tests can inspect via vol_cat) and
-    # returns 0.
+    # returns 0. When the volume holds .plant-marker-link, it also links the
+    # bootstrap marker to planted-target, like a link that appears during the run.
     docker build -t "$stub_image" --build-arg "BASE_IMAGE=$IMAGE" - >/dev/null <<'EOF'
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
@@ -571,10 +572,12 @@ test_bootstrap_sets_marker_on_success() {
     local vol stub
     vol=$(mk_vol) || vol_create_failed "$name" || return
     stub=$(build_stub_image)
+    # The volume root is closed to www-data here, so root writes the marker.
     bootstrap_prep_volume "$vol"
 
     docker run --rm \
         -v "$vol:/var/www/html" \
+        -v "$ENTRYPOINT_SRC:/docker-entrypoint.sh:ro" \
         -e WEBTREES_AUTO_SEED=false \
         -e ENVIRONMENT=production \
         -e WT_ADMIN_USER=admin \
@@ -591,13 +594,13 @@ test_bootstrap_sets_marker_on_success() {
 
     local marker_present
     marker_present=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
-        -c '[ -f /v/.webtrees-bootstrapped ] && echo yes || echo no')
+        -c 'if [ -f /v/.webtrees-bootstrapped ]; then stat -c %U /v/.webtrees-bootstrapped; fi')
 
-    if [[ "$marker_present" == "yes" ]]; then
+    if [[ "$marker_present" == "www-data" ]]; then
         results+=("PASS  $name")
         pass=$((pass + 1))
     else
-        results+=("FAIL  $name — marker missing after bootstrap")
+        results+=("FAIL  $name, marker owner: ${marker_present:-marker missing after bootstrap}")
         fail=$((fail + 1))
     fi
 
@@ -709,8 +712,8 @@ test_bootstrap_refuses_linked_marker() {
     bootstrap_prep_volume "$vol"
     vol_prep "$vol" 'ln -s planted-target /v/.webtrees-bootstrapped'
 
-    local status=0
-    docker run --rm \
+    local status=0 output
+    output=$(docker run --rm \
         -v "$vol:/var/www/html" \
         -v "$ENTRYPOINT_SRC:/docker-entrypoint.sh:ro" \
         -e WEBTREES_AUTO_SEED=false \
@@ -724,13 +727,13 @@ test_bootstrap_refuses_linked_marker() {
         "${PHP_ENV[@]}" \
         --entrypoint=/docker-entrypoint.sh \
         "$stub" \
-        true >/dev/null 2>&1 || status=$?
+        true 2>&1) || status=$?
 
     local got
     got=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
         -c '[ -e /v/planted-target ] && echo created; wc -l < /v/.bootstrap-stub.log')
 
-    if [[ "$status" -ne 0 && "$got" == 0 ]]; then
+    if [[ "$status" -ne 0 && "$got" == 0 && "$output" == *"is a symlink"* ]]; then
         results+=("PASS  $name")
         pass=$((pass + 1))
     else
@@ -753,7 +756,7 @@ test_bootstrap_refuses_marker_linked_during_run() {
 
     # A write through the link to the FIFO would block, so the run is bounded.
     local status=0
-    timeout 120 docker run --rm --name "wt-linked-marker-$$" \
+    timeout -k 10 120 docker run --rm --name "wt-linked-marker-$$" \
         -v "$vol:/var/www/html" \
         -v "$ENTRYPOINT_SRC:/docker-entrypoint.sh:ro" \
         -e WEBTREES_AUTO_SEED=false \
@@ -768,14 +771,12 @@ test_bootstrap_refuses_marker_linked_during_run() {
         --entrypoint=/docker-entrypoint.sh \
         "$stub" \
         true >/dev/null 2>&1 || status=$?
-    # A timed-out client leaves its container behind.
-    if [[ "$status" -eq 124 ]]; then
-        docker rm -f "wt-linked-marker-$$" >/dev/null 2>&1 || true
-    fi
+    # A killed client leaves its container behind.
+    docker rm -f "wt-linked-marker-$$" >/dev/null 2>&1 || true
 
     local got
     got=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
-        -c '[ -f /v/.webtrees-bootstrapped ] && [ ! -L /v/.webtrees-bootstrapped ] && stat -c %U /v/.webtrees-bootstrapped')
+        -c '[ -f /v/.webtrees-bootstrapped ] && [ ! -L /v/.webtrees-bootstrapped ] && stat -c %U /v/.webtrees-bootstrapped') || true
 
     if [[ "$status" -eq 0 && "$got" == www-data ]]; then
         results+=("PASS  $name")
