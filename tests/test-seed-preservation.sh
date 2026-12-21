@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# A failed seed keeps application data and user modules, and a data path
+# that is no directory is refused.
+set -euo pipefail
+# shellcheck source-path=SCRIPTDIR source=lib/seed-fixture.sh
+source "$(dirname "$0")/lib/seed-fixture.sh"
+
+app="$tmp/app"
+make_kept_volume "$app"
+# A module the user keeps below vendor/, for example through a bind mount.
+mkdir -p "$app/vendor/modules_v4"
+printf 'user module\n' > "$app/vendor/modules_v4/mine.php"
+
+# Fail on the final code entry, after public/ and data/ have been copied.
+# shellcheck disable=SC2329  # called by the sourced seed function
+cp() {
+    if [[ "${*: -2:1}" == "$dist/html/vendor" ]]; then
+        return 1
+    fi
+    command cp "$@"
+}
+if setup_webtrees_dist "$app" "$dist"; then
+    echo "Expected seed to fail on vendor copy" >&2
+    exit 1
+fi
+unset -f cp
+
+test ! -e "$app/.webtrees-bundled-version"
+test ! -e "$app/public/index.php"
+test "$(cat "$app/vendor/modules_v4/mine.php")" = 'user module'
+assert_data_kept "$app"
+
+# A retry must install the code without altering any of the saved data.
+setup_webtrees_dist "$app" "$dist"
+test "$(cat "$app/.webtrees-bundled-version")" = "$WEBTREES_VERSION"
+test -f "$app/public/index.php"
+assert_data_kept "$app"
+
+# A data/ that is a symlink or a plain file is refused before anything is copied.
+mkdir "$tmp/linked" "$tmp/plain" "$tmp/elsewhere"
+ln -s "$tmp/elsewhere" "$tmp/linked/data"
+printf 'not a directory\n' > "$tmp/plain/data"
+printf 'own manifest\n' > "$tmp/plain/composer.json"
+for volume in "$tmp/linked" "$tmp/plain"; do
+    if setup_webtrees_dist "$volume" "$dist"; then
+        echo "Expected the seed to refuse $volume/data" >&2
+        exit 1
+    fi
+    test ! -e "$volume/public"
+    test ! -e "$volume/.webtrees-bundled-version"
+done
+test ! -e "$tmp/linked/composer.json"
+test "$(cat "$tmp/plain/composer.json")" = 'own manifest'
+test -z "$(ls -A "$tmp/elsewhere")"
+echo "PASS: failed seed and retry preserve pre-existing app data"

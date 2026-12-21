@@ -118,6 +118,24 @@ setup_php() {
     return 0
 }
 
+# Copies the bundled defaults that the data directory lacks. Entry by entry,
+# because BusyBox `cp -n` does not merge into an existing directory.
+seed_missing_data() {
+    local source_dir="$1" target_dir="$2" default target
+    # A default is copied under a temporary name first, so a failed or killed
+    # copy never leaves a partial file under the final name.
+    local staging="$target_dir/.webtrees-seed-staging"
+    mkdir -p "$target_dir" || return 1
+    for default in "$source_dir"/* "$source_dir"/.[!.]*; do
+        [[ -e "$default" ]] || continue
+        target="$target_dir/${default##*/}"
+        [[ -e "$target" || -L "$target" ]] && continue
+        rm -rf "$staging" || return 1
+        cp -a "$default" "$staging" || return 1
+        mv "$staging" "$target" || return 1
+    done
+}
+
 # Seed /var/www from the bundled webtrees release on first run.
 #
 # Opt-in via WEBTREES_AUTO_SEED=true (the base compose.yaml sets it; the dev
@@ -141,6 +159,8 @@ setup_php() {
 # wiped to re-seed, because it also holds data/ with config.ini.php and,
 # for a SQLite installation, the database (issue 300).
 setup_webtrees_dist() {
+    local app_dir="${1:-/var/www/html}"
+    local dist_dir="${2:-/opt/webtrees-dist}"
     if [[ "${WEBTREES_AUTO_SEED:-false}" != "true" ]]; then
         return 0
     fi
@@ -150,14 +170,14 @@ setup_webtrees_dist() {
         return 1
     fi
 
-    if [[ ! -d "/opt/webtrees-dist" ]]; then
+    if [[ ! -d "$dist_dir" ]]; then
         log_error "WEBTREES_AUTO_SEED=true but /opt/webtrees-dist is missing from the image"
         return 1
     fi
 
-    local marker="/var/www/html/.webtrees-bundled-version"
+    local marker="$app_dir/.webtrees-bundled-version"
     local bundled_version="$WEBTREES_VERSION"
-    local front_controller="/var/www/html/public/index.php"
+    local front_controller="$app_dir/public/index.php"
 
     if [[ -f "$marker" ]]; then
         local installed_version
@@ -192,26 +212,34 @@ setup_webtrees_dist() {
 
     log_success "Seeding /var/www/html from bundled webtrees ${bundled_version}"
 
-    # Copy each top-level entry from the image into /var/www/html. We loop
-    # rather than cp -a /opt/webtrees-dist/. /var/www/ wholesale so a
-    # partial failure only rolls back what this run touched — a blanket
-    # rm -rf /var/www/html would wipe a host bind-mount in dev.
+    # data/ may already contain the config, SQLite, or mounted media.
+    # Seed missing defaults without replacing any existing data, and
+    # keep data/ even if this or a later copy fails.
+    if [[ -L "$app_dir/data" || ( -e "$app_dir/data" && ! -d "$app_dir/data" ) ]]; then
+        log_error "Seed destination data/ is not a real directory"
+        return 1
+    fi
+
     local entry
-    for entry in /opt/webtrees-dist/html/*; do
-        if ! cp -a "$entry" /var/www/html/; then
-            log_error "Failed to copy $entry into /var/www/html — rolling back"
-            rm -rf /var/www/html/composer.json /var/www/html/composer.lock \
-                   /var/www/html/vendor /var/www/html/public /var/www/html/data
-            return 1
+    for entry in "$dist_dir"/html/*; do
+        if [[ "${entry##*/}" == data ]]; then
+            seed_missing_data "$entry" "$app_dir/data" && continue
+        else
+            cp -a "$entry" "$app_dir/" && continue
         fi
+        log_error "Failed to copy $entry into /var/www/html — rolling back"
+        # Only the front controller goes, so the next start seeds again. The
+        # trees are kept, because user modules can be mounted below them.
+        rm -f "$app_dir/public/index.php"
+        return 1
     done
 
     # Hand ownership of the freshly-seeded tree to www-data so PHP-FPM can
     # write config.ini.php, cache and updates. chown -h leaves symlinks'
     # targets untouched (the vendor/.../data → ../../../data symlink).
     # The media bind-mount path is pruned so host UIDs there are preserved.
-    if ! find /var/www/html -mindepth 1 \
-            -path /var/www/html/data/media -prune -o \
+    if ! find "$app_dir" -mindepth 1 \
+            -path "$app_dir/data/media" -prune -o \
             -exec chown -h www-data:www-data {} +; then
         log_error "chown of /var/www/html failed — refusing to mark seed complete"
         return 1
@@ -908,5 +936,7 @@ main() {
     exec "$@"
 }
 
-# Run the main function
-main "$@"
+# Do not start the container process when the functions are sourced by tests.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi
