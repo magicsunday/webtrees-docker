@@ -69,11 +69,11 @@ rather than silently degrading.
 
 ## Updating to a newer release
 
-Portainer's *Stacks → … → Update* button re-pulls the registered
-compose URL and re-runs `compose up -d`. Because the rendered
-templates pin image versions (not `:latest`), updating is opt-in:
-the operator chooses when to bump by re-importing this URL after the
-upstream repo's `main` branch has rolled a new release.
+**Upgrades of an existing installation are temporarily disabled.** A
+newer template pins newer image tags, but the webtrees code in the
+`app` volume stays as it is. Do not remove that volume, and do not
+re-import the template to move to a newer release. See the
+[upgrade warning](upgrade.md#updating-to-a-new-webtrees-release).
 
 ## Keeping the templates in sync
 
