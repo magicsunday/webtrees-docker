@@ -149,7 +149,7 @@ RUN if [ -f /usr/local/bin/php ]; then mv /usr/local/bin/php /usr/local/bin/php.
     printf '%s\n' \
         '#!/bin/sh' \
         'echo "PHP-STUB $*" >> /var/www/html/.bootstrap-stub.log 2>/dev/null || true' \
-        '[ -e /var/www/html/.plant-marker-link ] && ln -s planted-target /var/www/html/.webtrees-bootstrapped 2>/dev/null' \
+        '[ -e /var/www/html/.plant-marker-link ] && ln -s planted-target /var/www/html/.webtrees-bootstrapped 2>/dev/null && : > /var/www/html/.marker-link-planted' \
         'exit 0' \
         > /usr/local/bin/php && \
     chmod +x /usr/local/bin/php
@@ -744,7 +744,7 @@ test_bootstrap_refuses_linked_marker() {
     vol_rm "$vol"
 }
 
-test_bootstrap_refuses_marker_linked_during_run() {
+test_bootstrap_replaces_marker_linked_during_run() {
     local name="bootstrap: a marker linked while the bootstrap runs is replaced, not followed"
     local vol stub
     vol=$(mk_vol) || vol_create_failed "$name" || return
@@ -776,13 +776,54 @@ test_bootstrap_refuses_marker_linked_during_run() {
 
     local got
     got=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
-        -c '[ -f /v/.webtrees-bootstrapped ] && [ ! -L /v/.webtrees-bootstrapped ] && stat -c %U /v/.webtrees-bootstrapped') || true
+        -c '[ -e /v/.marker-link-planted ] && [ -f /v/.webtrees-bootstrapped ] && [ ! -L /v/.webtrees-bootstrapped ] && stat -c %U /v/.webtrees-bootstrapped') || true
 
     if [[ "$status" -eq 0 && "$got" == www-data ]]; then
         results+=("PASS  $name")
         pass=$((pass + 1))
     else
-        results+=("FAIL  $name, exit $status, marker owner: ${got:-not a regular file}")
+        results+=("FAIL  $name, exit $status, marker owner: ${got:-no planted link or no regular file}")
+        fail=$((fail + 1))
+    fi
+
+    vol_rm "$vol"
+}
+
+test_bootstrap_fails_without_marker() {
+    # $1 names the case, $2 prepares a volume whose marker cannot be written.
+    local name="bootstrap: $1" prep="$2"
+    local vol stub
+    vol=$(mk_vol) || vol_create_failed "$name" || return
+    stub=$(build_stub_image)
+    bootstrap_prep_volume "$vol"
+    vol_prep "$vol" "$prep"
+
+    local status=0 output
+    output=$(docker run --rm \
+        -v "$vol:/var/www/html" \
+        -v "$ENTRYPOINT_SRC:/docker-entrypoint.sh:ro" \
+        -e WEBTREES_AUTO_SEED=false \
+        -e ENVIRONMENT=production \
+        -e WT_ADMIN_USER=admin \
+        -e WT_ADMIN_PASSWORD=test1234 \
+        -e MARIADB_HOST=db \
+        -e MARIADB_USER=webtrees \
+        -e MARIADB_DATABASE=webtrees \
+        -e MARIADB_PASSWORD=webtrees \
+        "${PHP_ENV[@]}" \
+        --entrypoint=/docker-entrypoint.sh \
+        "$stub" \
+        true 2>&1) || status=$?
+
+    local left
+    left=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
+        -c 'find /v -name ".webtrees-bootstrapped*" ! -type d')
+
+    if [[ "$status" -ne 0 && -z "$left" && "$output" == *"Cannot create marker"* ]]; then
+        results+=("PASS  $name")
+        pass=$((pass + 1))
+    else
+        results+=("FAIL  $name, exit $status, files left: ${left:-none}")
         fail=$((fail + 1))
     fi
 
@@ -1701,7 +1742,11 @@ main() {
     test_bootstrap_single_quote_in_password_is_safe
     test_bootstrap_respects_marker_on_second_run
     test_bootstrap_refuses_linked_marker
-    test_bootstrap_refuses_marker_linked_during_run
+    test_bootstrap_replaces_marker_linked_during_run
+    test_bootstrap_fails_without_marker "a failed marker write by root stops the start" \
+        'mkdir /v/.webtrees-bootstrapped'
+    test_bootstrap_fails_without_marker "root does not write into a closed directory of www-data" \
+        'chown www-data:www-data /v && chmod 555 /v'
     test_bootstrap_pretty_urls_flag_propagates
     test_bootstrap_pretty_urls_off_passes_no_rewrite_urls
     test_bootstrap_pretty_urls_unset_omits_flag

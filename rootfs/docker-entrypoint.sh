@@ -119,8 +119,8 @@ setup_php() {
 }
 
 # The markers live in a volume that www-data can change, so a link there would
-# redirect a read or a write. This stops a link that exists at the start,
-# write_marker covers one that appears later.
+# redirect a read or a write. This stops a link that exists at the check.
+# write_marker replaces a link at the path and never writes through it.
 refuse_linked_marker() {
     [[ -L "$1" ]] || return 0
     log_error "Marker $1 is a symlink. Remove the link and start again."
@@ -130,8 +130,9 @@ refuse_linked_marker() {
 # Publishes a marker by renaming a private file onto it, so a link that sits at
 # the marker path is never written through. A directory there, linked or not,
 # fails the rename.
-# www-data writes wherever it can plant a link. Only a directory that is closed
-# to www-data is written by root.
+# www-data writes wherever it can plant a link. Its own directory counts too when
+# the write bit is missing, because the owner can set it again at any time. Root
+# writes only in a closed directory of another owner, never when the check fails.
 write_marker() {
     # shellcheck disable=SC2016  # inner shell expands $1/$2 from positional args
     local publish='
@@ -143,7 +144,10 @@ write_marker() {
         fi
     '
     # shellcheck disable=SC2016  # inner shell expands $1 from positional args
-    if su www-data -s /bin/sh -c '[ -w "$1" ]' write-marker "${1%/*}"; then
+    local probe='if [ -w "$1" ] || [ -O "$1" ]; then echo www-data; else echo root; fi'
+    local writer
+    writer=$(su www-data -s /bin/sh -c "$probe" write-marker "${1%/*}") || return 1
+    if [[ "$writer" != root ]]; then
         su www-data -s /bin/sh -c "$publish" write-marker "$1" "$2"
         return
     fi

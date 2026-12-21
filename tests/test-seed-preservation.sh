@@ -103,6 +103,24 @@ if read -r -t 1 -u 3 _; then
     exit 1
 fi
 exec 3>&-
+# Without a working su nobody writes the marker, root does not step in. The link
+# planted during the seed is removed, because it would stop the next start.
+mkdir "$tmp/no-su"
+# shellcheck disable=SC2329  # called by the sourced seed function
+cp() {
+    command cp "$@"
+    ln -sfn "$tmp/target-dangling" "$tmp/no-su/.webtrees-bundled-version"
+}
+# shellcheck disable=SC2329  # called by the sourced seed function
+su() { return 125; }
+if setup_webtrees_dist "$tmp/no-su" "$dist"; then
+    echo "Expected the seed to fail without a working su" >&2
+    exit 1
+fi
+unset -f cp su
+test -f "$tmp/no-su/public/index.php"
+test ! -L "$tmp/no-su/.webtrees-bundled-version"
+test ! -e "$tmp/no-su/.webtrees-bundled-version"
 # A directory at the marker path fails the seed and receives no stray file.
 mkdir -p "$tmp/occupied/.webtrees-bundled-version"
 if setup_webtrees_dist "$tmp/occupied" "$dist"; then
