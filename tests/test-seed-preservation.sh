@@ -103,19 +103,31 @@ fi
 exec 3>&-
 # A link that takes the place of the new file fails the write and is not followed.
 printf 'private\n' > "$tmp/private"
-(
-    # shellcheck disable=SC2329  # called by the sourced marker function
-    mktemp() {
-        ln -s "$tmp/private" "$tmp/swapped"
-        echo "$tmp/swapped"
-    }
-    if write_marker "$tmp/swapped-marker" value; then
-        echo "Expected the marker write to refuse a planted link" >&2
-        exit 1
-    fi
-)
-test "$(cat "$tmp/private")" = private
+mkdir "$tmp/swap"
+cat > "$tmp/swap/mktemp" <<EOF_STUB
+#!/bin/sh
+ln -s "$tmp/private" "$tmp/swapped"
+echo "$tmp/swapped"
+EOF_STUB
+chmod +x "$tmp/swap/mktemp"
+swapped_status=0
+(PATH="$tmp/swap:$PATH" && write_marker "$tmp/swapped-marker" value) || swapped_status=$?
+if [[ "$(cat "$tmp/private")" != private ]]; then
+    echo "Expected nothing to be written through the link at the new file" >&2
+    exit 1
+fi
+test "$swapped_status" -ne 0
 test ! -e "$tmp/swapped-marker"
+# The marker keeps the owner and mode it was created with. A change by name could
+# reach the target of a link that www-data puts there.
+(
+    # shellcheck disable=SC2329  # called by the marker function on a regression
+    chown() { touch "$tmp/changed-by-name"; }
+    # shellcheck disable=SC2329  # called by the marker function on a regression
+    chmod() { touch "$tmp/changed-by-name"; }
+    write_marker "$tmp/named-marker" value
+)
+test ! -e "$tmp/changed-by-name"
 # A failed write removes a link planted during the seed, because it would stop
 # the next start.
 mkdir "$tmp/failed"

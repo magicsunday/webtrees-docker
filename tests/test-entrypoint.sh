@@ -568,7 +568,7 @@ test_bootstrap_fails_without_password() {
 }
 
 test_bootstrap_sets_marker_on_success() {
-    local name="bootstrap: marker file present after successful run"
+    local name="bootstrap: marker file of root present after successful run"
     local vol stub
     vol=$(mk_vol) || vol_create_failed "$name" || return
     stub=$(build_stub_image)
@@ -591,15 +591,15 @@ test_bootstrap_sets_marker_on_success() {
         "$stub" \
         true >/dev/null 2>&1 || true
 
-    local marker_present
-    marker_present=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
-        -c '[ -f /v/.webtrees-bootstrapped ] && echo yes || echo no')
+    local marker_owner
+    marker_owner=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
+        -c '[ -f /v/.webtrees-bootstrapped ] && stat -c %u /v/.webtrees-bootstrapped || echo none')
 
-    if [[ "$marker_present" == "yes" ]]; then
+    if [[ "$marker_owner" == "0" ]]; then
         results+=("PASS  $name")
         pass=$((pass + 1))
     else
-        results+=("FAIL  $name — marker missing after bootstrap")
+        results+=("FAIL  $name — expected a marker of uid 0, got: $marker_owner")
         fail=$((fail + 1))
     fi
 
