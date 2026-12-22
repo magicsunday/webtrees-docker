@@ -189,7 +189,7 @@ What the `phpfpm` entrypoint actually does on each boot, in order
 2. **Headless bootstrap** (gated on `WT_ADMIN_USER` being set):
    write `data/config.ini.php` from the `MARIADB_*` envs, run the
    webtrees schema migration CLI, and create the admin account with
-   Argon2id hashing of the password from `WT_ADMIN_PASSWORD_FILE`.
+   the password from `WT_ADMIN_PASSWORD_FILE`, stored as a hash.
    Without `WT_ADMIN_USER` this entire step is a no-op — webtrees'
    built-in browser setup wizard takes over for the schema + admin
    creation.

@@ -35,14 +35,25 @@ marker so the bootstrap re-runs:
 
 ```bash
 docker compose exec phpfpm rm /var/www/html/.webtrees-bootstrapped
-docker compose restart phpfpm
+docker compose up -d --force-recreate phpfpm
 ```
 
-The marker wipe is destructive in one specific way: the headless
-admin bootstrap will refuse to overwrite the existing admin user via
-the upstream `php index.php user --create` CLI, so the *credentials*
-stay stable; the *DB / table-prefix / rewrite-urls* settings re-render
-in `config.ini.php` from the current `.env`.
+After a marker wipe, the *DB / table-prefix / rewrite-urls* settings
+re-render in `config.ini.php` from the current `.env`. The accounts
+depend on `WT_ADMIN_USER`:
+
+- An existing admin of that name keeps password, email and real name.
+- An account that a broken first start left behind is completed and
+  becomes admin. An account counts as such when it has the password
+  `WT_ADMIN_PASSWORD` and its stored settings are only those that
+  `user --create` writes. A sign-in, a registration, a role in a tree
+  and a withdrawn approval all rule it out. An unused account that you
+  made with `user --create` fits as well.
+- Any other account of that name stops the container start with an
+  error.
+- A name that no account has adds a further admin. It needs a
+  `WT_ADMIN_EMAIL` that no account uses, otherwise the start stops
+  with an error.
 
 `ENFORCE_HTTPS` is the only env var in this table that re-applies on
 every container start (the entrypoint truncates / restores

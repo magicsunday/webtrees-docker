@@ -523,49 +523,104 @@ setup_webtrees_bootstrap() {
             ;;
     esac
 
-    # Idempotency: skip user-create if the user already exists.
-    # Same positional-args pattern as config-ini above — values reach
-    # the inner shell as $1 / $2 / $3, never substituted into the
-    # command source, so a literal `'` or any metacharacter in
-    # WT_ADMIN_USER / WT_ADMIN_REAL_NAME / WT_ADMIN_EMAIL /
-    # WT_ADMIN_PASSWORD cannot escape the user-supplied-string context.
-    # awk's `$1` field reference uses single quotes inside the body,
-    # which is fine because the outer body is single-quoted at the
-    # -c level (the inner shell strips its own quoting).
-    # shellcheck disable=SC2016  # inner shell expands $1/$2 from positional args
-    if su www-data -s /bin/sh -c '
-        php "$1" user-list 2>/dev/null \
-            | awk "NR>3 { print \$1 }" \
-            | grep -qx "$2"
-    ' webtrees-cli "${launcher}" "${WT_ADMIN_USER}"; then
-        log_warn "User '${WT_ADMIN_USER}' already exists — skipping user-create"
-    else
-        log_success "Creating admin user: ${WT_ADMIN_USER}"
-        # shellcheck disable=SC2016  # inner shell expands $1..$5 from positional args
+    # 0 is an admin already, 3 no such user, 4 any other account, 5 the account of a
+    # start that broke off, 6 no such user but a taken email. Any other code is a failed
+    # lookup, which must never lead to user --create.
+    #
+    # A broken start leaves only settings that user --create writes, with its values.
+    # Everything a person does with an account adds a setting or changes one.
+    local admin_email="${WT_ADMIN_EMAIL:-admin@example.org}"
+    local lookup_rc=0
+    # shellcheck disable=SC2016  # inner shell and PHP receive username and email as arguments
+    su www-data -s /bin/sh -c '
+        php -d display_errors=0 -r "
+            require \"/var/www/html/vendor/autoload.php\";
+            Fisharebest\\Webtrees\\Webtrees::new()->bootstrap();
+            (new Fisharebest\\Webtrees\\Cli\\Console())->bootstrap();
+            \$users = Fisharebest\\Webtrees\\Registry::container()
+                ->get(Fisharebest\\Webtrees\\Services\\UserService::class);
+            \$user = \$users->findByUserName(\$argv[1]);
+            if (\$user === null) {
+                exit(\$users->findByEmail(\$argv[2]) === null ? 3 : 6);
+            }
+            if (\$user->getPreference(\"canadmin\") === \"1\") {
+                exit(0);
+            }
+            \$settings = Fisharebest\\Webtrees\\DB::table(\"user_setting\")
+                ->where(\"user_id\", \"=\", \$user->id())
+                ->whereNotIn(\"setting_name\", [\"language\", \"TIMEZONE\"])
+                ->pluck(\"setting_value\", \"setting_name\")
+                ->all();
+            \$created = [
+                \"verified\"          => \"1\",
+                \"verified_by_admin\" => \"1\",
+                \"contactmethod\"     => \"messaging2\",
+                \"visibleonline\"     => \"1\",
+            ];
+            \$unused = array_diff_assoc(\$settings, \$created) === []
+                && Fisharebest\\Webtrees\\DB::table(\"user_gedcom_setting\")
+                    ->where(\"user_id\", \"=\", \$user->id())
+                    ->doesntExist();
+            exit(\$unused && \$user->checkPassword((string) getenv(\"WT_ADMIN_PASSWORD\")) ? 5 : 4);
+        " -- "$1" "$2"
+    ' webtrees-cli "${WT_ADMIN_USER}" "${admin_email}" || lookup_rc=$?
+
+    local setting admin_settings=()
+    case "$lookup_rc" in
+        0)
+            log_warn "Admin '${WT_ADMIN_USER}' already exists, the account stays unchanged"
+            ;;
+        3)
+            log_success "Creating admin user: ${WT_ADMIN_USER}"
+            # webtrees prints a failed insert together with the password hash.
+            # shellcheck disable=SC2016  # inner shell expands $1..$5 from positional args
+            if ! su www-data -s /bin/sh -c '
+                php "$1" user --create "$2" \
+                    --real-name="$3" \
+                    --email="$4" \
+                    --password="$5"
+            ' webtrees-cli \
+                "${launcher}" \
+                "${WT_ADMIN_USER}" \
+                "${WT_ADMIN_REAL_NAME:-${WT_ADMIN_USER}}" \
+                "${admin_email}" \
+                "${WT_ADMIN_PASSWORD}" >/dev/null 2>&1; then
+                log_error "user --create failed. webtrees allows 32 characters in WT_ADMIN_USER and 64 in WT_ADMIN_REAL_NAME and WT_ADMIN_EMAIL."
+                return 1
+            fi
+            admin_settings=(canadmin=1)
+            ;;
+        4)
+            log_error "The name '${WT_ADMIN_USER}' belongs to an account that is no admin and is in use or has another password than WT_ADMIN_PASSWORD. If a first start broke off and the password was changed since, restore the earlier one. Otherwise choose another WT_ADMIN_USER and a WT_ADMIN_EMAIL that no account uses. Names that differ only in case can count as the same."
+            return 1
+            ;;
+        5)
+            # user --create stores the account before its settings. webtrees refuses the
+            # sign-in without verified and verified_by_admin and drops messages to the
+            # admin without contactmethod. canadmin stays last, see the lookup.
+            log_warn "User '${WT_ADMIN_USER}' already exists, completing the admin account"
+            admin_settings=(verified=1 verified_by_admin=1 contactmethod=messaging2 visibleonline=1 canadmin=1)
+            ;;
+        6)
+            log_error "Cannot create the admin '${WT_ADMIN_USER}', another account has the email address. Set WT_ADMIN_EMAIL to an address that no account uses."
+            return 1
+            ;;
+        *)
+            log_error "Could not check the existing webtrees admin (exit $lookup_rc)"
+            return 1
+            ;;
+    esac
+
+    for setting in "${admin_settings[@]}"; do
+        log_success "Setting ${setting%%=*} for: ${WT_ADMIN_USER}"
+        # shellcheck disable=SC2016  # inner shell expands $1..$4 from positional args
         if ! su www-data -s /bin/sh -c '
-            php "$1" user --create "$2" \
-                --real-name="$3" \
-                --email="$4" \
-                --password="$5"
-        ' webtrees-cli \
-            "${launcher}" \
-            "${WT_ADMIN_USER}" \
-            "${WT_ADMIN_REAL_NAME:-${WT_ADMIN_USER}}" \
-            "${WT_ADMIN_EMAIL:-admin@example.org}" \
-            "${WT_ADMIN_PASSWORD}"; then
-            log_error "user --create failed"
+            php "$1" user-setting "$2" "$3" "$4"
+        ' webtrees-cli "${launcher}" "${WT_ADMIN_USER}" "${setting%%=*}" "${setting#*=}"; then
+            log_error "user-setting ${setting%%=*} failed"
             return 1
         fi
-    fi
-
-    log_success "Granting admin role to: ${WT_ADMIN_USER}"
-    # shellcheck disable=SC2016  # inner shell expands $1/$2 from positional args
-    if ! su www-data -s /bin/sh -c '
-        php "$1" user-setting "$2" canadmin 1
-    ' webtrees-cli "${launcher}" "${WT_ADMIN_USER}"; then
-        log_error "user-setting canadmin failed"
-        return 1
-    fi
+    done
 
     if ! write_marker "$marker" ""; then
         log_error "Cannot create marker ${marker} — bootstrap would re-run on every start"
