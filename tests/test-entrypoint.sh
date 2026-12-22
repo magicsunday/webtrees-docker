@@ -39,13 +39,20 @@ results=()
 # even when a test fails before its explicit vol_rm.
 TRACKED_VOLS=()
 
-cleanup_volumes() {
+# Tag of the php stand-in image. It is unique per run, so parallel runs with
+# different base images do not replace each other's image. It is set here and
+# not in build_stub_image, whose command substitution would hide it from the
+# EXIT trap.
+STUB_IMAGE="webtrees-bootstrap-stub:run-$$-$RANDOM"
+
+cleanup() {
     local v
     for v in "${TRACKED_VOLS[@]}"; do
         docker volume rm "$v" >/dev/null 2>&1 || true
     done
+    docker image rm "$STUB_IMAGE" >/dev/null 2>&1 || true
 }
-trap cleanup_volumes EXIT
+trap cleanup EXIT
 
 # Assign the created volume to the caller's variable. Keep the helper in
 # the current shell so TRACKED_VOLS is visible to the EXIT trap.
@@ -132,8 +139,6 @@ vol_cat() {
 # Used by bootstrap-hook tests to exercise the entrypoint's decision logic
 # without needing a real DB connection.
 build_stub_image() {
-    local stub_image="webtrees-bootstrap-stub:test"
-
     # Use a heredoc'd Dockerfile via `docker build -`. The image is identical
     # to $IMAGE except /usr/local/bin/php logs args to /var/www/html/.bootstrap-stub.log
     # (inside the volume mount point so tests can inspect via vol_cat) and
@@ -141,7 +146,7 @@ build_stub_image() {
     # bootstrap marker to planted-target, like a link that appears during the run.
     # The admin lookup exits with WT_TEST_USER_LOOKUP_RC, by default 3 for a
     # missing user.
-    docker build -t "$stub_image" --build-arg "BASE_IMAGE=$IMAGE" - >/dev/null <<'EOF'
+    docker build -t "$STUB_IMAGE" --build-arg "BASE_IMAGE=$IMAGE" - >/dev/null <<'EOF'
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
 RUN if [ -f /usr/local/bin/php ]; then mv /usr/local/bin/php /usr/local/bin/php.real; fi && \
@@ -154,7 +159,7 @@ RUN if [ -f /usr/local/bin/php ]; then mv /usr/local/bin/php /usr/local/bin/php.
         > /usr/local/bin/php && \
     chmod +x /usr/local/bin/php
 EOF
-    printf '%s' "$stub_image"
+    printf '%s' "$STUB_IMAGE"
 }
 
 #
