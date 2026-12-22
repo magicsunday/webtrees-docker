@@ -140,7 +140,8 @@ build_stub_image() {
     # Use a heredoc'd Dockerfile via `docker build -`. The image is identical
     # to $IMAGE except /usr/local/bin/php logs args to /var/www/html/.bootstrap-stub.log
     # (inside the volume mount point so tests can inspect via vol_cat) and
-    # returns 0.
+    # returns 0. When the volume holds .plant-marker-link, it also links the
+    # bootstrap marker to planted-target, like a link that appears during the run.
     docker build -t "$stub_image" --build-arg "BASE_IMAGE=$IMAGE" - >/dev/null <<'EOF'
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
@@ -148,6 +149,7 @@ RUN if [ -f /usr/local/bin/php ]; then mv /usr/local/bin/php /usr/local/bin/php.
     printf '%s\n' \
         '#!/bin/sh' \
         'echo "PHP-STUB $*" >> /var/www/html/.bootstrap-stub.log 2>/dev/null || true' \
+        '[ -e /var/www/html/.plant-marker-link ] && ln -s planted-target /var/www/html/.webtrees-bootstrapped 2>/dev/null && : > /var/www/html/.marker-link-planted' \
         'exit 0' \
         > /usr/local/bin/php && \
     chmod +x /usr/local/bin/php
@@ -566,7 +568,7 @@ test_bootstrap_fails_without_password() {
 }
 
 test_bootstrap_sets_marker_on_success() {
-    local name="bootstrap: marker file present after successful run"
+    local name="bootstrap: marker file of root present after successful run"
     local vol stub
     vol=$(mk_vol) || vol_create_failed "$name" || return
     stub=$(build_stub_image)
@@ -574,6 +576,7 @@ test_bootstrap_sets_marker_on_success() {
 
     docker run --rm \
         -v "$vol:/var/www/html" \
+        -v "$ENTRYPOINT_SRC:/docker-entrypoint.sh:ro" \
         -e WEBTREES_AUTO_SEED=false \
         -e ENVIRONMENT=production \
         -e WT_ADMIN_USER=admin \
@@ -588,15 +591,15 @@ test_bootstrap_sets_marker_on_success() {
         "$stub" \
         true >/dev/null 2>&1 || true
 
-    local marker_present
-    marker_present=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
-        -c '[ -f /v/.webtrees-bootstrapped ] && echo yes || echo no')
+    local marker_owner
+    marker_owner=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
+        -c '[ -f /v/.webtrees-bootstrapped ] && stat -c %u /v/.webtrees-bootstrapped || echo none')
 
-    if [[ "$marker_present" == "yes" ]]; then
+    if [[ "$marker_owner" == "0" ]]; then
         results+=("PASS  $name")
         pass=$((pass + 1))
     else
-        results+=("FAIL  $name — marker missing after bootstrap")
+        results+=("FAIL  $name — expected a marker of uid 0, got: $marker_owner")
         fail=$((fail + 1))
     fi
 
@@ -694,6 +697,131 @@ test_bootstrap_respects_marker_on_second_run() {
         pass=$((pass + 1))
     else
         results+=("FAIL  $name — bootstrap stubbed-php was called $stub_calls times despite marker")
+        fail=$((fail + 1))
+    fi
+
+    vol_rm "$vol"
+}
+
+test_bootstrap_refuses_linked_marker() {
+    local name="bootstrap: a symlinked marker stops the start"
+    local vol stub
+    vol=$(mk_vol) || vol_create_failed "$name" || return
+    stub=$(build_stub_image)
+    bootstrap_prep_volume "$vol"
+    vol_prep "$vol" 'ln -s planted-target /v/.webtrees-bootstrapped'
+
+    local status=0 output
+    output=$(docker run --rm \
+        -v "$vol:/var/www/html" \
+        -v "$ENTRYPOINT_SRC:/docker-entrypoint.sh:ro" \
+        -e WEBTREES_AUTO_SEED=false \
+        -e ENVIRONMENT=production \
+        -e WT_ADMIN_USER=admin \
+        -e WT_ADMIN_PASSWORD=test1234 \
+        -e MARIADB_HOST=db \
+        -e MARIADB_USER=webtrees \
+        -e MARIADB_DATABASE=webtrees \
+        -e MARIADB_PASSWORD=webtrees \
+        "${PHP_ENV[@]}" \
+        --entrypoint=/docker-entrypoint.sh \
+        "$stub" \
+        true 2>&1) || status=$?
+
+    local got
+    got=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
+        -c '[ -e /v/planted-target ] && echo created; wc -l < /v/.bootstrap-stub.log')
+
+    if [[ "$status" -ne 0 && "$got" == 0 && "$output" == *"is a symlink"* ]]; then
+        results+=("PASS  $name")
+        pass=$((pass + 1))
+    else
+        results+=("FAIL  $name, exit $status, target and stub calls: ${got//$'\n'/ }")
+        fail=$((fail + 1))
+    fi
+
+    vol_rm "$vol"
+}
+
+test_bootstrap_replaces_marker_linked_during_run() {
+    local name="bootstrap: a marker linked while the bootstrap runs is replaced, not followed"
+    local vol stub
+    vol=$(mk_vol) || vol_create_failed "$name" || return
+    stub=$(build_stub_image)
+    bootstrap_prep_volume "$vol"
+    # The stub php runs as www-data between the check and the marker write,
+    # so the volume root has to be writable for it.
+    vol_prep "$vol" 'chmod 777 /v && touch /v/.plant-marker-link && mkfifo /v/planted-target'
+
+    # A write through the link to the FIFO would block, so the run is bounded.
+    local status=0
+    timeout -k 10 120 docker run --rm --name "wt-linked-marker-$$" \
+        -v "$vol:/var/www/html" \
+        -v "$ENTRYPOINT_SRC:/docker-entrypoint.sh:ro" \
+        -e WEBTREES_AUTO_SEED=false \
+        -e ENVIRONMENT=production \
+        -e WT_ADMIN_USER=admin \
+        -e WT_ADMIN_PASSWORD=test1234 \
+        -e MARIADB_HOST=db \
+        -e MARIADB_USER=webtrees \
+        -e MARIADB_DATABASE=webtrees \
+        -e MARIADB_PASSWORD=webtrees \
+        "${PHP_ENV[@]}" \
+        --entrypoint=/docker-entrypoint.sh \
+        "$stub" \
+        true >/dev/null 2>&1 || status=$?
+    # A killed client leaves its container behind.
+    docker rm -f "wt-linked-marker-$$" >/dev/null 2>&1 || true
+
+    local got
+    got=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
+        -c '[ -e /v/.marker-link-planted ] && [ -f /v/.webtrees-bootstrapped ] && [ ! -L /v/.webtrees-bootstrapped ] && echo replaced') || true
+
+    if [[ "$status" -eq 0 && "$got" == replaced ]]; then
+        results+=("PASS  $name")
+        pass=$((pass + 1))
+    else
+        results+=("FAIL  $name, exit $status, ${got:-no planted link or no regular marker}")
+        fail=$((fail + 1))
+    fi
+
+    vol_rm "$vol"
+}
+
+test_bootstrap_fails_without_marker() {
+    local name="bootstrap: a failed marker write stops the start"
+    local vol stub
+    vol=$(mk_vol) || vol_create_failed "$name" || return
+    stub=$(build_stub_image)
+    bootstrap_prep_volume "$vol"
+    vol_prep "$vol" 'mkdir /v/.webtrees-bootstrapped'
+
+    local status=0 output
+    output=$(docker run --rm \
+        -v "$vol:/var/www/html" \
+        -v "$ENTRYPOINT_SRC:/docker-entrypoint.sh:ro" \
+        -e WEBTREES_AUTO_SEED=false \
+        -e ENVIRONMENT=production \
+        -e WT_ADMIN_USER=admin \
+        -e WT_ADMIN_PASSWORD=test1234 \
+        -e MARIADB_HOST=db \
+        -e MARIADB_USER=webtrees \
+        -e MARIADB_DATABASE=webtrees \
+        -e MARIADB_PASSWORD=webtrees \
+        "${PHP_ENV[@]}" \
+        --entrypoint=/docker-entrypoint.sh \
+        "$stub" \
+        true 2>&1) || status=$?
+
+    local left
+    left=$(docker run --rm --entrypoint=/bin/sh -v "$vol:/v" "$IMAGE" \
+        -c 'find /v -name ".webtrees-bootstrapped*" ! -type d')
+
+    if [[ "$status" -ne 0 && -z "$left" && "$output" == *"Cannot create marker"* ]]; then
+        results+=("PASS  $name")
+        pass=$((pass + 1))
+    else
+        results+=("FAIL  $name, exit $status, files left: ${left:-none}")
         fail=$((fail + 1))
     fi
 
@@ -1611,6 +1739,9 @@ main() {
     test_bootstrap_sets_marker_on_success
     test_bootstrap_single_quote_in_password_is_safe
     test_bootstrap_respects_marker_on_second_run
+    test_bootstrap_refuses_linked_marker
+    test_bootstrap_replaces_marker_linked_during_run
+    test_bootstrap_fails_without_marker
     test_bootstrap_pretty_urls_flag_propagates
     test_bootstrap_pretty_urls_off_passes_no_rewrite_urls
     test_bootstrap_pretty_urls_unset_omits_flag

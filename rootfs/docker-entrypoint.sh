@@ -118,6 +118,30 @@ setup_php() {
     return 0
 }
 
+# The markers live in a volume that www-data can change, so a link there would
+# redirect a read or a write. This stops a link that exists at the check.
+# write_marker never writes through one that appears later.
+refuse_linked_marker() {
+    [[ -L "$1" ]] || return 0
+    log_error "Marker $1 is a symlink. Remove the link and start again."
+    return 1
+}
+
+# Publishes a marker by renaming a new file onto it, which replaces a link at the
+# marker path. A directory there, linked or not, fails the rename.
+# www-data may be able to swap the new file at any time, so nothing opens or
+# changes it by name after the write. noclobber refuses a regular file, a link to
+# one and a dangling link at that name, but not a FIFO or a device. The random name
+# covers those, so no command may get it as an argument before the file exists.
+write_marker() (
+    set -o noclobber
+    staged="$1.$SRANDOM$SRANDOM$SRANDOM"
+    if ! printf '%s\n' "$2" > "$staged" || ! mv -fT "$staged" "$1"; then
+        rm -f "$staged"
+        exit 1
+    fi
+)
+
 # Copies the bundled defaults that the data directory lacks. Entry by entry,
 # because BusyBox `cp -n` does not merge into an existing directory.
 seed_missing_data() {
@@ -152,6 +176,7 @@ seed_missing_data() {
 #   marker present + matches     → verify tree intact, then skip
 #   marker present + mismatch    → log warning (upgrade pending), skip
 #   marker present + tree broken → fail fast (volume needs operator attention)
+#   marker is a symlink          → fail fast, nothing is read or written
 #
 # Upgrades (WEBTREES_VERSION bump on the image) are NOT auto-applied: the
 # function logs a warning and leaves the volume untouched so user data,
@@ -178,6 +203,8 @@ setup_webtrees_dist() {
     local marker="$app_dir/.webtrees-bundled-version"
     local bundled_version="$WEBTREES_VERSION"
     local front_controller="$app_dir/public/index.php"
+
+    refuse_linked_marker "$marker" || return 1
 
     if [[ -f "$marker" ]]; then
         local installed_version
@@ -248,14 +275,12 @@ setup_webtrees_dist() {
     # Marker written LAST and only after cp+chown both succeeded. An
     # interrupted or partially-failed seed leaves the marker absent, so the
     # next start retries cleanly.
-    if ! echo "$bundled_version" > "$marker"; then
+    if ! write_marker "$marker" "$bundled_version"; then
         log_error "Failed to write seed marker. Check app volume permissions and free space. Do not remove the volume."
-        # An empty or partial marker would hard-fail on the next start.
-        # Remove it so the seed branch reruns instead.
+        # A link that is still there would stop the next start.
         rm -f "$marker"
         return 1
     fi
-    chown www-data:www-data "$marker" 2>/dev/null || true
 
     return 0
 }
@@ -313,6 +338,7 @@ setup_webtrees_bootstrap() {
     local marker="/var/www/html/.webtrees-bootstrapped"
     local launcher="/var/www/html/public/index.php"
 
+    refuse_linked_marker "$marker" || return 1
     if [[ -f "$marker" ]]; then
         return 0
     fi
@@ -541,11 +567,10 @@ setup_webtrees_bootstrap() {
         return 1
     fi
 
-    if ! touch "$marker"; then
+    if ! write_marker "$marker" ""; then
         log_error "Cannot create marker ${marker} — bootstrap would re-run on every start"
         return 1
     fi
-    chown www-data:www-data "$marker" 2>/dev/null || true
 
     log_success "Webtrees bootstrap complete"
     return 0
