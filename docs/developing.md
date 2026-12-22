@@ -206,10 +206,11 @@ appears. The build copies the manifest, so it carries the same ignore entries.
 Today's bundle:
 
 - `make ci-pytest` — installer Python test suite (137+ cases).
-- `make ci-cpd` runs copy-paste detection on the Python sources with the
-  jscpd version pinned in `package.json` and locked in `package-lock.json`.
-  CI also runs it as its own `cpd` job through the shared workflow of the
-  account's `.github` repository. A scan that analyzes no files fails.
+- `make ci-cpd` runs copy-paste detection on the Python and Bash sources in the
+  paths of `.jscpd.json`, with the jscpd version pinned in `package.json` and
+  locked in `package-lock.json`. CI also runs it as its own `cpd` job through
+  the shared workflow of the account's `.github` repository. A scan that
+  analyzes no files fails.
 - `make ci-hadolint` lints `Dockerfile` and `installer/Dockerfile` at the
   `warning` failure threshold, so a warning or an error fails the target.
 - `make ci-*-lockstep` — drift checks across canonical pin sources
