@@ -39,10 +39,9 @@ results=()
 # even when a test fails before its explicit vol_rm.
 TRACKED_VOLS=()
 
-# Tag of the php stand-in image. It is unique per run, so parallel runs with
-# different base images do not replace each other's image. It is set here and
-# not in build_stub_image, whose command substitution would hide it from the
-# EXIT trap.
+# Unique per run, so parallel runs do not replace each other's image. Set here,
+# because build_stub_image runs in a command substitution and the EXIT trap
+# would not see it.
 STUB_IMAGE="webtrees-bootstrap-stub:run-$$-$RANDOM"
 
 cleanup() {
