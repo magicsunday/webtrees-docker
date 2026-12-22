@@ -19,7 +19,7 @@
 #     (e.g. `curl --insecure` to confirm a listener answers). Such
 #     mentions are reference text, not invocations.
 #
-# Failure-path test in `tests/test-lockstep.sh` injects representative
+# Failure-path test in `tests/lockstep/sources.sh` injects representative
 # violations and asserts this script exits non-zero with the expected
 # annotation.
 
@@ -102,12 +102,12 @@ hits=$(grep -rnE \
     "${_compose_files[@]}" \
     2>/dev/null || true)
 
-# Drop self-references (this script + the lockstep test harness embed
+# Drop self-references (this script + its failure-path cases embed
 # the deny patterns as literals). `|| true` because a grep that
 # filters everything exits 1 under pipefail — "no surviving hits" is
 # the success case.
 hits=$(printf '%s\n' "$hits" \
-    | { grep -vE '^(scripts/lockstep/check-tls-verify\.sh|tests/test-lockstep\.sh):|^$' || true; })
+    | { grep -vE '^(scripts/lockstep/check-tls-verify\.sh|tests/lockstep/sources\.sh):|^$' || true; })
 
 if [ -n "$hits" ]; then
     echo "::error::TLS-verify bypass detected in executable files. Remove the bypass — do NOT commit with an exception marker. Operator-facing debug techniques belong in docs/https-certs.md, not in code." >&2

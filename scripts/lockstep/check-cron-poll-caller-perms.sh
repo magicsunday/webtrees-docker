@@ -22,7 +22,7 @@
 # not parsed as per-key grants — an empty/all caller block surfaces as
 # missing scopes (fails loud) rather than passing vacuously.
 #
-# Failure-path test in tests/test-lockstep.sh strips a caller's grant.
+# Failure-path test in tests/lockstep/sources.sh strips a caller's grant.
 
 # shellcheck source=scripts/lib/lockstep.sh
 source "$(dirname "$0")/../lib/lockstep.sh"

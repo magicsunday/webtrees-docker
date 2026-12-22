@@ -232,7 +232,7 @@ ci-lockstep-tests: .logo ## Failure-path tests for the ci-*-lockstep drift check
 	# Each ci-*-lockstep target only proves itself on the happy path; if a
 	# future edit weakens the regex / predicate (e.g. fattens the alpine
 	# shape check, drops the row-0 invariant), the lockstep silently passes.
-	# This harness mutates a throwaway git worktree to inject the violation
+	# This harness mutates throwaway checkouts to inject the violation
 	# the lockstep is supposed to catch and asserts the recipe still fails
 	# with the documented error annotation.
 	./tests/test-lockstep.sh
