@@ -2,6 +2,9 @@
 # Fixture of the seed tests: a distribution tree, stubs and the sourced seeder.
 # The caller sets -euo pipefail.
 
+# The tests compare the mode of a new file, so the umask of the caller must not count.
+umask 022
+
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 # shellcheck source=/dev/null
 source "$repo_root/rootfs/docker-entrypoint.sh"

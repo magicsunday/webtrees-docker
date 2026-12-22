@@ -120,14 +120,32 @@ test "$swapped_status" -ne 0
 test ! -e "$tmp/swapped-marker"
 # The marker keeps the owner and mode it was created with. A change by name could
 # reach the target of a link that www-data puts there.
+mkdir "$tmp/named"
 (
-    # shellcheck disable=SC2329  # called by the marker function on a regression
-    chown() { touch "$tmp/changed-by-name"; }
-    # shellcheck disable=SC2329  # called by the marker function on a regression
-    chmod() { touch "$tmp/changed-by-name"; }
-    write_marker "$tmp/named-marker" value
+    # shellcheck disable=SC2329  # called by the stubs below
+    record_change() {
+        [[ "${*: -1}" != "$tmp/named/.webtrees-bundled-version"* ]] || touch "$tmp/changed-by-name"
+    }
+    # shellcheck disable=SC2329  # called by the seed function on a regression
+    chown() { record_change "$@"; }
+    # shellcheck disable=SC2329  # called by the seed function on a regression
+    chmod() { record_change "$@"; }
+    setup_webtrees_dist "$tmp/named" "$dist"
 )
+test -f "$tmp/named/.webtrees-bundled-version"
 test ! -e "$tmp/changed-by-name"
+# The new file sits next to the marker and its name has a random part of its own,
+# because the names of mktemp can depend on the clock.
+(
+    # shellcheck disable=SC2329  # called by the sourced marker function
+    mktemp() {
+        printf '%s\n' "${*: -1}" >> "$tmp/templates"
+        command mktemp "$@"
+    }
+    write_marker "$tmp/random-marker" value
+    write_marker "$tmp/random-marker" value
+)
+test "$(grep -F "$tmp/random-marker." "$tmp/templates" | sort -u | wc -l)" -eq 2
 # A failed write removes a link planted during the seed, because it would stop
 # the next start.
 mkdir "$tmp/failed"
