@@ -24,6 +24,13 @@ on:
         tags:
             - 'v*'
 
+# Runs of different refs write the same architecture and manifest tags, so one
+# group covers the whole run. `queue: max` lets several runs wait in line, so a
+# release tag, a version bump and a digest bump do not replace each other.
+concurrency:
+    group: publish-container-images
+    queue: max
+
 # Least-privilege floor for the default GITHUB_TOKEN. The build/manifest/
 # scan/notify jobs that push to GHCR or file issues declare their own
 # wider blocks; the read-only jobs (matrix, smoke-test, demo-import-e2e)
@@ -692,7 +699,9 @@ jobs:
 
     manifest-installer:
         name: manifest installer ${{ needs.matrix.outputs.installer_tag }}
-        needs: [matrix, build-installer]
+        # The installer catalog names the other images, so its tags move last.
+        # A failed image build then leaves `latest` on a catalog that works.
+        needs: [matrix, build-installer, manifest-php, manifest-php-full, manifest-nginx]
         runs-on: ubuntu-latest
         timeout-minutes: 10
         permissions:

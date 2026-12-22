@@ -83,6 +83,12 @@ qemu emulation; rely on CI for the full matrix.
 - **buildkit ≥0.18 mounts `/etc/hosts` read-only inside `RUN`** — use the
   `add-hosts:` input on `docker/build-push-action` instead of
   `echo … >> /etc/hosts`.
+- **`actionlint` rejects `queue` under `concurrency` in `build.yml`.** The key is
+  valid, see the
+  [GitHub documentation](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).
+  Keep it and put `-ignore 'unexpected key "queue"'` before the workflow path of
+  the lint command. Drop this entry once the command without the option no longer
+  reports the key.
 - **`grep -q` SIGPIPE inside a pipefail pipeline** — see the
   **Shell** convention block in
   [`CONTRIBUTING.md`](CONTRIBUTING.md).

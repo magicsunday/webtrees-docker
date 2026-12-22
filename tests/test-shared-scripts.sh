@@ -279,12 +279,9 @@ run_test \
 # ──────────────────────────────────────────────────────────────────────
 # scripts/workflow/batch-bump-webtrees-versions.sh
 #
-# Only the trivial guard branches are covered here — the full
-# orphan-branch / dispatch-accumulator / auto-merge-gate paths
-# involve git push / gh pr create side effects that are heavy to
-# stub. A future bats-style harness can extend this section. The
-# guards covered now lock the contract for environments where
-# REQUIRED env vars or basic catalog shape are missing.
+# Covers the env guards and the build dispatch with its auto-merge gate.
+# The orphan-branch guard is tested on scripts/lib/auto-bump-lib.sh. The
+# branch cleanup after a failed `gh pr create` has no test.
 # ──────────────────────────────────────────────────────────────────────
 
 # Missing NEW_VERSIONS bails out
@@ -323,6 +320,100 @@ run_test \
     "batch-bump-webtrees-versions: whitespace-only NEW_VERSIONS → exit 0 cleanly" \
     "NEW_VERSIONS=$'\n\n' GH_TOKEN=stub GITHUB_REPOSITORY=o/r ./scripts/workflow/batch-bump-webtrees-versions.sh" \
     0 "No new versions to batch"
+
+# A git stub that fakes "branch does not exist on origin" (ls-remote
+# exit 2) and "staged changes present" (diff --cached --quiet exit 1)
+# so the happy paths flow through to the signed commit and the push
+# without touching a real repo. Single-quoted: $1/$* are the stub's own
+# runtime args.
+# shellcheck disable=SC2016
+git_happy_stub='echo "git $*" >> "${STUB_LOG:-/dev/null}"
+case "$1" in
+  ls-remote) exit 2 ;;
+  rev-parse) echo abc123 ;;
+  diff) if [ "${3:-}" = "--name-only" ]; then echo "${STUB_STAGED:-dev/php_digests.lock}"; exit 0; fi; exit 1 ;;
+  push) echo "git-push $*"; exit 0 ;;
+  *) exit 0 ;;
+esac'
+
+# The bump runs in a throwaway copy, because the script rewrites
+# dev/versions.json and README.md in its working directory.
+batch_dir=$(mktemp -d /tmp/wt-batch-bump.XXXXXX)
+trap 'rm -rf "$stub_dir" "$probe_dir" "$batch_dir"' EXIT
+
+batch_setup() {
+    mkdir -p "$batch_dir/dev" "$batch_dir/scripts/workflow"
+    cp -R "$repo_root/scripts/lib" "$batch_dir/scripts/"
+    cp "$repo_root/scripts/rewrite-readme-badges.py" "$batch_dir/scripts/"
+    cp "$repo_root/scripts/workflow/batch-bump-webtrees-versions.sh" "$batch_dir/scripts/workflow/"
+    cp "$repo_root/README.md" "$batch_dir/"
+    printf '{"supported": {"2.2": ["8.4", "8.5"]}}\n' > "$batch_dir/dev/php-versions.json"
+    printf '[\n    {"webtrees": "2.2.6", "php": "8.5", "tags": ["latest", "2.2", "2"]},\n    {"webtrees": "2.2.6", "php": "8.4", "tags": []}\n]\n' \
+        > "$batch_dir/dev/versions.json"
+    : > "$batch_dir/gh.log"
+    stub git "$git_happy_stub"
+    # shellcheck disable=SC2016
+    stub gh 'echo "gh $*" >> "$STUB_LOG"
+case "$1 $2" in
+  "workflow run") exit "${DISPATCH_RC:-0}" ;;
+  "pr merge") exit "${MERGE_RC:-0}" ;;
+  "pr create") echo https://example.invalid/pr/1 ;;
+  "issue list") echo "[]" ;;
+  "api graphql") cat >/dev/null ;;
+esac'
+}
+
+batch_run="cd $batch_dir && STUB_LOG=$batch_dir/gh.log STUB_STAGED=dev/versions.json NEW_VERSIONS=\$'2.2.7\n2.2.8' GH_TOKEN=stub GITHUB_REPOSITORY=o/r ./scripts/workflow/batch-bump-webtrees-versions.sh"
+
+# One run has to build every row. The smoke jobs install the version tagged
+# latest, so a run restricted to an older version of the batch would test
+# images that no run has published yet.
+reset_stubs
+batch_setup
+run_test \
+    "batch-bump-webtrees-versions: several versions → one unrestricted build, then auto-merge" \
+    "($batch_run) >/dev/null && printf 'calls:' && grep -E '^gh (workflow run|pr merge)' $batch_dir/gh.log | tr '\n' '|'" \
+    0 "calls:gh workflow run build.yml --ref auto-bump/webtrees-2.2.8|gh pr merge --auto --squash https://example.invalid/pr/1|"
+run_test \
+    "batch-bump-webtrees-versions: dispatched build → pull request and issues say so" \
+    "grep -cE 'Build workflow (was )?dispatched against' $batch_dir/gh.log" \
+    0 "3"
+
+reset_stubs
+batch_setup
+run_test \
+    "batch-bump-webtrees-versions: failed auto-merge → ::error:: + exit 1" \
+    "export MERGE_RC=1; $batch_run" \
+    1 "::error::gh pr merge --auto failed"
+
+run_test \
+    "batch-bump-webtrees-versions: release of another shape → ::error:: + exit 1" \
+    "NEW_VERSIONS=2.2.7-beta.1 GH_TOKEN=stub GITHUB_REPOSITORY=o/r ./scripts/workflow/batch-bump-webtrees-versions.sh" \
+    1 "::error::upstream release '2.2.7-beta.1' does not match X.Y.Z"
+
+# The installer catalog points at the other images. Its manifest moves the
+# `latest` tag, so it must not run before those images are published.
+run_test \
+    "build.yml: installer manifest waits for the images its catalog names" \
+    "awk '/^    manifest-installer:/ { job = 1 } job && /^        needs:/ { print; exit }' .github/workflows/build.yml" \
+    0 "manifest-php, manifest-php-full, manifest-nginx]"
+
+# Without a build the catalog row must not reach main, and the pull request
+# and both tracking issues name the command that starts the build.
+reset_stubs
+batch_setup
+run_test \
+    "batch-bump-webtrees-versions: failed dispatch → ::error:: + exit 1" \
+    "export DISPATCH_RC=1; $batch_run" \
+    1 "::error::build.yml dispatch failed"
+run_test \
+    "batch-bump-webtrees-versions: failed dispatch → no auto-merge" \
+    "grep -c '^gh pr merge' $batch_dir/gh.log" \
+    1 "0"
+run_test \
+    "batch-bump-webtrees-versions: failed dispatch → pull request and issues name the build command" \
+    "grep -cF 'gh workflow run build.yml --ref auto-bump/webtrees-2.2.8\`' $batch_dir/gh.log" \
+    0 "3"
 
 # ──────────────────────────────────────────────────────────────────────
 # scripts/lib/pull-or-fail.sh: docker pull wrapper. Failure-path tests
@@ -413,8 +504,7 @@ run_test \
 # branch protection's required `ci-test aggregate` check rejects
 # (GH-166/167). Tests cover the env `:?` guards, the open-PR /
 # branch-history idempotency skips, and the dispatch ↔ auto-merge gate.
-# The deep git side-effect paths (orphan-delete recreate) mirror
-# batch-bump's "heavy to stub" carve-out and stay uncovered here.
+# The orphan-delete recreate path is tested on scripts/lib/auto-bump-lib.sh.
 #
 # Happy-path tests run in a tmp working dir holding `dev/` so the
 # lockfile `mv` lands on a throwaway, and seed a `/tmp/new_digests`
@@ -422,7 +512,7 @@ run_test \
 # ──────────────────────────────────────────────────────────────────────
 
 land_dir=$(mktemp -d /tmp/wt-land-php.XXXXXX)
-trap 'rm -rf "$stub_dir" "$probe_dir" "$land_dir"' EXIT
+trap 'rm -rf "$stub_dir" "$probe_dir" "$batch_dir" "$land_dir"' EXIT
 mkdir -p "$land_dir/dev" "$land_dir/scripts/workflow" "$land_dir/scripts/lib"
 cp "$repo_root/scripts/workflow/land-php-digest-bump.sh" "$land_dir/scripts/workflow/" 2>/dev/null || true
 # land-php-digest-bump.sh sources ../lib/auto-bump-lib.sh; the copied
@@ -433,21 +523,6 @@ land_setup() {
     printf '8.4=sha256:aaa\n8.5=sha256:bbb\n' > /tmp/new_digests
     printf '8.4=sha256:old\n8.5=sha256:old\n' > "$land_dir/dev/php_digests.lock"
 }
-
-# A git stub that fakes "branch does not exist on origin" (ls-remote
-# exit 2) and "staged changes present" (diff --cached --quiet exit 1)
-# so the happy paths flow through to the signed commit and the push
-# without touching a real repo. Single-quoted: $1/$* are the stub's own
-# runtime args.
-# shellcheck disable=SC2016
-git_happy_stub='echo "git $*" >> "${STUB_LOG:-/dev/null}"
-case "$1" in
-  ls-remote) exit 2 ;;
-  rev-parse) echo abc123 ;;
-  diff) if [ "${3:-}" = "--name-only" ]; then echo dev/php_digests.lock; exit 0; fi; exit 1 ;;
-  push) echo "git-push $*"; exit 0 ;;
-  *) exit 0 ;;
-esac'
 
 # Missing GH_TOKEN bails out before any git/gh work
 reset_stubs
@@ -826,9 +901,8 @@ run_test \
 # functions `exit` directly (sourced into the caller), so each test
 # sources the lib and calls the function under a stubbed git/gh PATH and
 # asserts the exit code + annotation. Covering the lib directly means the
-# webtrees batcher's orphan-branch path — too heavy to drive end-to-end
-# (see the batch-bump carve-out above) — is still proven, because it now
-# calls the very function tested below.
+# webtrees batcher's orphan-branch path is proven too, because it calls
+# the very function tested below.
 # ──────────────────────────────────────────────────────────────────────
 
 # push-remote helper emits the tokenised URL from GH_TOKEN + repo.

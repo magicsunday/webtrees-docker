@@ -25,8 +25,8 @@ review and verification steps.
 
 A fifth workflow, `.github/workflows/check-versions.yml`, polls
 fisharebest/webtrees for new application releases. Unlike the four
-check-\* workflows above, it opens an auto-merge PR per new version
-directly (appending a row to `dev/versions.json` and regenerating the
+check-\* workflows above, it opens one auto-merge PR for all new versions
+directly (appending rows to `dev/versions.json` and regenerating the
 README badges) rather than a tracking issue — see the workflow file
 itself for the exact loop semantics.
 
