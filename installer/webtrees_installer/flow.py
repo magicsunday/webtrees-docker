@@ -172,13 +172,6 @@ def run_standalone(
             )
         return 1
 
-    _handle_surviving_volumes(
-        work_dir=work_dir,
-        interactive=args.interactive,
-        stdin=stdin,
-        stdout=stdout,
-    )
-
     edition = ask_choice(
         "Which edition?",
         choices=[
@@ -237,6 +230,17 @@ def run_standalone(
         stdin=stdin,
         stdout=stdout,
     )
+    if not admin_bootstrap:
+        _refuse_demo_without_configuration(args, work_dir=work_dir)
+
+    # After the refusal, so that no volume is wiped for a run it stops.
+    _handle_surviving_volumes(
+        work_dir=work_dir,
+        interactive=args.interactive,
+        stdin=stdin,
+        stdout=stdout,
+    )
+
     admin_user: str | None = None
     admin_email: str | None = None
     admin_password: str | None = None
@@ -395,8 +399,10 @@ def run_standalone(
                     "Demo tree imported into the `demo` tree."
                     if imported
                     else "A `demo` tree already exists and was left as it is. To import "
-                    "the demo data again, delete that tree in the control panel and "
-                    "run the installer again with `--demo`."
+                    "the demo data again, delete that tree in the control panel, stop "
+                    "the stack with `docker compose down` and run the installer again "
+                    "with the options of this installation plus "
+                    f"`{'--demo' if admin_bootstrap else '--no-admin --demo'}`."
                 )
                 print(f"{term.success('✓')} {outcome}", file=stdout)
 
@@ -1057,6 +1063,29 @@ def _wipe_volumes(volumes: list[str]) -> None:
             "app volume is never part of the removal):\n"
             + "\n".join(lines)
         )
+
+
+def _refuse_demo_without_configuration(args: StandaloneArgs, *, work_dir: Path) -> None:
+    """Stop a run without the admin bootstrap that asks for a demo import into
+    a webtrees that nothing has configured.
+
+    The import needs config.ini.php, which only the admin bootstrap writes
+    during the run. An existing app volume can hold one already, and the exact
+    name keeps out a project named like this one plus a suffix."""
+    if not args.demo or args.no_up:
+        return
+    # Derived before the scan, which finds nothing when the name is unknown.
+    app_volume = f"{_compose_project_name(work_dir)}_app"
+    if app_volume in _list_surviving_volumes(work_dir):
+        return
+    raise PromptError(
+        "--demo needs the automatic admin user on a fresh installation. "
+        "Without it webtrees has no configuration to import the tree into. "
+        "Drop --no-admin (or answer yes to the admin question). Or finish the "
+        "webtrees setup wizard first, stop the stack with `docker compose down` "
+        "and run the installer again with the options of that installation plus "
+        "--no-admin --demo, so that it keeps the configuration of the wizard."
+    )
 
 
 def _handle_surviving_volumes(
