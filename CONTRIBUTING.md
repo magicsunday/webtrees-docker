@@ -93,7 +93,7 @@ in the commit message if it is non-obvious.
   is a shell-injection vector when the value is user-controlled.
 - Lockstep contracts: every drift-prone literal (alpine pin, port
   default, badge URL, image digest) gets a `ci-*-lockstep` Make target
-  and a failure-path test in `tests/test-lockstep.sh` that injects the
+  and a failure-path test in `tests/lockstep/` that injects the
   violation.
 - Single source of truth: when N files reference the same value, name
   one canonical and grep-verify the rest from a Make-driven check.

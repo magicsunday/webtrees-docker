@@ -21,7 +21,7 @@
 # adding a patch suffix (X.Y.Z) would fail this check loudly.
 # The parser script handles canonical/Final[str]/indented/single-
 # quoted variants of the assignment so a benign reformat of
-# _alpine.py doesn't break this recipe; tests/test-lockstep.sh
+# _alpine.py doesn't break this recipe; tests/lockstep/sources.sh
 # exercises the failure paths.
 
 # shellcheck source=scripts/lib/lockstep.sh

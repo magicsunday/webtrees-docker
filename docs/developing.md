@@ -217,8 +217,10 @@ Today's bundle:
   derivation, etc.). See `dev/README.md` for the invariant table and
   `scripts/lockstep/` for the individual checks.
 - `make ci-lockstep-tests` — failure-path tests that inject each
-  invariant violation into a throwaway worktree and assert the
-  matching lockstep check fails loud.
+  invariant violation into a throwaway checkout and assert the
+  matching lockstep check fails loud. The case files in
+  `tests/lockstep/` run at the same time, and each one can be started
+  alone, for example `./tests/lockstep/php-versions.sh`.
 - `make ci-entrypoint` — entrypoint state-machine integration tests
   against the canonical published php image (tag resolved from
   `dev/versions.json`).

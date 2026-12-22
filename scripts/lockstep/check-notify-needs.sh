@@ -16,7 +16,7 @@
 # the parser miss the list — it fails loud with a clear error rather
 # than passing emptily, so the format change forces a parser update.
 #
-# Failure-path test in tests/test-lockstep.sh injects a bogus job.
+# Failure-path test in tests/lockstep/sources.sh injects a bogus job.
 
 # shellcheck source=scripts/lib/lockstep.sh
 source "$(dirname "$0")/../lib/lockstep.sh"

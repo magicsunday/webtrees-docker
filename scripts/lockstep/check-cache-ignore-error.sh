@@ -23,8 +23,8 @@
 # `ignore-error=true`, so `type=gha,mode=max,...,ignore-error=true` and
 # `type=gha,scope=...,mode=max,ignore-error=true` both pass.
 #
-# Failure-path test in tests/test-lockstep.sh strips the flag from one
-# entry and asserts this script exits non-zero.
+# Failure-path test in tests/lockstep/sources.sh appends an entry without the
+# flag and asserts this script exits non-zero.
 
 # shellcheck source=scripts/lib/lockstep.sh
 source "$(dirname "$0")/../lib/lockstep.sh"

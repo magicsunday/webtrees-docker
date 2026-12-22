@@ -15,7 +15,7 @@
 #   * env-vars.md renames `MARIADB_PASSWORD` but diy.md still says the
 #     old name.
 #
-# Failure-path test in `tests/test-lockstep.sh` injects a bogus var.
+# Failure-path test in `tests/lockstep/sources.sh` injects a bogus var.
 
 # shellcheck source=scripts/lib/lockstep.sh
 source "$(dirname "$0")/../lib/lockstep.sh"
