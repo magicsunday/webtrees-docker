@@ -130,12 +130,12 @@ refuse_linked_marker() {
 # Publishes a marker by renaming a new file onto it, which replaces a link at the
 # marker path. A directory there, linked or not, fails the rename.
 # www-data may be able to swap the new file at any time, so nothing opens or
-# changes it by name after the write. noclobber refuses a file or a dangling link
-# at that name, but not a link to a FIFO or a device. SRANDOM keeps www-data from
-# knowing the name in advance.
+# changes it by name after the write. noclobber refuses a regular file, a link to
+# one and a dangling link at that name, but not a FIFO or a device. The random name
+# covers those, so no command may get it as an argument before the file exists.
 write_marker() (
     set -o noclobber
-    staged=$(mktemp -u "$1.$SRANDOM$SRANDOM$SRANDOM.XXXXXX") || exit 1
+    staged="$1.$SRANDOM$SRANDOM$SRANDOM"
     if ! printf '%s\n' "$2" > "$staged" || ! mv -fT "$staged" "$1"; then
         rm -f "$staged"
         exit 1

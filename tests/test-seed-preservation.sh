@@ -101,17 +101,12 @@ if read -r -t 1 -u 3 _; then
     exit 1
 fi
 exec 3>&-
-# A link that takes the place of the new file fails the write and is not followed.
+# A link to a file at the name of the new file fails the write and is not followed.
+# SRANDOM is a plain variable once it was unset, so the name is known here.
 printf 'private\n' > "$tmp/private"
-mkdir "$tmp/swap"
-cat > "$tmp/swap/mktemp" <<EOF_STUB
-#!/bin/sh
-ln -s "$tmp/private" "$tmp/swapped"
-echo "$tmp/swapped"
-EOF_STUB
-chmod +x "$tmp/swap/mktemp"
+ln -s "$tmp/private" "$tmp/swapped-marker.777"
 swapped_status=0
-(PATH="$tmp/swap:$PATH" && write_marker "$tmp/swapped-marker" value) || swapped_status=$?
+(unset SRANDOM && SRANDOM=7 && write_marker "$tmp/swapped-marker" value) || swapped_status=$?
 if [[ "$(cat "$tmp/private")" != private ]]; then
     echo "Expected nothing to be written through the link at the new file" >&2
     exit 1
@@ -134,18 +129,24 @@ mkdir "$tmp/named"
 )
 test -f "$tmp/named/.webtrees-bundled-version"
 test ! -e "$tmp/changed-by-name"
-# The new file sits next to the marker and its name has a random part of its own,
-# because the names of mktemp can depend on the clock.
-(
-    # shellcheck disable=SC2329  # called by the sourced marker function
-    mktemp() {
-        printf '%s\n' "${*: -1}" >> "$tmp/templates"
-        command mktemp "$@"
-    }
-    write_marker "$tmp/random-marker" value
-    write_marker "$tmp/random-marker" value
-)
-test "$(grep -F "$tmp/random-marker." "$tmp/templates" | sort -u | wc -l)" -eq 2
+# The new file sits next to the marker under a random name. The name needs no
+# command but mv, whose arguments are visible to www-data only after the write.
+# Without their special meaning RANDOM and the clock variables are unbound.
+move_command=$(command -v mv)
+for _ in first second; do
+    (
+        # shellcheck disable=SC2329  # called by the sourced marker function
+        mv() {
+            printf '%s\n' "${*: -2:1}" >> "$tmp/new-names"
+            "$move_command" "$@"
+        }
+        unset RANDOM EPOCHREALTIME EPOCHSECONDS
+        # shellcheck disable=SC2123  # no command may be found here
+        PATH="$tmp/no-commands"
+        write_marker "$tmp/random-marker" value
+    )
+done
+test "$(grep -F "$tmp/random-marker." "$tmp/new-names" | sort -u | wc -l)" -eq 2
 # A failed write removes a link planted during the seed, because it would stop
 # the next start.
 mkdir "$tmp/failed"
