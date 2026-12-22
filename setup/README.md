@@ -13,6 +13,7 @@ instead of synthesised at build time.
 | `composer-core-<major.minor>.json` | Composer manifest for the core `php` image variant of that webtrees line — webtrees only, no bundled charts. | `Dockerfile` (`webtrees-build` stage), `install-application.sh` |
 | `composer-full-<major.minor>.json` | Composer manifest for the `php-full` variant of that webtrees line — webtrees plus the version-matched Magic-Sunday fan / pedigree / descendants charts. | `Dockerfile` (`webtrees-build-full` stage) |
 | `patches/disable-upgrade-prompt.patch` | Forces `UpgradeService::isUpgradeAvailable()` to return false. Referenced from every manifest (applies to every webtrees line). | `extra.patches` in all composer manifests |
+| `patches/validate-census-class.patch` | Backport of the webtrees check that lets the Census Assistant create only the census classes it offers. Referenced from every manifest (applies to every webtrees line). | `extra.patches` in all composer manifests |
 | `patches/add-vendor-module-service.patch` | Adds `app/Services/Composer/VendorModuleService.php` and a `vendorModules()` hook in `ModuleService`. Bridges Composer's `InstalledVersions` API to webtrees' module registry. Referenced only from `composer-*-2.2.json` — webtrees 2.1.x lacks the `ModuleService` shape this patch's context anchors expect. | `extra.patches` in `composer-{core,full}-2.2.json` |
 | `public/index.php` | Front-controller wrapper that bootstraps autoload and calls the entry point of the installed line. The 2.2.x line goes through `Webtrees::new()->run(PHP_SAPI)`. The 2.1.x line serves web requests only and has no command line. | Copied into the image at `/var/www/html/public/index.php` |
 | `vendor/fisharebest/webtrees/data/config.ini.php` | Empty `config.ini.php` scaffold the entrypoint copies into `data/` for the browser-setup-wizard path. Real values are written at first boot. | `scripts/configuration` (dev bootstrap), entrypoint |
@@ -57,6 +58,14 @@ Each invariant is enforced by a `ci-*-lockstep` Make target.
   existing installations are temporarily disabled, see
   [`docs/upgrade.md`](../docs/upgrade.md). The patch forces `isUpgradeAvailable()` to return false so the
   admin UI's upgrade button never runs against an image-bound install.
+* `validate-census-class.patch` is **transitional**. A webtrees release
+  that contains the check no longer accepts the patch, so
+  `ci-patches-apply-lockstep` fails for its line. Drop the reference from
+  the manifests of that line then, together with the rows of its older
+  releases in `dev/versions.json`. Once no line needs the patch, remove
+  it with its `Dockerfile` guard, the `ci-census-patch` target, the test
+  files of that target and this entry. The target runs the published
+  image of every line, so a new release needs its image build first.
 * `add-vendor-module-service.patch` is **transitional**. When webtrees
   core lands an equivalent service, drop the reference from
   `composer-*-2.2.json` (and any future 2.x manifest that picks it up);
@@ -71,8 +80,8 @@ blank line, then a standard `git format-patch` body. The intent
 paragraph carries enough rationale that a reviewer can decide whether
 the patch should still exist without reading the diff. Sentinel strings
 the Dockerfile post-apply grep verifies (e.g. `Upgrade-lock: bundled
-image is immutable`) MUST be unique to the patched hunk so a partially-
-applied patch can be distinguished from an empty apply.
+image is immutable`) MUST be absent from the unpatched file, so the grep
+proves that the patch was applied.
 
 ### Adding a new patch
 
@@ -81,7 +90,9 @@ applied patch can be distinguished from an empty apply.
    `patches/<filename>.patch` to every manifest the patch should apply
    to. The `ci-composer-patches-lockstep` invariant requires per-version
    `core`/`full` pairs to stay symmetric — add to both or to neither.
-3. Add a post-apply grep guard in the `Dockerfile` `RUN` block.
+3. Add a post-apply grep guard in the `Dockerfile` `RUN` block. It catches
+   a patch that the manifest does not reference. A patch that fails stops
+   the build through `COMPOSER_EXIT_ON_PATCH_FAILURE`.
 4. Run `make ci-patches-apply-lockstep` to verify the patch applies
    against every webtrees version currently in `dev/versions.json`.
 
