@@ -679,14 +679,22 @@ expand_file_secrets() {
             return 1
         fi
 
+        if [[ ! -f "$file_path" ]]; then
+            log_error "${var}=${file_path} is not a regular file"
+            return 1
+        fi
+
         if [[ ! -r "$file_path" ]]; then
             log_error "${var}=${file_path} but the file is not readable"
             return 1
         fi
 
-        # Strip a single trailing newline (common from `echo "secret" > file`)
-        # but preserve embedded newlines in case the secret is multi-line.
-        content="$(cat "$file_path")"
+        # A failed read must not end up as an empty secret. The command
+        # substitution strips trailing newlines and keeps embedded ones.
+        if ! content=$(cat -- "$file_path"); then
+            log_error "Failed to read the file referenced by ${var}"
+            return 1
+        fi
         export "${target_var}=${content}"
         unset "$var"
     done < <(env | awk -F= '$1 ~ /_FILE$/ {print $1}')
@@ -823,6 +831,21 @@ setup_smtp_prefs() {
             return 1 ;;
     esac
 
+    # Strip leading zeros, which the arithmetic would read as octal, and
+    # bound the digit count, because a longer number overflows it.
+    port="${port#"${port%%[!0]*}"}"
+    if [[ -z "$port" || "${#port}" -gt 5 ]] || (( port > 65535 )); then
+        log_error "WT_SMTP_PORT must be between 1 and 65535; refusing to write site_setting"
+        return 1
+    fi
+
+    # A user without a password would keep the password of an earlier start,
+    # and the login at the relay would fail only when a mail is sent.
+    if [[ -n "${WT_SMTP_AUTH_USER:-}" && -z "${WT_SMTP_AUTH_PASSWORD:-}" ]]; then
+        log_error "WT_SMTP_AUTH_USER set but WT_SMTP_AUTH_PASSWORD is empty; refusing to write a half-configured SMTP auth"
+        return 1
+    fi
+
     # SSL mode validation. Webtrees stores "ssl" (full TLS), "tls"
     # (STARTTLS), or "none" (cleartext). EmailService compares strictly
     # to "ssl"; anything else falls through to STARTTLS-if-available.
@@ -908,15 +931,6 @@ setup_smtp_prefs() {
     # store the password. expand_file_secrets has already resolved
     # WT_SMTP_AUTH_PASSWORD_FILE → WT_SMTP_AUTH_PASSWORD upstream.
     if [ -n "${WT_SMTP_AUTH_USER:-}" ]; then
-        # Auth user without password is a config error — webtrees would
-        # silently attempt auth with the previous boot's password
-        # against the new user, fail opaquely at first send, and force
-        # the operator into a "why isn't my registration mail
-        # arriving" rabbit hole. Refuse loud.
-        if [ -z "${WT_SMTP_AUTH_PASSWORD:-}" ]; then
-            log_error "WT_SMTP_AUTH_USER set but WT_SMTP_AUTH_PASSWORD is empty; refusing to write a half-configured SMTP auth"
-            return 1
-        fi
         _wt_site_setting "SMTP_AUTH"      "1"                          || return 1
         _wt_site_setting "SMTP_AUTH_USER" "${WT_SMTP_AUTH_USER}"       || return 1
         _wt_site_setting "SMTP_AUTH_PASS" "${WT_SMTP_AUTH_PASSWORD}"   || return 1
