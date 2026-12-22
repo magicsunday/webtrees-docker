@@ -1,0 +1,96 @@
+Backport of the webtrees change "Skip family members that are already cached
+when creating a family" (upstream commit
+1b7a14a327efba7955a17d50da14db33ed3ec253) to the 2.2 line.
+
+webtrees loads the members of a family with one query whenever it creates the
+family, even when all of them are in the request cache already. The patch asks
+only for the members that are missing there. It keeps the query builder of the
+2.2 line, the rest is the upstream change.
+
+The patch can be dropped once a webtrees 2.2 release contains the change.
+
+diff --git a/app/Cache.php b/app/Cache.php
+index e4f9179..c875c5b 100644
+--- a/app/Cache.php
++++ b/app/Cache.php
+@@ -20,6 +20,7 @@ declare(strict_types=1);
+ namespace Fisharebest\Webtrees;
+ 
+ use Closure;
++use Psr\Cache\CacheItemPoolInterface;
+ use Symfony\Contracts\Cache\CacheInterface;
+ use Symfony\Contracts\Cache\ItemInterface;
+ 
+@@ -29,12 +30,12 @@ use Symfony\Contracts\Cache\ItemInterface;
+  */
+ class Cache
+ {
+-    private CacheInterface $cache;
++    private CacheInterface&CacheItemPoolInterface $cache;
+ 
+     /**
+-     * @param CacheInterface $cache
++     * @param CacheInterface&CacheItemPoolInterface $cache
+      */
+-    public function __construct(CacheInterface $cache)
++    public function __construct(CacheInterface&CacheItemPoolInterface $cache)
+     {
+         $this->cache = $cache;
+     }
+@@ -59,6 +60,14 @@ class Cache
+         });
+     }
+ 
++    /**
++     * Is an item in the cache?  Does not create it.
++     */
++    public function has(string $key): bool
++    {
++        return $this->cache->hasItem(md5($key));
++    }
++
+     /**
+      * Remove an item from the cache.
+      *
+diff --git a/app/Factories/FamilyFactory.php b/app/Factories/FamilyFactory.php
+index 887435f..1481c4d 100644
+--- a/app/Factories/FamilyFactory.php
++++ b/app/Factories/FamilyFactory.php
+@@ -27,6 +27,7 @@ use Fisharebest\Webtrees\Gedcom;
+ use Fisharebest\Webtrees\Registry;
+ use Fisharebest\Webtrees\Tree;
+ 
++use function array_filter;
+ use function preg_match;
+ 
+ /**
+@@ -57,13 +58,23 @@ class FamilyFactory extends AbstractGedcomRecordFactory implements FamilyFactory
+ 
+             $xref = $this->extractXref($gedcom ?? $pending, $xref);
+ 
+-            // Preload all the family members using a single database query.
++            // Preload all the family members that are not loaded yet using a single database query.
+             preg_match_all('/\n1 (?:HUSB|WIFE|CHIL) @(' . Gedcom::REGEX_XREF . ')@/', $gedcom . "\n" . $pending, $match);
+-            DB::table('individuals')
+-                ->where('i_file', '=', $tree->id())
+-                ->whereIn('i_id', $match[1])
+-                ->get()
+-                ->map(Registry::individualFactory()->mapper($tree));
++
++            // The key must match the one used by IndividualFactory::make(), otherwise every member is queried again.
++            $cache = Registry::cache()->array();
++            $xrefs = array_filter(
++                $match[1],
++                static fn (string $member_xref): bool => !$cache->has(IndividualFactory::class . $member_xref . '@' . $tree->id()),
++            );
++
++            if ($xrefs !== []) {
++                DB::table('individuals')
++                    ->where('i_file', '=', $tree->id())
++                    ->whereIn('i_id', $xrefs)
++                    ->get()
++                    ->map(Registry::individualFactory()->mapper($tree));
++            }
+ 
+             return $this->new($xref, $gedcom ?? '', $pending, $tree);
+         });
