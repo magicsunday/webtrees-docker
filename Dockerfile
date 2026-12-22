@@ -3,7 +3,7 @@
 ####################
 # Throwaway stage that composer-installs webtrees from the version-scoped
 # setup/composer-core-<major.minor>.json manifest (selected by WEBTREES_VERSION),
-# applies the upgrade-lock patch via cweagans/composer-patches, and prepares
+# applies the patches it references via cweagans/composer-patches, and prepares
 # the public/ + html→public layout the entrypoint copies into /var/www.
 ARG PHP_VERSION=8.3
 ARG VCS_REF=unknown
@@ -99,7 +99,7 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
  # --ignore-platform-req=ext-*: the composer:2 image lacks the PHP extensions
  # webtrees needs (gd, intl, exif, ...). The php-base stage installs them;
  # we only need composer to resolve and unpack here.
- && composer install \
+ && COMPOSER_EXIT_ON_PATCH_FAILURE=1 composer install \
         --no-dev \
         --no-scripts \
         --no-progress \
@@ -117,11 +117,13 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
  # never hides a CVE. The listing ends once upstream bumps off the affected
  # versions and the manifest drops its ignore entries.
  && { composer audit --no-dev --format=plain || true; } \
- # Verify each patch actually applied. composer-patches only logs a warning
- # on failure, so we grep for sentinels we planted in the patch files. If a
- # future webtrees release moves the patched code, this fail-fasts the build.
+ # Verify each patch actually applied, by a string that the patch adds.
+ # COMPOSER_EXIT_ON_PATCH_FAILURE has stopped the build before when a patch
+ # fails, so the guards catch a patch that the manifest does not reference.
  && grep -q "Upgrade-lock: bundled image is immutable" \
         vendor/fisharebest/webtrees/app/Services/UpgradeService.php \
+ && grep -q "Invalid census" \
+        vendor/fisharebest/webtrees/app/Module/CensusAssistantModule.php \
  # VendorModuleService is 2.2.x-only — patched in via patches/add-vendor-module-service.patch
  # referenced only from composer-core-2.2.json.
  && case "${WEBTREES_VERSION}" in \
@@ -224,7 +226,7 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
  # upstream release's pinned deps and cannot change them. `composer audit`
  # below still reports every advisory — nothing is hidden.
  && composer config policy.advisories.block false \
- && composer install \
+ && COMPOSER_EXIT_ON_PATCH_FAILURE=1 composer install \
         --no-dev \
         --no-scripts \
         --no-progress \
@@ -243,6 +245,8 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
  # 2.2.x-only).
  && grep -q "Upgrade-lock: bundled image is immutable" \
         vendor/fisharebest/webtrees/app/Services/UpgradeService.php \
+ && grep -q "Invalid census" \
+        vendor/fisharebest/webtrees/app/Module/CensusAssistantModule.php \
  && case "${WEBTREES_VERSION}" in \
         2.2.*) \
             test -f vendor/fisharebest/webtrees/app/Services/Composer/VendorModuleService.php \

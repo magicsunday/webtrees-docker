@@ -222,6 +222,8 @@ Today's bundle:
   matching lockstep check fails loud. The case files in
   `tests/lockstep/` run at the same time, and each one can be started
   alone, for example `./tests/lockstep/php-versions.sh`.
+- `make ci-census-patch` runs the Census Assistant of every webtrees version
+  in `dev/versions.json`, patched where the manifest references the patch.
 - `make ci-entrypoint` — entrypoint state-machine integration tests
   against the canonical published php image (tag resolved from
   `dev/versions.json`).

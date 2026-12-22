@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Pre-pulls a docker image and emits an actionable `::error::` annotation
-# when the pull fails. Shared by `ci-entrypoint` and `ci-nginx-config`
+# when the pull fails. Shared by the targets
 # in Make/ci.mk so each new ci-* target that needs the same guard can
 # drop the inline `docker pull … || { echo ::error… ; exit 1; }` block.
 #
