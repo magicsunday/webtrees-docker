@@ -15,6 +15,7 @@ instead of synthesised at build time.
 | `patches/disable-upgrade-prompt.patch` | Forces `UpgradeService::isUpgradeAvailable()` to return false. Referenced from every manifest (applies to every webtrees line). | `extra.patches` in all composer manifests |
 | `patches/validate-census-class.patch` | Backport of the webtrees check that lets the Census Assistant create only the census classes it offers. Referenced from every manifest (applies to every webtrees line). | `extra.patches` in all composer manifests |
 | `patches/add-vendor-module-service.patch` | Adds `app/Services/Composer/VendorModuleService.php` and a `vendorModules()` hook in `ModuleService`. Bridges Composer's `InstalledVersions` API to webtrees' module registry. Referenced only from `composer-*-2.2.json` — webtrees 2.1.x lacks the `ModuleService` shape this patch's context anchors expect. | `extra.patches` in `composer-{core,full}-2.2.json` |
+| `patches/skip-cached-family-members.patch` | Backport of the webtrees change that loads only the members of a family that are not in the request cache yet. Referenced only from `composer-*-2.2.json`, the 2.1 line does not get it. | `extra.patches` in `composer-{core,full}-2.2.json` |
 | `public/index.php` | Front-controller wrapper that bootstraps autoload and calls the entry point of the installed line. The 2.2.x line goes through `Webtrees::new()->run(PHP_SAPI)`. The 2.1.x line serves web requests only and has no command line. | Copied into the image at `/var/www/html/public/index.php` |
 | `vendor/fisharebest/webtrees/data/config.ini.php` | Empty `config.ini.php` scaffold the entrypoint copies into `data/` for the browser-setup-wizard path. Real values are written at first boot. | `scripts/configuration` (dev bootstrap), entrypoint |
 
@@ -37,7 +38,7 @@ these keys:
 * `require["fisharebest/webtrees"]` — `~2.1.0` vs `~2.2.0`
 * `require["magicsunday/webtrees-*"]` — full carries chart deps, core does not
 * `config.allow-plugins["magicsunday/webtrees-module-installer-plugin"]` — 2.1 enables the installer-plugin (legacy module-wiring path); 2.2 disables it (charts wire via VendorModuleService instead)
-* `extra.patches` — 2.2 carries the VendorModuleService entry; 2.1 does not
+* `extra.patches` — 2.2 carries the VendorModuleService and the family member entries; 2.1 does not
 
 Every other key (authors, license, type, sort-packages, preferred-install, …)
 MUST match byte-identically across all four manifests.
@@ -63,9 +64,12 @@ Each invariant is enforced by a `ci-*-lockstep` Make target.
   `ci-patches-apply-lockstep` fails for its line. Drop the reference from
   the manifests of that line then, together with the rows of its older
   releases in `dev/versions.json`. Once no line needs the patch, remove
-  it with its `Dockerfile` guard, the `ci-census-patch` target, the test
-  files of that target and this entry. The target runs the published
-  image of every line, so a new release needs its image build first.
+  it with its `Dockerfile` guard, `tests/lib/census-check.php`, its part of
+  `tests/test-webtrees-patches.sh` and this entry. `ci-webtrees-patches`
+  runs the published image of every line, so a new release needs its image
+  build first.
+* `skip-cached-family-members.patch` is **transitional** in the same way,
+  for the 2.2 line only. Its test is `tests/lib/family-members-check.php`.
 * `add-vendor-module-service.patch` is **transitional**. When webtrees
   core lands an equivalent service, drop the reference from
   `composer-*-2.2.json` (and any future 2.x manifest that picks it up);

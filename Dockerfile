@@ -124,13 +124,15 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
         vendor/fisharebest/webtrees/app/Services/UpgradeService.php \
  && grep -q "Invalid census" \
         vendor/fisharebest/webtrees/app/Module/CensusAssistantModule.php \
- # VendorModuleService is 2.2.x-only — patched in via patches/add-vendor-module-service.patch
- # referenced only from composer-core-2.2.json.
+ # The patches add-vendor-module-service.patch and skip-cached-family-members.patch
+ # are referenced only from the 2.2 manifests.
  && case "${WEBTREES_VERSION}" in \
         2.2.*) \
             test -f vendor/fisharebest/webtrees/app/Services/Composer/VendorModuleService.php \
             && grep -q 'merge($this->vendorModules())' \
                 vendor/fisharebest/webtrees/app/Services/ModuleService.php \
+            && grep -q 'if ($xrefs !== \[\])' \
+                vendor/fisharebest/webtrees/app/Factories/FamilyFactory.php \
             ;; \
     esac \
  # Reject stray files in patches/ — only .patch files should land there.
@@ -252,6 +254,8 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
             test -f vendor/fisharebest/webtrees/app/Services/Composer/VendorModuleService.php \
             && grep -q 'merge($this->vendorModules())' \
                 vendor/fisharebest/webtrees/app/Services/ModuleService.php \
+            && grep -q 'if ($xrefs !== \[\])' \
+                vendor/fisharebest/webtrees/app/Factories/FamilyFactory.php \
             ;; \
     esac \
  # Reject stray files in patches/ — only .patch files should land there.
