@@ -699,7 +699,9 @@ jobs:
 
     manifest-installer:
         name: manifest installer ${{ needs.matrix.outputs.installer_tag }}
-        needs: [matrix, build-installer]
+        # The installer catalog names the other images, so its tags move last.
+        # A failed image build then leaves `latest` on a catalog that works.
+        needs: [matrix, build-installer, manifest-php, manifest-php-full, manifest-nginx]
         runs-on: ubuntu-latest
         timeout-minutes: 10
         permissions:

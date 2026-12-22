@@ -24,10 +24,7 @@
 # a GITHUB_TOKEN `gh pr create` is rejected, and (b) a GITHUB_TOKEN-
 # authored PR does not trigger the `pull_request` CI the required check
 # depends on, so auto-merge could never satisfy the gate. A PAT-authored
-# PR runs CI normally, so auto-merge can land it. (The sibling
-# check-versions.yml runs batch-bump under GITHUB_TOKEN and has never
-# actually opened a PR in practice, so it is NOT a proven precedent for
-# the token path — see the GH-166/167 follow-up ticket.)
+# PR runs CI normally, so auto-merge can land it.
 #
 # Required env vars:
 #   GH_TOKEN            Inherited from the workflow step; the PAT above.

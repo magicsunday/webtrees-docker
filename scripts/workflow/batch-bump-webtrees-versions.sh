@@ -33,11 +33,8 @@
 #      or post-PR step failed in a way that needs human triage).
 #      notify-on-failure picks up the alarm.
 #
-# The script extracts what used to live as a 400-line inline `run: |`
-# block in the workflow. Extracting it lets shellcheck cover the
-# bash, makes the failure-mode comments inspectable in isolation, and
-# unblocks a future `bats`-style regression harness for the orphan-
-# branch / auto-merge-gate / accumulator paths.
+# The logic lives in a script and not inline in the workflow, so that the
+# lint covers it and tests/test-shared-scripts.sh can run it.
 
 set -euo pipefail
 
@@ -60,6 +57,12 @@ push_remote=$(auto_bump_push_remote)
 declare -a versions=()
 while IFS= read -r v; do
     [ -z "$v" ] && continue
+    # The build runs without a version input, so its check of that input
+    # does not see these versions.
+    if [[ ! "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        echo "::error::upstream release '$v' does not match X.Y.Z" >&2
+        exit 1
+    fi
     versions+=("$v")
 done <<< "$NEW_VERSIONS"
 
@@ -299,20 +302,20 @@ if [ -z "$dispatch_failed" ]; then
         echo "::warning::auto-merge could not be enabled on $pr_url; will surface as failure at end so notify-on-failure fires"
     fi
 else
-    echo "::warning::skipping gh pr merge --auto for $pr_url because the build dispatch failed; PR will stay open for human triage"
+    echo "::warning::skipping gh pr merge --auto for $pr_url because the build dispatch failed. The PR stays open for human triage"
 fi
 
 # Refresh the PR body with the actual post-PR state so the
 # human-readable description matches the workflow's downstream
 # decisions. Reviewers reading the PR get the truth without digging
-# through workflow logs. Failure surfaces via the final exit-gate
-# (notify-on-failure) because a successful workflow run with a stale
-# forward-claim body would mislead a reviewer waiting on the
-# promised update.
+# through workflow logs. The tracking issues carry the dispatch state
+# too, so neither text promises a run that never started.
 if [ -n "$dispatch_failed" ]; then
     dispatch_status="- ❌ Build dispatch FAILED. Start it manually: \`${build_command}\`"
+    issue_dispatch_line="**Build workflow dispatch FAILED.** Start it manually: \`${build_command}\`."
 else
     dispatch_status="- ✅ Build workflow dispatched against \`${batch_branch}\`."
+    issue_dispatch_line="Build workflow was dispatched against \`${batch_branch}\`. Track the run in the Actions tab."
 fi
 if [ -n "$auto_merge_failure" ]; then
     merge_status="- ❌ \`gh pr merge --auto\` failed; merge this PR manually after CI is green."
@@ -325,22 +328,16 @@ updated_body=$(printf '%s\n\n## Workflow status\n%s\n%s\n' \
     "$pr_body" \
     "$dispatch_status" \
     "$merge_status")
-# Body refresh failure is logged as a warning but does NOT exit 1 —
-# the PR's functional state (auto-merge enabled, build dispatched,
-# tracking issues filed) is already correct, and a transient `gh pr
-# edit` 5xx producing a stale forward-claim body is cosmetic.
-# notify-on-failure escalation would page the maintainer for a
-# problem that resolves the moment CI flips the PR in. The
-# per-version tracking issues filed below carry the accurate
-# dispatch+merge state independent of the PR body, so reviewers
-# have a non-stale source of truth either way.
+# A failed refresh is a warning and not an error, because the body is
+# cosmetic. A failed dispatch or auto-merge still ends the script with
+# exit 1 below.
 gh pr edit "$pr_url" --body "$updated_body" || \
-    echo "::warning::failed to refresh PR body on $pr_url; per-version tracking issues still carry accurate state"
+    echo "::warning::failed to refresh PR body on $pr_url; the tracking issues still carry the dispatch state"
 
 # File one tracking issue per new version, all pointing at the
 # shared PR. Skip versions whose issue already exists (re-run after
 # a transient failure). Failures are collected and reported at the
-# end: a transient `gh issue create` 5xx on one version must NOT
+# end. A transient `gh issue create` 5xx on one version must NOT
 # short-circuit the remaining issue creations, or later versions
 # silently lose their tracking thread.
 issue_failures=""
@@ -360,13 +357,6 @@ for version in "${versions[@]}"; do
         issue_failures="${issue_failures}${version} "
         echo "::warning::gh issue list failed for '$issue_title'; loop continues, exit non-zero at end"
         continue
-    fi
-    # Mirror dispatch state in the issue body so the tracking thread
-    # does not promise a run that never started.
-    if [ -n "$dispatch_failed" ]; then
-        issue_dispatch_line="**Build workflow dispatch FAILED.** Start it manually: \`${build_command}\`."
-    else
-        issue_dispatch_line="Build workflow was dispatched against \`${batch_branch}\`; track the run in the Actions tab."
     fi
     if [ "$existing" = "0" ]; then
         if ! gh issue create \
