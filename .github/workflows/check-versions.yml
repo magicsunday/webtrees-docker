@@ -6,9 +6,8 @@ name: Check for new webtrees versions
 #      atomically (rolling tags follow the newest version, older rows
 #      keep only their version-pinned slots), batching all new versions
 #      into one commit on one branch,
-#   2. enables auto-merge on that PR (squash) so a green CI flips it in,
-#   3. dispatches the build workflow for each new version against the
-#      bump branch,
+#   2. dispatches one build of the whole catalog against the bump branch,
+#   3. enables auto-merge on that PR (squash) so a green CI flips it in,
 #   4. opens one tracking issue per new version pointing at the shared
 #      PR + dispatched run.
 #
@@ -96,7 +95,7 @@ jobs:
                       echo 'EOF'
                   } >> "$GITHUB_OUTPUT"
 
-            - name: Batch bump dev/versions.json, open one PR, dispatch builds, file issues
+            - name: Batch bump dev/versions.json, open one PR, dispatch the build, file issues
               if: steps.find.outputs.new != ''
               env:
                   # A repo-scoped PAT, NOT GITHUB_TOKEN. batch-bump does

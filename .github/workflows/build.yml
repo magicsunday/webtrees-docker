@@ -25,8 +25,8 @@ on:
             - 'v*'
 
 # Runs of different refs write the same architecture and manifest tags, so one
-# group covers the whole run. `queue: max` keeps every waiting run, because the
-# version bump script dispatches one run per webtrees version.
+# group covers the whole run. `queue: max` lets several runs wait in line, so a
+# release tag, a version bump and a digest bump do not replace each other.
 concurrency:
     group: publish-container-images
     queue: max

@@ -7,9 +7,9 @@
 # × supported PHP minor)), rewrites README badges so the
 # membership-strict `ci-readme-badge-lockstep` stays green, opens a
 # single PR per cron iteration covering every new version, dispatches
-# the build workflow for each, enables auto-merge (gated on all
-# dispatches succeeding), refreshes the PR body with actual post-PR
-# state, and files one tracking issue per new version.
+# one build of the whole catalog, enables auto-merge (gated on that
+# dispatch), refreshes the PR body with actual post-PR state, and files
+# one tracking issue per new version.
 #
 # Required env vars:
 #   NEW_VERSIONS   Newline-separated list of upstream-release tag
@@ -273,37 +273,33 @@ if ! pr_url=$(gh pr create \
     exit 1
 fi
 
-# Dispatch the build workflow for every new version against the
-# batch branch BEFORE enabling auto-merge. If auto-merge fires
-# before all dispatches land, the branch may be auto-deleted by a
-# fast CI-pass + repo-level `delete branch on merge` and the
-# remaining dispatches would target a missing ref. Dispatching first
-# guarantees every build run has a valid `--ref` SHA captured at
-# dispatch time. Failure on one dispatch must NOT short-circuit the
-# remaining dispatches — accumulate and exit non-zero after the loop
-# so notify-on-failure picks up the list.
-dispatch_failures=""
-for version in "${versions[@]}"; do
-    if ! gh workflow run build.yml --ref "$batch_branch" -f webtrees_version="$version"; then
-        dispatch_failures="${dispatch_failures}${version} "
-        echo "::warning::build.yml dispatch for $version failed; loop continues, exit non-zero at end"
-    fi
-done
+# Dispatch the build BEFORE enabling auto-merge. A fast CI-pass plus the
+# repo-level `delete branch on merge` could otherwise remove the branch
+# before the run has captured its `--ref` SHA.
+#
+# One run builds the whole catalog. The smoke jobs install the version
+# tagged `latest`, so a run restricted to an older version of the batch
+# would test images that no run has published yet.
+build_command="gh workflow run build.yml --ref ${batch_branch}"
+dispatch_failed=""
+if ! gh workflow run build.yml --ref "$batch_branch"; then
+    dispatch_failed=1
+    echo "::warning::build.yml dispatch failed, exit non-zero at end"
+fi
 
-# Only enable auto-merge if EVERY dispatch landed. A
-# partial-dispatch + auto-merge cascade ships a versions.json row
-# claiming a version exists while no image was ever built for it;
-# the next cron sees the version as "already in max_known" and
+# Only enable auto-merge if the dispatch landed. Otherwise a
+# versions.json row would claim a version for which no image was ever
+# built. The next cron sees the version as "already in max_known" and
 # never re-dispatches, leaving a permanent registry hole. Leaving
 # auto-merge OFF keeps the PR open for human triage instead.
 auto_merge_failure=""
-if [ -z "$dispatch_failures" ]; then
+if [ -z "$dispatch_failed" ]; then
     if ! gh pr merge --auto --squash "$pr_url"; then
         auto_merge_failure="$pr_url"
         echo "::warning::auto-merge could not be enabled on $pr_url; will surface as failure at end so notify-on-failure fires"
     fi
 else
-    echo "::warning::skipping gh pr merge --auto for $pr_url because ${dispatch_failures% } had dispatch failures; PR will stay open for human triage"
+    echo "::warning::skipping gh pr merge --auto for $pr_url because the build dispatch failed; PR will stay open for human triage"
 fi
 
 # Refresh the PR body with the actual post-PR state so the
@@ -313,38 +309,15 @@ fi
 # (notify-on-failure) because a successful workflow run with a stale
 # forward-claim body would mislead a reviewer waiting on the
 # promised update.
-if [ -n "$dispatch_failures" ]; then
-    # Build re-run commands in ONE printf call with all ref+version
-    # arg pairs flattened into an array. printf's format-spec-reuse
-    # correctly walks (batch_branch, v1, batch_branch, v2, ...) and
-    # emits one line per pair with newlines INSIDE printf's own
-    # buffer (which `$()` preserves between lines and only strips
-    # the trailing newline on the very last line). Mirrors the same
-    # `printf ... "${array[@]}"` shape used to build `versions_list`
-    # for the multi-version PR body above.
-    #
-    # The naive `for v; do x+=$(printf ... '\n'); done` form is
-    # WRONG: command substitution strips the per-iteration trailing
-    # `\n` before concatenation, collapsing all re-run commands onto
-    # a single wall-of-text line in the PR body.
-    fail_args=()
-    for v in $dispatch_failures; do
-        fail_args+=("$batch_branch" "$v")
-    done
-    # shellcheck disable=SC2016
-    # Same as above — backticks are literal markdown for the PR
-    # body's code-span rendering, not shell command substitution.
-    fail_cmds=$(printf -- '  `gh workflow run build.yml --ref %s -f webtrees_version=%s`\n' "${fail_args[@]}")
-    dispatch_status=$(printf -- '- ❌ Build dispatch FAILED for: %s — re-run manually:\n%s' \
-        "${dispatch_failures% }" \
-        "$fail_cmds")
+if [ -n "$dispatch_failed" ]; then
+    dispatch_status="- ❌ Build dispatch FAILED. Start it manually: \`${build_command}\`"
 else
-    dispatch_status="- ✅ Build workflow dispatched for every version against \`${batch_branch}\`."
+    dispatch_status="- ✅ Build workflow dispatched against \`${batch_branch}\`."
 fi
 if [ -n "$auto_merge_failure" ]; then
     merge_status="- ❌ \`gh pr merge --auto\` failed; merge this PR manually after CI is green."
-elif [ -n "$dispatch_failures" ]; then
-    merge_status="- ⚠️ Auto-merge SKIPPED because not every dispatch succeeded — human triage required before merging."
+elif [ -n "$dispatch_failed" ]; then
+    merge_status="- ⚠️ Auto-merge SKIPPED because the build dispatch failed. Human triage required before merging."
 else
     merge_status="- ✅ Auto-merge (squash) enabled; a green CI will flip this PR in."
 fi
@@ -353,7 +326,7 @@ updated_body=$(printf '%s\n\n## Workflow status\n%s\n%s\n' \
     "$dispatch_status" \
     "$merge_status")
 # Body refresh failure is logged as a warning but does NOT exit 1 —
-# the PR's functional state (auto-merge enabled, dispatches landed,
+# the PR's functional state (auto-merge enabled, build dispatched,
 # tracking issues filed) is already correct, and a transient `gh pr
 # edit` 5xx producing a stale forward-claim body is cosmetic.
 # notify-on-failure escalation would page the maintainer for a
@@ -366,8 +339,8 @@ gh pr edit "$pr_url" --body "$updated_body" || \
 
 # File one tracking issue per new version, all pointing at the
 # shared PR. Skip versions whose issue already exists (re-run after
-# a transient failure). Collect-then-fail mirrors the dispatch loop
-# above: a transient `gh issue create` 5xx on one version must NOT
+# a transient failure). Failures are collected and reported at the
+# end: a transient `gh issue create` 5xx on one version must NOT
 # short-circuit the remaining issue creations, or later versions
 # silently lose their tracking thread.
 issue_failures=""
@@ -389,14 +362,11 @@ for version in "${versions[@]}"; do
         continue
     fi
     # Mirror dispatch state in the issue body so the tracking thread
-    # does not promise a run that never started. Matches the
-    # dispatch-failure gate above: if this version is in
-    # dispatch_failures, the issue points the maintainer at the
-    # manual re-dispatch command.
-    if [[ " ${dispatch_failures} " == *" ${version} "* ]]; then
-        issue_dispatch_line="**Build workflow dispatch FAILED** for \`${version}\` — re-run manually: \`gh workflow run build.yml --ref ${batch_branch} -f webtrees_version=${version}\`."
+    # does not promise a run that never started.
+    if [ -n "$dispatch_failed" ]; then
+        issue_dispatch_line="**Build workflow dispatch FAILED.** Start it manually: \`${build_command}\`."
     else
-        issue_dispatch_line="Build workflow was dispatched against \`${batch_branch}\` with input \`webtrees_version=${version}\`; track the run in the Actions tab."
+        issue_dispatch_line="Build workflow was dispatched against \`${batch_branch}\`; track the run in the Actions tab."
     fi
     if [ "$existing" = "0" ]; then
         if ! gh issue create \
@@ -410,8 +380,8 @@ for version in "${versions[@]}"; do
     fi
 done
 
-if [ -n "$dispatch_failures" ] || [ -n "$issue_failures" ] || [ -n "$auto_merge_failure" ]; then
-    [ -n "$dispatch_failures" ] && echo "::error::build.yml dispatch failed for: ${dispatch_failures% }"
+if [ -n "$dispatch_failed" ] || [ -n "$issue_failures" ] || [ -n "$auto_merge_failure" ]; then
+    [ -n "$dispatch_failed" ] && echo "::error::build.yml dispatch failed. Start it manually: ${build_command}"
     [ -n "$issue_failures" ] && echo "::error::gh issue list/create failed for: ${issue_failures% }"
     [ -n "$auto_merge_failure" ] && echo "::error::gh pr merge --auto failed for: ${auto_merge_failure}"
     exit 1
