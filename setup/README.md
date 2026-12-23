@@ -69,10 +69,15 @@ Each invariant is enforced by a `ci-*-lockstep` Make target.
   `tests/test-webtrees-patches.sh` and this entry. `ci-webtrees-patches`
   runs the published image of every line, so a new release needs its image
   build first.
-* `skip-empty-response-compression.patch` is **transitional** in the same
-  way, for every line. Its test is `tests/lib/empty-response-check.php`.
-* `skip-cached-family-members.patch` is **transitional** in the same way,
-  for the 2.2 line only. Its test is `tests/lib/family-members-check.php`.
+* `skip-empty-response-compression.patch` is **transitional**, for every
+  line. It is no backport, so it can still apply to a webtrees release that
+  leaves empty responses uncompressed in another place. Compare
+  `CompressResponse` with each new release, and drop the reference from the
+  manifests of that line once the release contains the check. Its test is
+  `tests/lib/empty-response-check.php`.
+* `skip-cached-family-members.patch` is **transitional** in the same way as
+  `validate-census-class.patch`, for the 2.2 line only. Its test is
+  `tests/lib/family-members-check.php`.
 * `add-vendor-module-service.patch` is **transitional**. When webtrees
   core lands an equivalent service, drop the reference from
   `composer-*-2.2.json` (and any future 2.x manifest that picks it up);
