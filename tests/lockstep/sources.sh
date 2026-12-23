@@ -630,6 +630,61 @@ assert_lockstep_passes \
 restore_worktree
 
 # ──────────────────────────────────────────────────────────────────────
+# ci-compose-chains-lockstep
+# ──────────────────────────────────────────────────────────────────────
+
+# The Traefik overlay configures phpMyAdmin and leaves its image to another
+# overlay. The note goes as well, because the error of a variant starts with
+# the text of the chain.
+sed -i \
+    -e '/Add :compose\.modules\.yaml/d' \
+    -e 's/^#COMPOSE_FILE=compose\.yaml:compose\.pma\.yaml:compose\.traefik\.yaml$/#COMPOSE_FILE=compose.yaml:compose.traefik.yaml/' \
+    "$worktree/.env.dist"
+assert_lockstep_fails \
+    "ci-compose-chains-lockstep: chain without the phpMyAdmin overlay flagged" \
+    "ci-compose-chains-lockstep" \
+    "::error::Docker Compose rejects the chain documented in .env.dist: compose.yaml:compose.traefik.yaml"
+restore_worktree
+
+# The last chain has two notes, each of them is a variant.
+for overlay in publish external; do
+    sed -i "/^# 4\\./,\$s/Add :compose\\.$overlay\\.yaml/Add :compose.absent.yaml/" "$worktree/.env.dist"
+    assert_lockstep_fails \
+        "ci-compose-chains-lockstep: absent overlay in place of the $overlay note flagged" \
+        "ci-compose-chains-lockstep" \
+        "compose.traefik.yaml:compose.absent.yaml"
+    restore_worktree
+done
+
+# shellcheck disable=SC2016  # the variable is for Docker Compose
+printf '\nx-probe: ${MARIADB_HOST:?}\n' >>"$worktree/compose.modules.yaml"
+assert_lockstep_fails \
+    "ci-compose-chains-lockstep: database host required without the external overlay flagged" \
+    "ci-compose-chains-lockstep" \
+    "::error::Docker Compose rejects the chain documented in .env.dist: compose.yaml:compose.publish.yaml:compose.modules.yaml"
+restore_worktree
+
+sed -i '/^#COMPOSE_FILE=/d' "$worktree/.env.dist"
+assert_lockstep_fails \
+    "ci-compose-chains-lockstep: .env.dist without a documented chain flagged" \
+    "ci-compose-chains-lockstep" \
+    "::error::.env.dist documents no COMPOSE_FILE chain"
+restore_worktree
+
+# ──────────────────────────────────────────────────────────────────────
+# ci-prereqs
+# ──────────────────────────────────────────────────────────────────────
+
+mkdir "$worktree_parent/bin"
+# shellcheck disable=SC2016  # the variable is for the stub
+printf '#!/bin/sh\n[ "$1" != compose ]\n' >"$worktree_parent/bin/docker"
+chmod +x "$worktree_parent/bin/docker"
+PATH="$worktree_parent/bin:$PATH" assert_lockstep_fails \
+    "ci-prereqs: docker without the Compose plugin flagged" \
+    "ci-prereqs" \
+    "::error::the Docker Compose plugin is missing"
+
+# ──────────────────────────────────────────────────────────────────────
 # ci-portainer-templates-lockstep
 # ──────────────────────────────────────────────────────────────────────
 #

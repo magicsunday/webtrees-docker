@@ -32,6 +32,7 @@ of `make` targets drive those containers with host-side coreutils:
 | Tool | Used by |
 |---|---|
 | `docker` | Every CI target and the dev stack itself. |
+| Docker Compose plugin (`docker compose`) | `ci-compose-chains-lockstep`, `ci-portainer-templates-lockstep` and the dev stack. |
 | `bash`, `git` | `ci-shellcheck`, `ci-alpine-lockstep`, `ci-lockstep-tests`, the bundled scripts under `tests/` and `scripts/`. |
 | `cat`, `grep`, `sed`, `find`, `xargs`, `sort`, `comm`, `head`, `tail`, `wc`, `tr`, `printf`, `cp`, `mkdir`, `mktemp`, `column` | GNU coreutils as shipped on Linux/macOS/WSL — driven by the same Make recipes, `make help`'s own pipeline, and the bundled shell scripts. |
 | `awk` | The lockstep checkers that parse workflow / markdown structure (`ci-notify-needs-lockstep`, `ci-cron-poll-perms-lockstep`, and others). POSIX awk; gawk / mawk both work. |
@@ -218,6 +219,9 @@ Today's bundle:
   (image pins, port defaults, JSON catalog ↔ `.env.dist`, nginx tag
   derivation, etc.). See `dev/README.md` for the invariant table and
   `scripts/lockstep/` for the individual checks.
+  `ci-compose-chains-lockstep` runs `docker compose config` on every
+  `COMPOSE_FILE` chain that `.env.dist` documents, also with each overlay
+  that an `Add :` note above the chain names.
 - `make ci-lockstep-tests` — failure-path tests that inject each
   invariant violation into a throwaway checkout and assert the
   matching lockstep check fails loud. The case files in
