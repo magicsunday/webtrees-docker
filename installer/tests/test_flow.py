@@ -484,7 +484,7 @@ def test_run_standalone_resolves_enforce_https_against_the_existing_env(
     """A repeated run keeps the HTTPS redirect the operator switched on.
 
     A FALSE in the file can stem from the standalone default, so a move to
-    Traefik does not take it over.
+    Traefik does not take it over. The banner warns about the resolved value.
     """
     (tmp_path / ".env").write_text(f"APP_PORT=8080\nENFORCE_HTTPS={existing}\n")
     args = _args(
@@ -493,11 +493,14 @@ def test_run_standalone_resolves_enforce_https_against_the_existing_env(
         enforce_https=enforce_https,
         domain="webtrees.example.com" if proxy_mode == "traefik" else None,
     )
+    out = StringIO()
     with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE):
-        assert run_standalone(args, stdin=StringIO(), stdout=StringIO()) == 0
+        assert run_standalone(args, stdin=StringIO(), stdout=out) == 0
 
     lines = (tmp_path / ".env").read_text().splitlines()
     assert f"ENFORCE_HTTPS={expected}" in lines
+    warned = "Direct browser access not possible" in out.getvalue()
+    assert warned is (proxy_mode == "standalone" and expected == "TRUE")
 
 
 def test_run_standalone_reads_past_an_env_in_another_encoding(tmp_path: Path) -> None:
