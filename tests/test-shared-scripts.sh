@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Failure-path tests for the workflow-shared scripts under
-# `scripts/`. Mocks `curl` and `gh` via a PATH-shimmed stub
-# directory so each negative path of the extracted scripts can be
-# exercised in isolation. Runs locally via `make ci-shared-scripts-
+# `scripts/` and for the image clean-up of `tests/test-entrypoint.sh`.
+# Mocks the external commands via a PATH-shimmed stub directory so
+# each path can be exercised in isolation. Runs locally via `make ci-shared-scripts-
 # tests` and from `ci-test`.
 #
 # Coverage focus: every defensive branch that the four extracted
@@ -1188,6 +1188,39 @@ done
 run_test \
     "install-application.sh: a stop while composer runs keeps the data parked" \
     "seed_install_data && cd '$install_sandbox' && { COMPOSER_SLEEP=2 ./scripts/build/install-application.sh >/dev/null 2>&1 & install_pid=\$!; sleep 1; kill -TERM \$install_pid; wait \$install_pid 2>/dev/null; sleep 3; true; } && test -f app/webtrees-data.kept/media/kept" \
+    0
+
+# ──────────────────────────────────────────────────────────────────────
+# tests/test-entrypoint.sh: two runs on one Docker host must not share the
+# tag of the php stand-in image, and each run removes only its own.
+# ──────────────────────────────────────────────────────────────────────
+
+reset_stubs
+# shellcheck disable=SC2016  # expansions belong to the generated docker stub
+stub docker 'printf "%s\n" "$*" >> "$DOCKER_LOG"; [ "$*" != "volume create" ] || echo stub-volume'
+
+# Runs the entrypoint tests against the docker stub with a log of their own and
+# prints the tags they built. The stub answers only the volume creation, so
+# cases fail and the clean-up of a failed run is what gets checked.
+stub_image_tags() {
+    local log="$stub_dir/$1.log"
+    : > "$log"
+    PATH="$stub_dir:$PATH" DOCKER_LOG="$log" ./tests/test-entrypoint.sh >/dev/null 2>&1 || true
+    sed -nE 's/^build .*-t ([^ ]+).*/\1/p' "$log" | sort -u
+}
+
+first_built=$(stub_image_tags first)
+second_built=$(stub_image_tags second)
+first_removed=$(sed -n 's/^image rm //p' "$stub_dir/first.log" | sort -u)
+
+run_test \
+    "test-entrypoint.sh: two runs build the stub image under different tags" \
+    "test -n '$first_built' && test -n '$second_built' && test '$first_built' != '$second_built'" \
+    0
+
+run_test \
+    "test-entrypoint.sh: a run removes exactly the stub image it built" \
+    "test -n '$first_built' && test '$first_built' = '$first_removed'" \
     0
 
 # ──────────────────────────────────────────────────────────────────────
