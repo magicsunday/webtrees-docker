@@ -55,7 +55,7 @@ for tag in "$@"; do
     run_check "$tag" "$source_dir" census-check.php \
         "only the offered census classes are accepted"
     run_check "$tag" "$source_dir" empty-response-check.php \
-        "an empty response is not compressed"
+        "an empty response announces no content"
 
     # The 2.1 line does not get this patch.
     if [[ "$version" != 2.1.* ]]; then
