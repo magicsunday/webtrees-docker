@@ -280,9 +280,9 @@ fi
 # repo-level `delete branch on merge` could otherwise remove the branch
 # before the run has captured its `--ref` SHA.
 #
-# One run builds the whole catalog. The smoke jobs install the version
-# tagged `latest`, so a run restricted to an older version of the batch
-# would test images that no run has published yet.
+# One run builds the whole catalog. Each run publishes the installer with
+# that catalog, so a run restricted to one version of the batch would name
+# images of the other versions that no run has published yet.
 build_command="gh workflow run build.yml --ref ${batch_branch}"
 dispatch_failed=""
 if ! gh workflow run build.yml --ref "$batch_branch"; then

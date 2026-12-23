@@ -17,6 +17,10 @@ inputs:
     args:
         description: 'Arguments passed verbatim to the installer (no leading executable).'
         required: true
+    manifest-dir:
+        description: 'Host directory with a catalog (versions.json, nginx-version.json, installer-version.json) that replaces the one in the installer image.'
+        required: false
+        default: ''
 
 runs:
     using: composite
@@ -27,6 +31,7 @@ runs:
               WORK_DIR: ${{ inputs.work-dir }}
               INSTALLER_TAG: ${{ inputs.installer-tag }}
               INSTALLER_ARGS: ${{ inputs.args }}
+              MANIFEST_DIR: ${{ inputs.manifest-dir }}
           run: |
               set -euo pipefail
               project_name=$(basename "${WORK_DIR}" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')
@@ -44,6 +49,11 @@ runs:
               # inner `docker run` calls then resolve the same ref
               # locally.
               installer_image="ghcr.io/magicsunday/webtrees-installer:${INSTALLER_TAG}"
+              manifest_mount=()
+              if [ -n "$MANIFEST_DIR" ]; then
+                  test -f "$MANIFEST_DIR/versions.json"
+                  manifest_mount=(-v "$MANIFEST_DIR:/opt/installer/versions:ro")
+              fi
               # Word-splitting INSTALLER_ARGS is intentional — the input is a
               # space-separated argv list; quoting it would pass everything as
               # one giant arg. Single-quoted values inside the input survive
@@ -54,5 +64,6 @@ runs:
                   -e WEBTREES_HELPER_IMAGE="${installer_image}" \
                   -v "${WORK_DIR}:/work" \
                   -v /var/run/docker.sock:/var/run/docker.sock \
+                  "${manifest_mount[@]}" \
                   "${installer_image}" \
                   ${INSTALLER_ARGS}
