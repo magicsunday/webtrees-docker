@@ -1463,15 +1463,18 @@ def _run_demo_import(
     *,
     create_exit: int = 0,
     create_output: str = "",
+    create_stdout: str = "",
     import_exit: int = 0,
     import_output: str = "import broke",
+    import_stdout: str = "",
     argvs: list[list[str]] | None = None,
 ) -> tuple[list[str], bool]:
     """Run `_import_demo_tree` against a fake Docker.
 
     Returns the steps it sent after the seed probe, the compose copy as `cp` and
     a webtrees command as its command line, together with the result. A refused
-    create arrives on stderr, as the console writes an uncaught database error.
+    create arrives on stderr, as the console writes an uncaught database error, or
+    on stdout, where the command prints its own errors.
     The fake also lists an unfinished demo tree, so an implementation that trusts
     that listing is seen to import over it. `argvs` collects every full command,
     the seed probe included."""
@@ -1494,10 +1497,12 @@ def _run_demo_import(
             return _sp.CompletedProcess(args=args, returncode=0, stdout=listing, stderr="")
         if "tree --create" in command:
             return _sp.CompletedProcess(
-                args=args, returncode=create_exit, stdout="", stderr=create_output,
+                args=args, returncode=create_exit, stdout=create_stdout, stderr=create_output,
             )
         failed = import_exit if "tree-import" in command else 0
-        return _sp.CompletedProcess(args=args, returncode=failed, stdout="", stderr=import_output)
+        return _sp.CompletedProcess(
+            args=args, returncode=failed, stdout=import_stdout, stderr=import_output,
+        )
 
     with patch("webtrees_installer.flow.run_docker", side_effect=fake):
         imported = _import_demo_tree(work_dir=work_dir, gedcom_path=work_dir / "demo.ged")
@@ -1526,48 +1531,76 @@ def test_import_demo_tree_calls_the_webtrees_command_line(
     assert [argv[:-1] for argv in argvs[2:]] == [as_www_data, as_www_data]
 
 
+# The refusal as webtrees prints it once its command finds the existing tree.
+_TREE_EXISTS = '\n [ERROR] A tree with the name "demo" already exists.\n\n'
+
+
 @pytest.mark.parametrize(
-    "refusal",
+    ("stderr", "stdout"),
     [
-        "SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry 'demo'",
-        "SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed",
+        ("SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry 'demo'", ""),
+        ("SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed", ""),
+        ("", _TREE_EXISTS),
     ],
-    ids=["mariadb", "sqlite"],
+    ids=["mariadb", "sqlite", "command"],
 )
 def test_import_demo_tree_leaves_an_existing_demo_tree_alone(
-    tmp_path: Path, refusal: str,
+    tmp_path: Path, stderr: str, stdout: str,
 ) -> None:
     """A second `--demo` run on kept volumes must neither fail nor import over
     a tree that is there already, whatever its privacy or import state."""
-    steps, imported = _run_demo_import(tmp_path, create_exit=255, create_output=refusal)
+    steps, imported = _run_demo_import(
+        tmp_path, create_exit=1, create_output=stderr, create_stdout=stdout,
+    )
 
     assert imported is False
     assert not any("tree-import" in step for step in steps)
 
 
+@pytest.mark.parametrize(
+    ("stderr", "stdout", "reported"),
+    [
+        (
+            "SQLSTATE[42000]: Syntax error or access violation: 1142 INSERT denied",
+            "",
+            "INSERT denied",
+        ),
+        ("", "\n [ERROR] The tree name cannot be empty.\n\n", "The tree name cannot be empty."),
+    ],
+    ids=["database", "command"],
+)
 def test_import_demo_tree_reports_a_create_that_failed_for_another_reason(
-    tmp_path: Path,
+    tmp_path: Path, stderr: str, stdout: str, reported: str,
 ) -> None:
     """A refused create that does not name an existing tree fails the run."""
     from webtrees_installer.stack import StackError
 
-    refusal = "SQLSTATE[42000]: Syntax error or access violation: 1142 INSERT denied"
-    with pytest.raises(StackError, match="INSERT denied"):
-        _run_demo_import(tmp_path, create_exit=255, create_output=refusal)
+    with pytest.raises(StackError, match=re.escape(reported)):
+        _run_demo_import(tmp_path, create_exit=1, create_output=stderr, create_stdout=stdout)
 
 
 @pytest.mark.parametrize(
-    "failure",
-    ["import broke", "SQLSTATE[23000]: Integrity constraint violation: 1062"],
-    ids=["other", "integrity"],
+    ("stderr", "stdout", "reported"),
+    [
+        ("import broke", "", "import broke"),
+        (
+            "SQLSTATE[23000]: Integrity constraint violation: 1062",
+            "",
+            "Integrity constraint violation",
+        ),
+        ("", _TREE_EXISTS, 'A tree with the name "demo" already exists.'),
+    ],
+    ids=["other", "integrity", "command"],
 )
-def test_import_demo_tree_reports_a_failed_import(tmp_path: Path, failure: str) -> None:
+def test_import_demo_tree_reports_a_failed_import(
+    tmp_path: Path, stderr: str, stdout: str, reported: str,
+) -> None:
     """Only the create may be refused. A failing import fails the run, also with
     the message that marks an existing tree."""
     from webtrees_installer.stack import StackError
 
-    with pytest.raises(StackError, match=re.escape(failure)):
-        _run_demo_import(tmp_path, import_exit=1, import_output=failure)
+    with pytest.raises(StackError, match=re.escape(reported)):
+        _run_demo_import(tmp_path, import_exit=1, import_output=stderr, import_stdout=stdout)
 
 
 @pytest.mark.parametrize(
