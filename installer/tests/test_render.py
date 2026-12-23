@@ -1238,4 +1238,121 @@ def test_render_makefile_cli_runs_the_front_controller_of_the_image(
     render_files(input_model=standalone_core, target_dir=tmp_path)
 
     makefile = (tmp_path / "Makefile").read_text()
-    assert f"phpfpm php {image_front_controller} $$ARGS" in makefile
+    assert f"phpfpm php {image_front_controller} " in makefile
+
+
+def _run_rendered_cli(
+    target_dir: Path, inp: RenderInput, args: str, *, compose_exit_code: int = 0,
+) -> tuple[int, str, list[str] | None]:
+    """Run `make cli` of the rendered Makefile against a fake Compose.
+
+    Returns the exit code, the whole output and the arguments the fake got
+    after the front controller, or None when it was not called."""
+    import os
+    import shutil
+    import subprocess
+
+    if shutil.which("make") is None:
+        pytest.skip("`make` not available in test environment")
+
+    render_files(input_model=inp, target_dir=target_dir)
+    fake = target_dir / "compose"
+    fake.write_text(
+        "#!/bin/sh\nprintf '%s\\0' \"$@\" > called\ncat >> stdin\n"
+        f"echo answer\necho problem >&2\nexit {compose_exit_code}\n"
+    )
+    fake.chmod(0o755)
+    result = subprocess.run(
+        ["make", "cli", "COMPOSE_BIN=./compose", f"ARGS={args}"],
+        cwd=target_dir,
+        env={**os.environ, "TERM": "", "HOME": "/expanded"},
+        input="typed answer",
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    called = target_dir / "called"
+    words = None
+    if called.exists():
+        assert (target_dir / "stdin").read_text() == "typed answer"
+        words = called.read_text().split("\0")[:-1]
+        assert words[:5] == ["exec", "--user", "www-data", "phpfpm", "php"]
+        words = words[6:]
+    return result.returncode, result.stdout + result.stderr, words
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        pytest.param("user admin --password=Tr0ub4$dor", ["user", "admin", "--password=Tr0ub4$dor"], id="dollar"),
+        pytest.param("--password=a$$b$(HOME)${HOME}", ["--password=a$$b$(HOME)${HOME}"], id="make-syntax"),
+        pytest.param("--password=a$(9 ${b", ["--password=a$(9", "${b"], id="open-make-reference"),
+        pytest.param("a$(shell${IFS}touch${IFS}evaluated)", ["a$(shell${IFS}touch${IFS}evaluated)"], id="make-shell"),
+        pytest.param("'$(shell touch evaluated)'", ["$(shell touch evaluated)"], id="make-shell-quoted"),
+        pytest.param("--real-name=\"Family Tree\" 'a b' \"\"", ["--real-name=Family Tree", "a b", ""], id="quotes"),
+        pytest.param("'it is \"quoted\"' \"it's\"", ['it is "quoted"', "it's"], id="nested-quotes"),
+        pytest.param(r"--password=a\b\\c 'd\e f' x\ y", [r"--password=a\b\\c", r"d\e f", "x\\", "y"], id="backslash"),
+        pytest.param("--password=ab\\", ["--password=ab\\"], id="trailing-backslash"),
+        pytest.param("~ ~/x a=~/x", ["~", "~/x", "a=~/x"], id="tilde"),
+        pytest.param("--password=Zoë", ["--password=Zoë"], id="non-ascii"),
+        pytest.param(
+            "$(touch${IFS}evaluated) `touch evaluated` ; touch evaluated > evaluated * ~",
+            ["$(touch${IFS}evaluated)", "`touch", "evaluated`", ";", "touch", "evaluated", ">", "evaluated", "*", "~"],
+            id="shell-syntax",
+        ),
+    ],
+)
+def test_make_cli_passes_the_arguments_as_typed(
+    tmp_path: Path, standalone_core: RenderInput, args: str, expected: list[str],
+) -> None:
+    """Quotes group words, every other character stays. Nothing is expanded or run."""
+    returncode, output, words = _run_rendered_cli(tmp_path, standalone_core, args)
+
+    assert returncode == 0, output
+    assert words == expected
+    assert not (tmp_path / "evaluated").exists()
+
+
+def test_make_cli_does_not_print_the_arguments(
+    tmp_path: Path, standalone_core: RenderInput,
+) -> None:
+    """A password in ARGS must not reach the terminal or a log."""
+    _, output, words = _run_rendered_cli(tmp_path, standalone_core, "user admin --password=secret")
+
+    assert words == ["user", "admin", "--password=secret"]
+    assert "webtrees-cli" in output
+    assert "secret" not in output
+
+
+@pytest.mark.parametrize("args", ['user --password=secret "Family', "user --password=secret it's"])
+def test_make_cli_refuses_an_unmatched_quote(
+    tmp_path: Path, standalone_core: RenderInput, args: str,
+) -> None:
+    """The words before the quote must not run as a shorter command."""
+    returncode, output, words = _run_rendered_cli(tmp_path, standalone_core, args)
+
+    assert returncode != 0
+    assert "unmatched" in output
+    assert "secret" not in output
+    assert words is None
+
+
+def test_make_cli_reports_a_failed_command(tmp_path: Path, standalone_core: RenderInput) -> None:
+    """The output of the command stays visible and its failure ends the target."""
+    returncode, output, words = _run_rendered_cli(
+        tmp_path, standalone_core, "tree-list", compose_exit_code=3,
+    )
+
+    assert returncode != 0
+    assert "answer" in output
+    assert "problem" in output
+    assert words == ["tree-list"]
+
+
+def test_make_cli_needs_arguments(tmp_path: Path, standalone_core: RenderInput) -> None:
+    """Without ARGS the target prints its usage and runs nothing."""
+    returncode, output, words = _run_rendered_cli(tmp_path, standalone_core, "")
+
+    assert returncode != 0
+    assert "make cli ARGS='<webtrees-cli-args>'" in output
+    assert words is None

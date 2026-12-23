@@ -14,6 +14,12 @@ MAKEFLAGS += --no-print-directory
 
 .DEFAULT_GOAL := help
 
+# Keep the value of `make cli ARGS=...` as typed. This stands above every
+# `$(shell)`, because make can expand the variable for the environment of
+# such a call and would run a `$(shell)` inside the value.
+override ARGS := $(value ARGS)
+export ARGS
+
 # Standard terminal colors. `ifneq ($(TERM),)` keeps non-TTY callers
 # (CI logs, piped scripts) clean by leaving the FBOLD/FRESET vars empty
 # instead of leaking literal escape sequences. Mirrors the dev
@@ -88,13 +94,25 @@ shell: .logo  ## Drop into the phpfpm container as www-data.
 	@echo -e "${FBLUE}▶ phpfpm shell${FRESET}"
 	$(COMPOSE_BIN) exec --user www-data phpfpm /bin/sh
 
+# xargs splits the value at blanks and reads the quotes in it. It would drop
+# a backslash, so a control character stands in for it.
+#
+# Compose runs outside of xargs, which starts its command even when a later
+# quote is unmatched and takes the terminal away from it. xargs prints one
+# word per line instead, and the mark in front of a word keeps an empty one.
 cli: .logo  ## Run webtrees' php CLI inside phpfpm. Usage: make cli ARGS='<args>'
 	@if [ -z "$$ARGS" ]; then \
 		echo "${FRED}usage:${FRESET} make cli ARGS='<webtrees-cli-args>'" >&2; \
 		exit 1; \
 	fi
-	@echo -e "${FBLUE}▶ webtrees-cli $$ARGS${FRESET}"
-	$(COMPOSE_BIN) exec --user www-data phpfpm php /var/www/html/public/index.php $$ARGS
+	@echo -e "${FBLUE}▶ webtrees-cli${FRESET}"
+	@lines=$$(printf '%s\n' "$$ARGS" | tr '\\' '\002' | xargs printf '=%s\n') && \
+	words=() && \
+	while IFS= read -r line; do \
+		line=$${line#=}; \
+		words+=("$${line//$$'\002'/\\}"); \
+	done <<<"$$lines" && \
+	$(COMPOSE_BIN) exec --user www-data phpfpm php /var/www/html/public/index.php "$${words[@]}"
 
 # backup writes a gzipped mariadb-dump to stdout so the operator can pipe
 # anywhere (file, ssh, s3 cli, …) without the Makefile dictating layout.
