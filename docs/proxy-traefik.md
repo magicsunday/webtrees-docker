@@ -163,10 +163,10 @@ NGINX_TRUSTED_PROXIES=10.42.0.0/16 docker compose up -d
 See [`customizing.md` → *HTTPS trust gate*](customizing.md) for the
 hard rules the entrypoint enforces on the env-var value.
 
-### Mixed-content warnings under `ENFORCE_HTTPS=TRUE` + `--no-https`
+### Mixed-content warnings under `--proxy traefik` + `--no-https`
 
-Don't combine those two — the wizard rejects the combination
-explicitly. The rendered Traefik router still terminates TLS at the
+Don't combine those two. In `--mode standalone` the wizard rejects the
+combination. The rendered Traefik router still terminates TLS at the
 edge, so `ENFORCE_HTTPS=FALSE` would suppress HSTS / CSP at the app
 layer while the browser stays on HTTPS. See
 [customizing.md → HTTPS trust gate](customizing.md) for the full

@@ -100,7 +100,7 @@ secrets volume does not recover it.
 ## Behind a reverse proxy (Traefik)
 
 The bundled Traefik overlay terminates TLS at the edge; the rendered
-router pins `websecure` + `tls=true`. The wizard rejects
+router pins `websecure` + `tls=true`. In `--mode standalone` the wizard rejects
 `--no-https --proxy traefik` because the combination produces an
 internally inconsistent stack — see
 [customizing.md → HTTPS trust gate](customizing.md).

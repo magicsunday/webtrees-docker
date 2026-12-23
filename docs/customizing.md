@@ -161,8 +161,8 @@ machine — a backup on the same disk as the live data is not a backup.
 
 ## Per-environment configuration
 
-A handful of variables are read straight out of `.env` at compose time
-rather than written by the wizard. Add them by hand when you need them:
+A handful of variables are read straight out of `.env` at compose time.
+The wizard writes some of them. Add the others by hand when you need them:
 
 | Variable | Purpose |
 |---|---|
