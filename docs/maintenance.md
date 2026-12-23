@@ -254,6 +254,20 @@ There is no `make bump-php` target. Patch bumps are workflow-driven,
 and minor bumps need a structural review that does not fit a one-shot
 sed sweep.
 
+## Bumping the PHP extension installer
+
+The `php-extension-installer` stage of the `Dockerfile` downloads one
+tagged release of `install-php-extensions` and checks it against a SHA-256
+digest. No workflow polls for a new release, so the bump is a manual PR:
+
+1. Read the `digest` of the `install-php-extensions` asset from the GitHub
+   API of the
+   [release](https://github.com/mlocati/docker-php-extension-installer/releases),
+   download the asset and compare its SHA-256 with that digest.
+2. Change the release in the URL and the digest together.
+3. Build the `php-base` and the `module-base` stage. The build stops when
+   the download does not match the digest.
+
 ## Related
 
 - [`upgrade.md`](upgrade.md) — operator-facing upgrade / switch / line
