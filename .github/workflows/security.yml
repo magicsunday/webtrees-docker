@@ -48,29 +48,46 @@ jobs:
         permissions:
             contents: read
 
+    composer-audit-versions:
+        name: Versions to audit
+        if: github.event_name != 'pull_request'
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        outputs:
+            entries: ${{ steps.catalogue.outputs.entries }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+            - name: Read the version catalogue
+              id: catalogue
+              run: echo "entries=$(jq -c . dev/versions.json)" >> "$GITHUB_OUTPUT"
+
     composer-audit:
         # The audit reads the advisory database of the day. On a pull request a
         # newly published advisory against an existing dependency would turn
         # every open pull request red without any change in it, and
         # dependency-review already covers what a pull request changes.
         if: github.event_name != 'pull_request'
-        # The build copies one manifest of setup/ to composer.json, so each
-        # file there is audited by its own call. The matrix must name exactly
-        # the files of setup/, which the installer test suite checks.
+        name: Composer audit (${{ matrix.edition }}, webtrees ${{ matrix.entry.webtrees }}, PHP ${{ matrix.entry.php }})
+        needs: composer-audit-versions
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
         strategy:
             fail-fast: false
             matrix:
-                file:
-                    - composer-core-2.1.json
-                    - composer-core-2.2.json
-                    - composer-full-2.1.json
-                    - composer-full-2.2.json
-        uses: magicsunday/.github/.github/workflows/composer-audit.yml@main
-        with:
-            working-directory: setup
-            composer-file: ${{ matrix.file }}
-        permissions:
-            contents: read
+                entry: ${{ fromJSON(needs.composer-audit-versions.outputs.entries) }}
+                edition: [core, full]
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+            - name: Audit the packages of the image
+              env:
+                  EDITION: ${{ matrix.edition }}
+                  WEBTREES_VERSION: ${{ matrix.entry.webtrees }}
+                  PHP_MINOR: ${{ matrix.entry.php }}
+              run: ./scripts/workflow/audit-bundled-packages.sh "$EDITION" "$WEBTREES_VERSION" "$PHP_MINOR"
 
     all-security-checks:
         # One stable check name for the branch protection. It runs whatever the
@@ -79,7 +96,7 @@ jobs:
         # list must name every other job of this file.
         name: All security checks
         if: ${{ always() }}
-        needs: [code-scanning, zizmor, scorecard, dependency-review, yamllint, composer-audit]
+        needs: [code-scanning, zizmor, scorecard, dependency-review, yamllint, composer-audit-versions, composer-audit]
         runs-on: ubuntu-latest
         timeout-minutes: 5
         permissions: {}

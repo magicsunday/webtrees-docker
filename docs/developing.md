@@ -196,14 +196,21 @@ which lints the `.github/` directory, the compose files at the repository root
 and the portainer compose template through its `paths` input. No `make` target
 runs that lint.
 
-Its `composer-audit` job audits the Composer manifests of `setup/`. The build
-copies one of them to `composer.json`, so the repository root has none, and the
-job calls the shared audit once per file through a matrix. A manifest added to
-`setup/` needs a matrix entry, which `make ci-pytest` enforces through
-`installer/tests/test_composer_audit_lockstep.py`. The advisories that the
-pinned webtrees releases carry are ignored by id with a reason in each manifest
-under `config.policy.advisories.ignore-id`, so the job fails when a new advisory
-appears. The build copies the manifest, so it carries the same ignore entries.
+Its `composer-audit` job audits the packages that the images ship, for every row
+of `dev/versions.json` in both editions. `scripts/workflow/audit-bundled-packages.sh`
+builds the webtrees stage of the `Dockerfile` with the exact webtrees release and
+the pinned PHP image, then it runs `composer audit` on the lock file in that
+stage. This is a fresh resolution, so it does not tell what an image that was
+published earlier contains. The job runs on the default branch, on its schedule
+and by hand, but not on a pull request. Run one cell locally with:
+
+```bash
+./scripts/workflow/audit-bundled-packages.sh core 2.2.6 8.5
+```
+
+Each manifest of `setup/` ignores the advisories of the packages that webtrees
+pins, by id with a reason under `config.policy.advisories.ignore-id`. The job
+fails when a new advisory appears.
 
 Today's bundle:
 
