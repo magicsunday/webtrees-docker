@@ -5,6 +5,9 @@
 # each side, sorts canonically, and diffs. A mismatch fails the
 # build with the exact divergence rather than the operator
 # discovering it via a half-bumped CI run weeks later.
+#
+# It also rejects a pin that is no release tag plus a sha256 digest. The
+# Python image is exempt, see the filter below.
 
 # shellcheck source=scripts/lib/lockstep.sh
 source "$(dirname "$0")/../lib/lockstep.sh"
@@ -21,12 +24,14 @@ env=scripts/lib/images.env
 # same `NAME=value` shape for sort+diff. The Make form uses ` := `
 # with mandatory single space; the env form uses `=` with no
 # surrounding whitespace. Both sides strip surrounding quotes.
-mk_pairs=$(grep -E '^CI_IMAGE_[A-Z]+ +:= ' "$mk" \
-    | sed -E 's/^([A-Z_]+) +:= +(.*)$/\1=\2/' \
+# A pin in any other form stays in the list as written, so that it fails
+# one of the checks below instead of passing unseen.
+mk_pairs=$(grep '^CI_IMAGE_' "$mk" \
+    | sed -E 's/^([A-Z0-9_]+) +:= +(.*)$/\1=\2/' \
     | sort)
 
-env_pairs=$(grep -E '^CI_IMAGE_[A-Z]+="[^"]+"$' "$env" \
-    | sed -E 's/^([A-Z_]+)="(.*)"$/\1=\2/' \
+env_pairs=$(grep '^CI_IMAGE_' "$env" \
+    | sed -E 's/^([A-Z0-9_]+)="(.*)"$/\1=\2/' \
     | sort)
 
 if [ "$mk_pairs" != "$env_pairs" ]; then

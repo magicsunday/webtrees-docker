@@ -501,11 +501,37 @@ assert_lockstep_fails \
     "CI_IMAGE_SHELLCHK=koalaman/shellcheck:stable@"
 restore_worktree
 
+echo "Setting up: the shellcheck digest is shortened in both files"
+sed -i -E '/^CI_IMAGE_SHELLCHK/s/(@sha256:[0-9a-f]{12})[0-9a-f]+/\1/' "${image_pins[@]}"
+assert_lockstep_fails \
+    "ci-images-lockstep: shortened digest flagged" \
+    "ci-images-lockstep" \
+    "CI images without a release tag and a sha256 digest"
+restore_worktree
+
+echo "Setting up: the jq pin names only a minor next to its digest"
+sed -i -E '/^CI_IMAGE_JQ/s/:([0-9]+\.[0-9]+)\.[0-9]+@/:\1@/' "${image_pins[@]}"
+assert_lockstep_fails \
+    "ci-images-lockstep: minor tag with a digest flagged" \
+    "ci-images-lockstep" \
+    "CI images without a release tag and a sha256 digest"
+restore_worktree
+
+# The name holds an underscore and a digit, so that the case also covers how
+# the check reads names.
 echo "Setting up: both files gain a tool image without a digest"
-echo 'CI_IMAGE_EXAMPLE := example/tool:1.2.3' >>"${image_pins[0]}"
-echo 'CI_IMAGE_EXAMPLE="example/tool:1.2.3"' >>"${image_pins[1]}"
+echo 'CI_IMAGE_EXAMPLE_2 := example/tool:1.2.3' >>"${image_pins[0]}"
+echo 'CI_IMAGE_EXAMPLE_2="example/tool:1.2.3"' >>"${image_pins[1]}"
 assert_lockstep_fails \
     "ci-images-lockstep: new tool image without a digest flagged" \
     "ci-images-lockstep" \
-    "CI_IMAGE_EXAMPLE=example/tool:1.2.3"
+    "CI_IMAGE_EXAMPLE_2=example/tool:1.2.3"
+restore_worktree
+
+echo "Setting up: Make/images.mk gains an image in another assignment form"
+echo 'CI_IMAGE_EXAMPLE ?= example/tool:latest' >>"${image_pins[0]}"
+assert_lockstep_fails \
+    "ci-images-lockstep: pin in another assignment form flagged" \
+    "ci-images-lockstep" \
+    "CI image pins drifted"
 restore_worktree
