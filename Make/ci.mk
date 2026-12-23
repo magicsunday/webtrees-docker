@@ -23,12 +23,12 @@
 # volume and race on `pip install -e .` writes under `make -jN`.
 .NOTPARALLEL: ci-test
 
-.PHONY: ci-test ci-prereqs ci-pytest ci-ruff ci-mypy ci-vulture ci-cpd ci-entrypoint ci-nginx-config ci-hadolint ci-shellcheck ci-alpine-lockstep ci-images-lockstep ci-readme-badge-lockstep ci-php-versions-lockstep ci-nginx-tag-derivation-lockstep ci-php-digests-lockstep ci-versions-latest-semver-max-lockstep ci-env-dist-pins-lockstep ci-dockerfile-arg-defaults-lockstep ci-composer-patches-lockstep ci-patches-apply-lockstep ci-webtrees-patches ci-portainer-templates-lockstep ci-healthcheck-lockstep ci-port-default-lockstep ci-tls-verify-lockstep ci-diy-env-vars-lockstep ci-notify-needs-lockstep ci-cron-poll-perms-lockstep ci-cache-ignore-error-lockstep ci-lockstep-tests ci-shared-scripts-tests ci-launchers-tests ci-host-lan-ip-detect-tests
+.PHONY: ci-test ci-prereqs ci-pytest ci-ruff ci-mypy ci-vulture ci-cpd ci-entrypoint ci-nginx-config ci-hadolint ci-shellcheck ci-alpine-lockstep ci-images-lockstep ci-readme-badge-lockstep ci-php-versions-lockstep ci-nginx-tag-derivation-lockstep ci-php-digests-lockstep ci-versions-latest-semver-max-lockstep ci-env-dist-pins-lockstep ci-compose-chains-lockstep ci-dockerfile-arg-defaults-lockstep ci-composer-patches-lockstep ci-patches-apply-lockstep ci-webtrees-patches ci-portainer-templates-lockstep ci-healthcheck-lockstep ci-port-default-lockstep ci-tls-verify-lockstep ci-diy-env-vars-lockstep ci-notify-needs-lockstep ci-cron-poll-perms-lockstep ci-cache-ignore-error-lockstep ci-lockstep-tests ci-shared-scripts-tests ci-launchers-tests ci-host-lan-ip-detect-tests
 
 # Naming note: documentation and tracking issues call this aggregate
 # `ci:test`. Makefile targets cannot contain `:` in their names, so the
 # recipe is `ci-test`; both are interchangeable in conversation.
-ci-test: ci-prereqs ci-pytest ci-ruff ci-mypy ci-vulture ci-cpd ci-hadolint ci-shellcheck ci-alpine-lockstep ci-images-lockstep ci-readme-badge-lockstep ci-php-versions-lockstep ci-nginx-tag-derivation-lockstep ci-php-digests-lockstep ci-versions-latest-semver-max-lockstep ci-env-dist-pins-lockstep ci-dockerfile-arg-defaults-lockstep ci-composer-patches-lockstep ci-patches-apply-lockstep ci-webtrees-patches ci-portainer-templates-lockstep ci-healthcheck-lockstep ci-port-default-lockstep ci-tls-verify-lockstep ci-diy-env-vars-lockstep ci-notify-needs-lockstep ci-cron-poll-perms-lockstep ci-cache-ignore-error-lockstep ci-lockstep-tests ci-shared-scripts-tests ci-launchers-tests ci-host-lan-ip-detect-tests ci-entrypoint ci-nginx-config ## Runs the checks of the ci-test workflow, for example pytest, lint, lockstep, entrypoint and nginx-config tests.
+ci-test: ci-prereqs ci-pytest ci-ruff ci-mypy ci-vulture ci-cpd ci-hadolint ci-shellcheck ci-alpine-lockstep ci-images-lockstep ci-readme-badge-lockstep ci-php-versions-lockstep ci-nginx-tag-derivation-lockstep ci-php-digests-lockstep ci-versions-latest-semver-max-lockstep ci-env-dist-pins-lockstep ci-compose-chains-lockstep ci-dockerfile-arg-defaults-lockstep ci-composer-patches-lockstep ci-patches-apply-lockstep ci-webtrees-patches ci-portainer-templates-lockstep ci-healthcheck-lockstep ci-port-default-lockstep ci-tls-verify-lockstep ci-diy-env-vars-lockstep ci-notify-needs-lockstep ci-cron-poll-perms-lockstep ci-cache-ignore-error-lockstep ci-lockstep-tests ci-shared-scripts-tests ci-launchers-tests ci-host-lan-ip-detect-tests ci-entrypoint ci-nginx-config ## Runs the checks of the ci-test workflow, for example pytest, lint, lockstep, entrypoint and nginx-config tests.
 	echo -e "${FGREEN}✓ All ci-test checks passed${FRESET}"
 
 ci-prereqs: .logo ## Verifies the host-side tools the ci-test pipeline, make help, and the bundled shell scripts shell out to.
@@ -49,6 +49,10 @@ ci-prereqs: .logo ## Verifies the host-side tools the ci-test pipeline, make hel
 		fi; \
 		docker info >/dev/null 2>&1 || { \
 			echo "::error::docker CLI is on PATH but the daemon is unreachable. Start dockerd (or fix DOCKER_HOST)." >&2; \
+			exit 1; \
+		}; \
+		docker compose version >/dev/null 2>&1 || { \
+			echo "::error::the Docker Compose plugin is missing. Install it from the Docker package source." >&2; \
 			exit 1; \
 		}
 
@@ -140,7 +144,7 @@ ci-nginx-config: .logo ## Runs the nginx config syntax + trust-gate regression t
 # $(call lockstep,<label>,<script>) — the recipe every ci-*-lockstep
 # target shares: a blue banner line then the checker invocation against
 # the repo root. Defined once here (its only call site) so a banner-style
-# change is a one-line edit instead of touching all 16 targets, and a new
+# change is a one-line edit instead of touching every target, and a new
 # lockstep is a single $(call) line. Each target keeps its own name, help
 # text and .logo dependency; only the label and script name vary.
 define lockstep
@@ -189,6 +193,9 @@ ci-versions-latest-semver-max-lockstep: .logo ## Asserts dev/versions.json 'late
 
 ci-env-dist-pins-lockstep: .logo ## Asserts .env.dist WEBTREES_VERSION / WEBTREES_NGINX_VERSION / NGINX_CONFIG_REVISION / PHP_VERSION mirror dev/.
 	$(call lockstep,.env.dist pins lockstep,check-env-dist-pins.sh)
+
+ci-compose-chains-lockstep: .logo ## Asserts Docker Compose accepts every COMPOSE_FILE chain that .env.dist documents.
+	$(call lockstep,documented Compose chains,check-compose-chains.sh)
 
 ci-dockerfile-arg-defaults-lockstep: .logo ## Asserts every `ARG <key>=<default>` in Dockerfile matches .env.dist's mirror of dev/.
 	$(call lockstep,Dockerfile ARG defaults lockstep,check-dockerfile-arg-defaults.sh)
