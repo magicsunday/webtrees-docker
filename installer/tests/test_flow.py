@@ -743,6 +743,7 @@ def test_run_standalone_refuses_demo_without_admin_on_a_fresh_install(
              r"--demo needs the automatic admin user.*Drop --no-admin"
              r".*finish the webtrees setup wizard first, stop the stack"
              r".*run the installer again with the options of that installation plus --no-admin --demo"
+             r".*writes `\.env` anew, so repeat the changes made there"
          )):
         run_standalone(args, stdin=StringIO(), stdout=StringIO())
 
@@ -1615,5 +1616,6 @@ def test_run_standalone_advises_a_repeated_import_that_keeps_the_configuration(
 
     assert (
         "stop the stack with `docker compose down` and run the installer again "
-        f"with the options of this installation plus {flags}."
+        f"with the options of this installation plus {flags}. "
+        "That run writes `.env` anew, so repeat the changes made there."
     ) in out.getvalue()

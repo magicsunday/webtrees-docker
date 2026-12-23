@@ -402,7 +402,8 @@ def run_standalone(
                     "the demo data again, delete that tree in the control panel, stop "
                     "the stack with `docker compose down` and run the installer again "
                     "with the options of this installation plus "
-                    f"`{'--demo' if admin_bootstrap else '--no-admin --demo'}`."
+                    f"`{'--demo' if admin_bootstrap else '--no-admin --demo'}`. "
+                    "That run writes `.env` anew, so repeat the changes made there."
                 )
                 print(f"{term.success('✓')} {outcome}", file=stdout)
 
@@ -1084,7 +1085,8 @@ def _refuse_demo_without_configuration(args: StandaloneArgs, *, work_dir: Path) 
         "Drop --no-admin (or answer yes to the admin question). Or finish the "
         "webtrees setup wizard first, stop the stack with `docker compose down` "
         "and run the installer again with the options of that installation plus "
-        "--no-admin --demo, so that it keeps the configuration of the wizard."
+        "--no-admin --demo, so that it keeps the configuration of the wizard. "
+        "That run writes `.env` anew, so repeat the changes made there."
     )
 
 
