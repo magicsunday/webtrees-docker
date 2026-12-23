@@ -112,7 +112,7 @@ LATEST_PHP_TAG = $$($(CI_RUN_JQ) \
 #
 # Also consumed by `test-entrypoint` in Make/test.mk — rename this target
 # (or change its contract) only in lockstep with that delegation.
-ci-entrypoint: .logo ## Runs the docker-entrypoint.sh state-machine tests.
+ci-entrypoint: .logo ## Runs the entrypoint and database health check tests.
 	bash ./tests/test-seed-preservation.sh
 	bash ./tests/test-seed-defaults.sh
 	echo -e "${FBLUE}▶ entrypoint integration tests${FRESET}"
@@ -124,6 +124,7 @@ ci-entrypoint: .logo ## Runs the docker-entrypoint.sh state-machine tests.
 	IMAGE="ghcr.io/magicsunday/webtrees-php:$(LATEST_PHP_TAG)"; \
 		./scripts/lib/pull-or-fail.sh "$$IMAGE" && \
 		TEST_IMAGE="$$IMAGE" ./tests/test-entrypoint.sh && \
+		TEST_IMAGE="$$IMAGE" ./tests/test-external-db-health.sh && \
 		for test in test-seed-preservation test-seed-defaults; do \
 			docker run --rm --network none -v "$(CURDIR)":/repo:ro --entrypoint bash \
 				"$$IMAGE" "/repo/tests/$$test.sh" || exit 1; \

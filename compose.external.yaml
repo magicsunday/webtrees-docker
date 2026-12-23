@@ -50,6 +50,41 @@ services:
 
     # PHP-FPM service
     phpfpm:
+        healthcheck:
+            # The probe connects as webtrees does, with the settings and the TLS files
+            # of config.ini.php. Before the setup it sends no real user or password.
+            # Every answer of the server counts, also a refused login, so that the
+            # browser setup can start. Only a connection that failed or broke off is
+            # unhealthy. A bare connection could make the server block the host.
+            test:
+                - CMD-SHELL
+                - |-
+                    pgrep php-fpm > /dev/null && exec php -d error_reporting=0 -r '
+                        // Not /var/www/html/data, a separate directory in the development setup.
+                        $$data    = "/var/www/html/vendor/fisharebest/webtrees/data/";
+                        $$config  = parse_ini_file($$data . "config.ini.php") ?: [];
+                        $$options = [PDO::ATTR_TIMEOUT => 2];
+
+                        if ($$config["dbkey"] && $$config["dbcert"] && $$config["dbca"]) {
+                            $$options[PDO::MYSQL_ATTR_SSL_KEY]                = $$data . $$config["dbkey"];
+                            $$options[PDO::MYSQL_ATTR_SSL_CERT]               = $$data . $$config["dbcert"];
+                            $$options[PDO::MYSQL_ATTR_SSL_CA]                 = $$data . $$config["dbca"];
+                            $$options[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] = (bool) $$config["dbverify"];
+                        }
+
+                        try {
+                            new PDO(
+                                "mysql:host=" . ($$config["dbhost"] ?: getenv("MARIADB_HOST"))
+                                    . ";port=" . ($$config["dbport"] ?: getenv("MARIADB_PORT")),
+                                $$config["dbuser"] ?: "webtrees-healthcheck",
+                                $$config["dbpass"],
+                                $$options
+                            );
+                        } catch (PDOException $$exception) {
+                            fwrite(STDERR, $$exception->getMessage());
+                            exit(in_array($$exception->getCode(), [2002, 2006, 2013], true) ? 1 : 0);
+                        }
+                    '
         depends_on:
             db:
                 condition: service_started

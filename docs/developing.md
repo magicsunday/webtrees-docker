@@ -179,7 +179,7 @@ Buildbox + application:
 | `make update-languages` | Resync the webtrees language files. |
 | `make apply-config` | Re-apply the webtrees configuration to an existing install. |
 | `make cache-clear` | Clear the webtrees cache directory. |
-| `make test` | Run the entrypoint state-machine tests on the host. |
+| `make test` | Run the entrypoint and database health check tests on the host. |
 | `make ci-test` | Run the checks of the `ci-test` workflow locally. Run it green before every commit. |
 
 Run `make help` for the full list.
@@ -239,9 +239,9 @@ Today's bundle:
 - `make ci-webtrees-patches` tests the code that the webtrees patches change,
   for every webtrees version in `dev/versions.json`. The patches that the
   manifest of the version references are applied first.
-- `make ci-entrypoint` — entrypoint state-machine integration tests
-  against the canonical published php image (tag resolved from
-  `dev/versions.json`).
+- `make ci-entrypoint` runs the entrypoint state-machine integration tests
+  and the health check of an external database, against the canonical
+  published php image (tag resolved from `dev/versions.json`).
 
 Every check of the aggregate has its own sub-target for fast iteration.
 Add new checks of the `ci-test` workflow to this aggregate (not as a

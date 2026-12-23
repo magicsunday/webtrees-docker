@@ -115,7 +115,7 @@ services:
                 admin_email=admin_email,
                 base_url=base_url,
             ) | indent(12) }}
-        {{ m.phpfpm_healthcheck() | indent(8) }}
+        {{ m.phpfpm_healthcheck(use_external_db) | indent(8) }}
         volumes:
             - secrets:/secrets:ro
             - app:/var/www/html
