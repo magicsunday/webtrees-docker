@@ -1191,6 +1191,33 @@ run_test \
     0
 
 # ──────────────────────────────────────────────────────────────────────
+# build/update-languages.sh
+# ──────────────────────────────────────────────────────────────────────
+
+# The git stub hangs in the subcommand that GIT_HANGS names. The timeout stub
+# keeps the real behavior and shortens the limit.
+cp scripts/build/update-languages.sh "$install_sandbox/scripts/build/"
+real_timeout=$(command -v timeout)
+stub timeout "shift; exec '$real_timeout' 1 \"\$@\""
+stub setfacl ''
+# shellcheck disable=SC2016  # expansions belong to the generated git stub
+stub git '[ "$1" != "${GIT_HANGS:-}" ] || exec sleep 20
+[ "$1" != clone ] || mkdir -p webtrees-languages/resources/lang/de
+[ "$1" != checkout ] || touch resources/lang/de/messages.po'
+languages_run="rm -rf '$install_sandbox/$install_data/../resources' && cd '$install_sandbox' && APP_DIR=\"\$PWD/app\" LOCAL_GROUP_NAME=staff"
+
+run_test \
+    "update-languages.sh: the language files arrive in the package" \
+    "$languages_run ./scripts/build/update-languages.sh && test -f app/vendor/fisharebest/webtrees/resources/lang/de/messages.po" \
+    0
+for git_step in clone checkout; do
+    run_test \
+        "update-languages.sh: a git $git_step that hangs ends the run" \
+        "$languages_run GIT_HANGS=$git_step ./scripts/build/update-languages.sh" \
+        1 "git $git_step failed or took longer than"
+done
+
+# ──────────────────────────────────────────────────────────────────────
 # tests/test-entrypoint.sh: two runs on one Docker host must not share the
 # tag of the php stand-in image, and each run removes only its own.
 # ──────────────────────────────────────────────────────────────────────

@@ -11,6 +11,7 @@ from __future__ import annotations
 import dataclasses
 import os
 import socket
+import subprocess
 import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -30,6 +31,7 @@ from webtrees_installer._byod_invariants import (
     external_db_host_error,
 )
 from webtrees_installer._cli_resolve import resolve_enforce_https
+from webtrees_installer._docker import DOCKER_LONG_TIMEOUT_S
 from webtrees_installer._io import atomic_write, read_env_file
 from webtrees_installer._term import Term
 from webtrees_installer.prereq import check_prerequisites, confirm_overwrite
@@ -501,7 +503,6 @@ def run_dev(
             )
         return 0
 
-    err_term = Term.for_stream(sys.stderr)
     # `--ignore-buildable` skips services with a `build:` block.
     # The dev compose has `build:` for `buildbox`, `buildbox-root`,
     # and `phpfpm` (locally-built dev images that don't exist in any
@@ -509,47 +510,59 @@ def run_dev(
     # `manifest unknown` and abort the wizard. Pullable images
     # (mariadb, browser, etc.) still fetch their latest tags.
     # Requires Compose v2.22+ (already required by check_prerequisites).
-    pull = _compose(["compose", "pull", "--ignore-buildable"], cwd=work_dir)
-    if pull.returncode != 0:
-        # Errors route to sys.stderr so a `docker run ... | grep error`
-        # in CI picks them up, matching how PrereqError / PromptError /
-        # StackError get surfaced by the CLI's outer handler.
-        print(
-            f"{err_term.error('error:')} docker compose pull failed: "
-            f"{pull.stderr.strip() or pull.stdout.strip()}",
-            file=sys.stderr,
-        )
+    # The second attempt covers a registry that fails for a moment.
+    if not _run_step(
+        "docker compose pull", ["compose", "pull", "--ignore-buildable"],
+        work_dir=work_dir, attempts=2,
+    ):
         return 4
 
     # Build the locally-buildable dev images explicitly before `compose
     # run` invokes one of them. `compose run` would build on-demand but
     # surfaces the build output as part of the run step, hiding image-
     # build failures behind the install-script output (issue #132).
-    build = _compose(["compose", "build"], cwd=work_dir)
-    if build.returncode != 0:
-        print(
-            f"{err_term.error('error:')} docker compose build failed: "
-            f"{build.stderr.strip() or build.stdout.strip()}",
-            file=sys.stderr,
-        )
+    if not _run_step("docker compose build", ["compose", "build"], work_dir=work_dir):
         return 4
 
-    install = _compose(
+    if not _run_step(
+        "composer install",
         ["compose", "run", "--rm", "-e", "COMPOSER_AUTH", "buildbox",
          "./scripts/build/install-application.sh"],
-        cwd=work_dir,
-    )
-    if install.returncode != 0:
-        print(
-            f"{err_term.error('error:')} composer install failed: "
-            f"{install.stderr.strip() or install.stdout.strip()}",
-            file=sys.stderr,
-        )
+        work_dir=work_dir,
+    ):
         return 4
 
     if stdout:
         _print_dev_banner(stdout=stdout, args=args)
     return 0
+
+
+def _run_step(label: str, args: list[str], *, work_dir: Path, attempts: int = 1) -> bool:
+    """Run one long docker step and report whether it succeeded.
+
+    A step that fails is repeated up to ``attempts`` runs, a step that never
+    returns is not, because it has used up its time already.
+
+    The error goes to stderr so a `docker run ... | grep error` in CI picks it
+    up, matching how PrereqError / PromptError / StackError get surfaced by the
+    CLI's outer handler.
+    """
+    detail = ""
+    for _ in range(attempts):
+        try:
+            result = _compose(args, cwd=work_dir, timeout=DOCKER_LONG_TIMEOUT_S)
+        except subprocess.TimeoutExpired as exc:
+            detail = (
+                f"timed out after {exc.timeout:g}s. A container of this step may "
+                "still be running, check `docker ps` before the next run."
+            )
+            break
+        if result.returncode == 0:
+            return True
+        detail = result.stderr.strip() or result.stdout.strip()
+
+    print(f"{Term.for_stream(sys.stderr).error('error:')} {label} failed: {detail}", file=sys.stderr)
+    return False
 
 
 def _detect_host_info() -> HostInfo:

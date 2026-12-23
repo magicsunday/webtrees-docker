@@ -14,13 +14,20 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+# Docker answers these commands at once unless the service hangs.
+DOCKER_COMMAND_TIMEOUT_S = 30.0
+
+# For commands that pull, build or install. The limit only has to end a hanging
+# run, so it leaves room for a first start over a slow line.
+DOCKER_LONG_TIMEOUT_S = 3600.0
+
 
 def run_docker(
     args: list[str],
     *,
     cwd: Path | None = None,
     check: bool = False,
-    timeout: float | None = None,
+    timeout: float = DOCKER_COMMAND_TIMEOUT_S,
     input: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run ``docker <args>`` and return the CompletedProcess.
@@ -37,6 +44,8 @@ def run_docker(
                  the default ``False`` returns it so the caller can branch
                  on ``returncode`` + ``stderr``.
     ``timeout``  Seconds before a wedged daemon raises ``TimeoutExpired``.
+                 That ends the docker client only, a container it started
+                 can go on running.
     ``input``    String fed to the command's stdin (e.g. a secret piped
                  into a ``docker run -i`` helper).
     """

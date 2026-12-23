@@ -536,11 +536,12 @@ def test_run_dev_invokes_compose_pull_and_install(
 def test_run_dev_fails_cleanly_when_compose_pull_breaks(
     tmp_path: Path, silence_dev_runtime
 ) -> None:
-    """Pull fails with rc=1 + stderr → exit 4 (build / install branches never run)."""
+    """A pull that fails twice → exit 4 (build / install branches never run)."""
     import subprocess as _sp
     from webtrees_installer.dev_flow import run_dev
 
     silence_dev_runtime.side_effect = [
+        _sp.CompletedProcess(args=[], returncode=1, stdout="", stderr="pull error"),
         _sp.CompletedProcess(args=[], returncode=1, stdout="", stderr="pull error"),
     ]
     args = _args(work_dir=tmp_path)
@@ -549,7 +550,58 @@ def test_run_dev_fails_cleanly_when_compose_pull_breaks(
 
     assert exit_code == 4
     invocations = [c.args[0] for c in silence_dev_runtime.call_args_list]
-    assert invocations == [["compose", "pull", "--ignore-buildable"]]
+    assert invocations == [["compose", "pull", "--ignore-buildable"]] * 2
+
+
+def test_run_dev_goes_on_when_the_second_pull_succeeds(
+    tmp_path: Path, silence_dev_runtime
+) -> None:
+    """A registry that fails once does not end the run."""
+    import subprocess as _sp
+    from webtrees_installer.dev_flow import run_dev
+
+    done = _sp.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
+    silence_dev_runtime.side_effect = [
+        _sp.CompletedProcess(args=[], returncode=1, stdout="", stderr="502 Bad Gateway"),
+        done,  # pull
+        done,  # build
+        done,  # install
+    ]
+
+    assert run_dev(_args(work_dir=tmp_path), stdin=StringIO(), stdout=StringIO()) == 0
+    assert silence_dev_runtime.call_count == 4
+
+
+@pytest.mark.parametrize(
+    ("finished", "step"),
+    [(0, "docker compose pull"), (1, "docker compose build"), (2, "composer install")],
+    ids=["pull", "build", "install"],
+)
+def test_run_dev_names_the_step_that_never_returns(
+    tmp_path: Path, silence_dev_runtime, capsys: pytest.CaptureFixture[str],
+    finished: int, step: str,
+) -> None:
+    """A step that hangs ends the run with exit 4 like a step that fails. It is
+    not repeated, and the message names the step and not its arguments."""
+    import subprocess as _sp
+    from webtrees_installer._docker import DOCKER_LONG_TIMEOUT_S
+    from webtrees_installer.dev_flow import run_dev
+
+    done = _sp.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
+    silence_dev_runtime.side_effect = [
+        *[done] * finished,
+        _sp.TimeoutExpired(["docker", "fixture-value"], DOCKER_LONG_TIMEOUT_S),
+    ]
+
+    assert run_dev(_args(work_dir=tmp_path), stdin=StringIO(), stdout=StringIO()) == 4
+    error = capsys.readouterr().err
+    assert f"{step} failed: timed out after" in error
+    assert "fixture-value" not in error
+    assert silence_dev_runtime.call_count == finished + 1
+    assert all(
+        call.kwargs["timeout"] == DOCKER_LONG_TIMEOUT_S
+        for call in silence_dev_runtime.call_args_list
+    )
 
 
 def test_run_dev_fails_cleanly_when_install_breaks(
