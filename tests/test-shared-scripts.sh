@@ -1302,6 +1302,49 @@ run_test "smoke: accepts the setup wizard from the verified 2.1 stack" \
     0 "Verified running"
 
 # ──────────────────────────────────────────────────────────────────────
+# scripts/workflow/audit-bundled-packages.sh
+# ──────────────────────────────────────────────────────────────────────
+
+reset_stubs
+audit_log="$stub_dir/audit.log"
+php_84_digest=$(sed -n 's/^8\.4=//p' dev/php_digests.lock)
+
+# Records every call of docker. AUDIT_FAIL names the docker command that fails.
+stub docker "printf '%s\n' \"\$*\" >> '$audit_log'; [ \"\$1\" != \"\${AUDIT_FAIL:-}\" ]"
+
+run_test "audit: accepts a cell without an open advisory" \
+    "./scripts/workflow/audit-bundled-packages.sh core 2.2.6 8.4" \
+    0
+run_test "audit: builds the core stage for the exact releases of the cell" \
+    "grep '^build ' '$audit_log' | grep -- '--target webtrees-build ' | grep -- '--build-arg PHP_VERSION=8.4 ' | grep -- '--build-arg WEBTREES_VERSION=2.2.6 '" \
+    0 "PHP_DIGEST_REF=@$php_84_digest "
+run_test "audit: audits the lock file of the image that it built" \
+    "tag=\$(sed -nE 's/^build .*--tag ([^ ]+).*/\\1/p' '$audit_log'); grep '^run ' '$audit_log' | grep -- '--workdir /opt/webtrees-dist/html ' | grep -F -- \"\$tag composer audit --locked\"" \
+    0
+
+: > "$audit_log"
+run_test "audit: builds the full stage for the full edition" \
+    "./scripts/workflow/audit-bundled-packages.sh full 2.1.27 8.3 && cat '$audit_log'" \
+    0 "target webtrees-build-full "
+run_test "audit: fails on an open advisory" \
+    "AUDIT_FAIL=run ./scripts/workflow/audit-bundled-packages.sh core 2.2.6 8.4" \
+    1
+
+: > "$audit_log"
+run_test "audit: fails when the stage does not build" \
+    "AUDIT_FAIL=build ./scripts/workflow/audit-bundled-packages.sh core 2.2.6 8.4" \
+    1
+run_test "audit: audits nothing after a failed build" \
+    "! grep '^run ' '$audit_log'" \
+    0
+run_test "audit: rejects an unknown edition" \
+    "./scripts/workflow/audit-bundled-packages.sh demo 2.2.6 8.4" \
+    1 "::error::unexpected edition: demo"
+run_test "audit: rejects a PHP minor without a pinned digest" \
+    "./scripts/workflow/audit-bundled-packages.sh core 2.2.6 7.4" \
+    1 "::error::dev/php_digests.lock has no entry for PHP 7.4"
+
+# ──────────────────────────────────────────────────────────────────────
 # Summary
 # ──────────────────────────────────────────────────────────────────────
 
