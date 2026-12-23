@@ -101,6 +101,9 @@ services:
             - WT_SMTP_AUTH_PASSWORD
             - WT_SMTP_AUTH_PASSWORD_FILE
             - WT_SMTP_SSL
+        # Liveness only, so that the browser setup can start. The nginx probe of
+        # the login page is the readiness signal. compose.external.yaml adds
+        # the check of an external database.
         healthcheck:
             test: ["CMD-SHELL", "pgrep php-fpm > /dev/null || exit 1"]
             interval: 5s

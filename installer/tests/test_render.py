@@ -945,6 +945,24 @@ def standalone_external_db(catalog: Catalog) -> RenderInput:
     )
 
 
+def test_render_external_db_probes_the_database(
+    tmp_path: Path, standalone_external_db: RenderInput, validated_repo_root: Path,
+) -> None:
+    """php-fpm is healthy only with a reachable external database, and nginx waits for that.
+
+    `tests/test-external-db-health.sh` runs the probe of `compose.external.yaml`,
+    so the rendered one has to be the same.
+    """
+    render_files(input_model=standalone_external_db, target_dir=tmp_path)
+
+    services = yaml.safe_load((tmp_path / "compose.yaml").read_text())["services"]
+    override = yaml.safe_load((validated_repo_root / "compose.external.yaml").read_text())
+    probe = services["phpfpm"]["healthcheck"]["test"]
+    assert "new PDO(" in probe[1]
+    assert probe == override["services"]["phpfpm"]["healthcheck"]["test"]
+    assert services["nginx"]["depends_on"]["phpfpm"]["condition"] == "service_healthy"
+
+
 def test_render_external_db_drops_bundled_db_service(
     tmp_path: Path, standalone_external_db: RenderInput,
 ) -> None:
@@ -1179,6 +1197,8 @@ def test_render_sqlite_drops_db_service(
 
     # No db service, no database volume.
     assert "db" not in compose["services"]
+    assert "pgrep" in compose["services"]["phpfpm"]["healthcheck"]["test"][1]
+    assert "PDO" not in compose["services"]["phpfpm"]["healthcheck"]["test"][1]
     assert "database" not in (compose.get("volumes") or {})
 
     # phpfpm env: SQLITE_DBNAME set (basename — webtrees resolves to
@@ -1205,6 +1225,8 @@ def test_render_mariadb_keeps_db_service(
 
     assert compose["services"]["db"]["image"].startswith("mariadb:")
     assert "database" in compose["volumes"]
+    assert "pgrep" in compose["services"]["phpfpm"]["healthcheck"]["test"][1]
+    assert "PDO" not in compose["services"]["phpfpm"]["healthcheck"]["test"][1]
     phpfpm_env = compose["services"]["phpfpm"]["environment"]
     assert phpfpm_env["MARIADB_HOST"] == "db"
     assert "SQLITE_DBNAME" not in phpfpm_env

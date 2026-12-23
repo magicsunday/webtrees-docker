@@ -29,6 +29,8 @@ admin user. Once written, the entrypoint drops a marker file
 bootstrap on every subsequent start — editing the matching `.env`
 value and restarting the container has **no effect** on the running
 stack. Rows tagged `(first-boot only)` below carry this semantic.
+With an external database the health check of phpfpm reads
+`MARIADB_HOST` and `MARIADB_PORT` as well until `config.ini.php` exists.
 
 To re-apply a first-boot-only variable, the operator must wipe the
 marker so the bootstrap re-runs:
@@ -74,7 +76,7 @@ boot), so it does not carry the first-boot tag.
 | `APP_PORT` | compose default `28080` (in `compose.publish.yaml`); installer wizard default lives in `installer/webtrees_installer/flow.py` | `compose.publish.yaml` | Host port nginx binds when the publish overlay is active. The 28k range stays out of the 80/8080 drive-by-scan band. |
 | `PMA_PORT` | compose default `50011` (in `compose.development.yaml`) | `compose.development.yaml` | Host port the phpMyAdmin overlay binds (dev-mode only). `compose.pma.yaml` only sets an in-container `PMA_PORT` for phpMyAdmin to use as the DB port; that's a different knob. |
 | `MARIADB_HOST` | compose substitution defaults to `db` (the bundled service) | `compose.yaml`, `compose.external.yaml`, `compose.pma.yaml`, `rootfs/docker-entrypoint.sh` | DB hostname (first-boot only); also overloaded as the external Docker network name when `compose.external.yaml` is in the chain. |
-| `MARIADB_PORT` | compose default `3306` | `compose.yaml`, `compose.pma.yaml`, `rootfs/docker-entrypoint.sh` | DB port (first-boot only). |
+| `MARIADB_PORT` | compose default `3306` | `compose.yaml`, `compose.external.yaml`, `compose.pma.yaml`, `rootfs/docker-entrypoint.sh` | DB port (first-boot only). |
 | `MARIADB_DATABASE` | `webtrees` | `compose.yaml`, `rootfs/docker-entrypoint.sh` | DB name (first-boot only). |
 | `MARIADB_USER` | `webtrees` | `compose.yaml`, `rootfs/docker-entrypoint.sh` | App DB user (first-boot only). |
 | `MARIADB_PASSWORD` | none | `compose.yaml`, `rootfs/docker-entrypoint.sh` | App DB password (first-boot only). Plaintext source; combine with `MARIADB_PASSWORD_FILE` for file-backed secrets. |

@@ -29,7 +29,7 @@ CI_IMAGE_NODE     := node:24-alpine
 # official jq image.
 CI_IMAGE_JQ       := ghcr.io/jqlang/jq:1.8.2@sha256:b9c68867e5766576263a222e91db3de422d802069c7af70440e667a95344e486
 
-# yq CLI for the compose files in ci-healthcheck-lockstep.
+# yq CLI for checks and tests that read a compose file.
 CI_IMAGE_YQ       := mikefarah/yq:4.55.1@sha256:fa87b3ad7c976c0bed64906caf15d7038da29b47d70259a613aa7694de6dc71b
 
 # Hadolint (Dockerfile lint). Pinned to a release, because a new release

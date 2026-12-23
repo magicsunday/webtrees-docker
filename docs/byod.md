@@ -102,6 +102,15 @@ configured port, runs the webtrees schema migration against the
 pre-created database, and (if `--admin-bootstrap` was passed)
 creates the initial admin user.
 
+The health check of phpfpm connects to the external server, and
+`docker compose up` starts nginx only once that server answers. A
+refused login counts as an answer, so the setup in the browser stays
+possible. Before the setup the check uses `EXTERNAL_DB_HOST` and
+`EXTERNAL_DB_PORT` with the user name `webtrees-healthcheck` and no
+password, so the external server can log refused logins of that user.
+After the setup it uses the connection and TLS settings of
+`config.ini.php`, as webtrees does.
+
 ### Failure modes
 
 | Symptom | Likely cause | Fix |
@@ -111,6 +120,7 @@ creates the initial admin user.
 | `External DB <host>:<port> refused the connection` | Wrong port, or service bound only to localhost / a different network | Re-check the external server's `bind-address` and `port`. |
 | `--external-db-password-file path does not exist` | Typo in path, or running the installer from a directory that doesn't share the file | Use an absolute path; verify with `ls -l`. |
 | `--external-db-password-file is empty` | File was created but the password was never written, or trailing-newline-only | `cat <path> \| wc -c` — must be > 0. Re-write without a trailing newline. |
+| phpfpm stays `unhealthy` and nginx does not start | External server stopped or unreachable, or its TLS connection fails | `docker inspect --format '{{json .State.Health.Log}}' "$(docker compose ps -q phpfpm)"` shows the error of the last checks. Run `docker compose up -d` again once the server answers. |
 | phpfpm logs `Access denied for user 'webtrees'@'<host>'` | Password wrong, or user not granted from this host | Re-check the password file; re-run the `GRANT` snippet with the actual host filter. |
 | phpfpm logs `Unknown database 'webtrees'` | Database not pre-created | Run the `CREATE DATABASE` line above on the external server, then `docker compose restart phpfpm`. |
 
