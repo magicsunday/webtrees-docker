@@ -4,6 +4,8 @@
 # The caller sets errexit, nounset and pipefail.
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." >/dev/null && pwd)
+# shellcheck source=scripts/lib/images.env
+source "$repo/scripts/lib/images.env"
 worktree_parent=$(mktemp -d)
 worktree="${worktree_parent}/lockstep"
 

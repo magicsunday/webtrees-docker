@@ -38,3 +38,15 @@ if [ "$mk_pairs" != "$env_pairs" ]; then
     printf '%s\n' "$env_pairs" >&2
     exit 1
 fi
+
+# The Python image follows the patch releases of its minor on purpose, the
+# reason is at its pin in Make/images.mk.
+floating=$(grep -Ev \
+    -e '^CI_IMAGE_PYTHON=' \
+    -e ':v?[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$' \
+    <<<"$mk_pairs" || true)
+if [ -n "$floating" ]; then
+    echo "::error::CI images without a release tag and a sha256 digest in $mk and $env:" >&2
+    printf '%s\n' "$floating" >&2
+    exit 1
+fi

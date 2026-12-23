@@ -21,7 +21,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib/lockstep.sh"
 # PHP set per minor disagrees: versions.json keeps the 2.2.x 8.3 row
 # but `.supported["2.2"]` is trimmed to 8.4 + 8.5.
 echo "Setting up: php-versions.json drops 8.3 for 2.2 but versions.json keeps the row"
-docker run --rm -v "$worktree/dev:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     -c '.supported["2.2"] = ["8.4", "8.5"]' php-versions.json > "$worktree/dev/php-versions.json.new"
 mv "$worktree/dev/php-versions.json.new" "$worktree/dev/php-versions.json"
 assert_lockstep_fails \
@@ -35,7 +35,7 @@ restore_worktree
 # produce this state, but a hand-edit could; the lockstep catches
 # both directions.
 echo "Setting up: versions.json gains a 9.0 row for 2.2, php-versions.json unchanged"
-docker run --rm -v "$worktree/dev:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     -c '. + [{"webtrees":"2.2.6","php":"9.0","tags":[]}]' versions.json > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
 assert_lockstep_fails \
@@ -48,7 +48,7 @@ restore_worktree
 # `.supported` entry. The cron's fan-out would never produce this
 # state, but a hand-edit could.
 echo "Setting up: versions.json carries 2.3.0 rows, php-versions.json has no 2.3 key"
-docker run --rm -v "$worktree/dev:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     -c '. + [{"webtrees":"2.3.0","php":"8.4","tags":[]},{"webtrees":"2.3.0","php":"8.5","tags":[]}]' \
     versions.json > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
@@ -63,7 +63,7 @@ restore_worktree
 # entry). The cron's fan-out would then never emit rows for it,
 # making it impossible to ever recover the branch.
 echo "Setting up: php-versions.json has orphan 2.0 key, versions.json has no 2.0 rows"
-docker run --rm -v "$worktree/dev:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     -c '.supported["2.0"] = ["8.3"]' php-versions.json > "$worktree/dev/php-versions.json.new"
 mv "$worktree/dev/php-versions.json.new" "$worktree/dev/php-versions.json"
 assert_lockstep_fails \
@@ -263,11 +263,11 @@ restore_worktree
 # the `.` would silently lump 2.10.x rows into the 2.1 bucket and
 # fail per-minor PHP-set equality unpredictably.
 echo "Setting up: versions.json + php-versions.json carry both 2.1 and 2.10 minors"
-docker run --rm -v "$worktree/dev:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     -c '.supported["2.10"] = ["8.5"]' php-versions.json \
     > "$worktree/dev/php-versions.json.new"
 mv "$worktree/dev/php-versions.json.new" "$worktree/dev/php-versions.json"
-docker run --rm -v "$worktree/dev:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     -c '. + [{"webtrees":"2.10.0","php":"8.5","tags":[]}]' versions.json \
     > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
