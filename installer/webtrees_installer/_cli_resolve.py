@@ -50,7 +50,8 @@ def resolve_enforce_https(
          (e.g. ``--no-https`` → False). Anything other than ``None``
          wins outright.
       2. ``env_value`` — the value carried by an existing ``.env`` on
-         a re-render. Parsed case-insensitively against ``"TRUE"``.
+         a re-render. Parsed case-insensitively against ``"TRUE"``,
+         without the quotes or the trailing comment of a hand edit.
       3. Smart default keyed on ``proxy_mode``:
            * ``standalone`` → ``False``. No upstream TLS terminator is
              in scope; defaulting True would emit a 301 to
@@ -79,5 +80,5 @@ def resolve_enforce_https(
     if cli_value is not None:
         return cli_value
     if env_value is not None:
-        return env_value.strip().upper() == "TRUE"
+        return env_value.partition("#")[0].strip().strip("'\"").upper() == "TRUE"
     return proxy_mode != "standalone"

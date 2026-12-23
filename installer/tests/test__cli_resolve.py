@@ -51,18 +51,21 @@ def test_resolve_enforce_https_cli_value_wins_outright(cli_value: bool) -> None:
         ("TRUE", True),
         ("true", True),
         ("  True  ", True),
+        ('"TRUE"', True),
+        ("'TRUE'", True),
+        ("TRUE # Caddy terminates TLS", True),
         ("FALSE", False),
         ("false", False),
         ("anything-else", False),
         ("", False),
     ],
 )
-def test_resolve_enforce_https_env_parsed_case_insensitive(
+def test_resolve_enforce_https_reads_a_hand_edited_env_value(
     env_value: str, expected: bool,
 ) -> None:
     """With no CLI override, an existing .env's ENFORCE_HTTPS value drives
-    the result. Anything other than case-insensitive 'TRUE' resolves to
-    False — matches the runtime entrypoint's parse policy.
+    the result. Case, surrounding quotes and a trailing comment do not
+    matter, and every value other than TRUE resolves to False.
 
     proxy_mode here would otherwise force the result; the env-value
     branch must short-circuit *before* the smart default kicks in."""

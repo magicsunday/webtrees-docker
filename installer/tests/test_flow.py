@@ -466,6 +466,69 @@ def test_run_standalone_allows_no_https_when_standalone_chosen_at_prompt(
     assert "ENFORCE_HTTPS=FALSE" in (tmp_path / ".env").read_text()
 
 
+@pytest.mark.parametrize(
+    ("proxy_mode", "enforce_https", "existing", "expected"),
+    [
+        pytest.param("standalone", None, "TRUE", "TRUE", id="standalone keeps the redirect"),
+        pytest.param("standalone", None, "FALSE", "FALSE", id="standalone keeps plain HTTP"),
+        pytest.param("standalone", False, "TRUE", "FALSE", id="the flag wins"),
+        pytest.param("traefik", None, "FALSE", "TRUE", id="traefik ignores the file"),
+    ],
+)
+def test_run_standalone_resolves_enforce_https_against_the_existing_env(
+    tmp_path: Path,
+    proxy_mode: str,
+    enforce_https: bool | None,
+    existing: str,
+    expected: str,
+) -> None:
+    """A repeated run keeps the HTTPS redirect the operator switched on.
+
+    A FALSE in the file can stem from the standalone default, so a move to
+    Traefik does not take it over.
+    """
+    (tmp_path / ".env").write_text(f"APP_PORT=8080\nENFORCE_HTTPS={existing}\n")
+    args = _args(
+        work_dir=tmp_path,
+        proxy_mode=proxy_mode,
+        enforce_https=enforce_https,
+        domain="webtrees.example.com" if proxy_mode == "traefik" else None,
+    )
+    with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE):
+        assert run_standalone(args, stdin=StringIO(), stdout=StringIO()) == 0
+
+    lines = (tmp_path / ".env").read_text().splitlines()
+    assert f"ENFORCE_HTTPS={expected}" in lines
+
+
+def test_run_standalone_reads_past_an_env_in_another_encoding(tmp_path: Path) -> None:
+    """The standalone flow copies no text of the file, so a foreign byte in a
+    comment does not stop it."""
+    (tmp_path / ".env").write_bytes("# für Müller\nENFORCE_HTTPS=TRUE\n".encode("latin-1"))
+    args = _args(work_dir=tmp_path, proxy_mode="standalone", enforce_https=None)
+    with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE):
+        assert run_standalone(args, stdin=StringIO(), stdout=StringIO()) == 0
+
+    assert "ENFORCE_HTTPS=TRUE" in (tmp_path / ".env").read_text().splitlines()
+
+
+def test_run_standalone_keeps_enforce_https_when_standalone_is_chosen_at_the_prompt(
+    tmp_path: Path,
+) -> None:
+    """Without --proxy the mode comes from the prompt, and the file counts there as well."""
+    (tmp_path / ".env").write_text("ENFORCE_HTTPS=TRUE\n")
+    args = _args(
+        work_dir=tmp_path, interactive=True, proxy_mode=None, enforce_https=None,
+    )
+    with patch(
+        "webtrees_installer.flow.ask_choice",
+        side_effect=["full", "standalone"],
+    ), patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE):
+        assert run_standalone(args, stdin=StringIO("y\n"), stdout=StringIO()) == 0
+
+    assert "ENFORCE_HTTPS=TRUE" in (tmp_path / ".env").read_text().splitlines()
+
+
 def test_run_standalone_allows_default_enforce_https_when_traefik_chosen_at_prompt(
     tmp_path: Path,
 ) -> None:

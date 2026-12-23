@@ -30,7 +30,7 @@ from webtrees_installer._byod_invariants import (
     external_db_host_error,
 )
 from webtrees_installer._cli_resolve import resolve_enforce_https
-from webtrees_installer._io import atomic_write
+from webtrees_installer._io import atomic_write, read_env_file
 from webtrees_installer._term import Term
 from webtrees_installer.prereq import check_prerequisites, confirm_overwrite
 from webtrees_installer.prompts import PromptError, ask_secret, ask_text, ask_yesno
@@ -458,7 +458,7 @@ def run_dev(
     # derived from `args.proxy_mode` (the CLI placeholder, typically
     # "standalone"), and a subsequent operator choice of "Traefik" at
     # the use_traefik prompt would land with the wrong default.
-    existing = _parse_env(work_dir / ".env")
+    existing = read_env_file(work_dir / ".env")
     if not args.interactive:
         args = dataclasses.replace(
             args,
@@ -574,19 +574,6 @@ def _detect_host_info() -> HostInfo:
     except OSError:
         pass
     return HostInfo(uid=uid, username=username, primary_ip=primary_ip, work_dir=work_dir)
-
-
-def _parse_env(path: Path) -> dict[str, str]:
-    """Best-effort .env reader for prompt defaults."""
-    if not path.is_file():
-        return {}
-    out: dict[str, str] = {}
-    for line in path.read_text().splitlines():
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, _, value = line.partition("=")
-        out[key.strip()] = value.strip()
-    return out
 
 
 # Test-patch seam kept as a thin alias so existing test patches on
