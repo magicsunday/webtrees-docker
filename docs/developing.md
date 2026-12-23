@@ -71,7 +71,10 @@ any point with the same value to roll the change without touching the
 DB.
 
 Use `./switch standalone` to flip back to the self-host stack for
-browser testing without losing your dev DB creds.
+browser testing without losing your dev DB creds. The switch keeps
+`ENFORCE_HTTPS` from `.env`. With `TRUE`, the value of a fresh dev setup
+behind Traefik, the self-host stack redirects to HTTPS. Set it to `FALSE`
+before the switch to open that stack directly in the browser.
 
 ### Iterating on entrypoint or nginx config
 

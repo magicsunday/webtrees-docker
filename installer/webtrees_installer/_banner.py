@@ -115,8 +115,8 @@ def print_standalone_http_security_note(
     other branch, where HTTPS is off and the stack serves plaintext on
     the chosen port. Symmetric banner coverage keeps operators aware of
     the trade-off they're inheriting (logins + session cookies travel
-    cleartext on the LAN — safe on a trusted home network, sketchy on
-    shared Wi-Fi).
+    cleartext on the LAN, which is safe on a trusted home network and
+    sketchy on shared Wi-Fi).
     """
     print(
         f"  {term.warning('!')} HTTPS is off — logins and session "

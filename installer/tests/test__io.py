@@ -1,7 +1,7 @@
-"""Tests for the shared atomic-write helpers.
+"""Tests for the shared filesystem helpers.
 
-The whole reason `_io` exists is the crash-safety contract: a follow-up
-`docker compose ...` must never see a half-written file. These tests pin
+The write helpers carry the crash-safety contract: a follow-up
+`docker compose ...` must never see a half-written file. The tests pin
 that contract directly instead of relying on the renderers' indirect
 coverage.
 """
