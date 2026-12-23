@@ -1652,3 +1652,62 @@ def test_run_standalone_advises_a_repeated_import_that_keeps_the_configuration(
         f"with the options of this installation plus {flags}. "
         "That run writes `.env` anew, so repeat the changes made there."
     ) in out.getvalue()
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "http://nas.local:28080",
+        "https://trees.example.org/family/",
+        "http://192.0.2.10:28080",
+        "http://[2001:db8::1]:28080",
+    ],
+)
+def test_run_standalone_renders_the_given_base_url(tmp_path: Path, base_url: str) -> None:
+    """The entrypoint gets the address exactly as the operator gave it."""
+    args = _args(work_dir=tmp_path, base_url=base_url)
+
+    with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE):
+        assert run_standalone(args, stdin=StringIO(""), stdout=StringIO()) == 0
+
+    compose = yaml.safe_load((tmp_path / "compose.yaml").read_text())
+    assert compose["services"]["phpfpm"]["environment"]["WEBTREES_BASE_URL"] == base_url
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        pytest.param({"base_url": ""}, "not a usable address", id="empty"),
+        pytest.param({"base_url": "nas.local:28080"}, "not a usable address", id="no-scheme"),
+        pytest.param({"base_url": "ftp://nas.local"}, "not a usable address", id="other-scheme"),
+        pytest.param({"base_url": "http:///family"}, "not a usable address", id="no-host"),
+        pytest.param({"base_url": "http://nas.local:0"}, "not a usable address", id="port-zero"),
+        pytest.param({"base_url": "http://nas.local:65536"}, "not a usable address", id="port-too-high"),
+        pytest.param({"base_url": "http://user@nas.local"}, "not a usable address", id="credentials"),
+        pytest.param({"base_url": "http://nas.local/?a=b"}, "not a usable address", id="query"),
+        pytest.param({"base_url": "http://nas.local/${HOME}"}, "not a usable address", id="compose-variable"),
+        pytest.param({"base_url": 'http://nas.local/"'}, "not a usable address", id="yaml-quote"),
+        pytest.param({"base_url": "http://nas.local/a b"}, "not a usable address", id="space"),
+        pytest.param({"base_url": "http://nas.local\n"}, "not a usable address", id="newline"),
+        pytest.param(
+            {"base_url": "http://nas.local", "proxy_mode": "traefik", "domain": "trees.example.org"},
+            "comes from --domain", id="traefik",
+        ),
+        pytest.param({"base_url": "http://nas.local", "admin_bootstrap": False}, "automatic admin user", id="no-admin"),
+    ],
+)
+def test_run_standalone_refuses_a_base_url_it_cannot_use(
+    tmp_path: Path, overrides: dict[str, object], message: str,
+) -> None:
+    """The refusal comes before a volume is touched or a file is written."""
+    args = _args(work_dir=tmp_path, **overrides)
+
+    with (
+        patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE),
+        patch("webtrees_installer.flow._handle_surviving_volumes") as volumes,
+        pytest.raises(PromptError, match=message),
+    ):
+        run_standalone(args, stdin=StringIO(""), stdout=StringIO())
+
+    volumes.assert_not_called()
+    assert not (tmp_path / "compose.yaml").exists()
