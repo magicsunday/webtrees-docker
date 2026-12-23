@@ -143,6 +143,8 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
         vendor/fisharebest/webtrees/app/Services/UpgradeService.php \
  && grep -q "Invalid census" \
         vendor/fisharebest/webtrees/app/Module/CensusAssistantModule.php \
+ && grep -q "An empty body would become a non-empty stream" \
+        vendor/fisharebest/webtrees/app/Http/Middleware/CompressResponse.php \
  # The patches add-vendor-module-service.patch and skip-cached-family-members.patch
  # are referenced only from the 2.2 manifests.
  && case "${WEBTREES_VERSION}" in \
@@ -268,6 +270,8 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
         vendor/fisharebest/webtrees/app/Services/UpgradeService.php \
  && grep -q "Invalid census" \
         vendor/fisharebest/webtrees/app/Module/CensusAssistantModule.php \
+ && grep -q "An empty body would become a non-empty stream" \
+        vendor/fisharebest/webtrees/app/Http/Middleware/CompressResponse.php \
  && case "${WEBTREES_VERSION}" in \
         2.2.*) \
             test -f vendor/fisharebest/webtrees/app/Services/Composer/VendorModuleService.php \
