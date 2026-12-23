@@ -54,6 +54,7 @@ def test_resolve_enforce_https_cli_value_wins_outright(cli_value: bool) -> None:
         ('"TRUE"', True),
         ("'TRUE'", True),
         ("TRUE # Caddy terminates TLS", True),
+        ('"TRUE" # Caddy terminates TLS', True),
         ("FALSE", False),
         ("false", False),
         ("anything-else", False),

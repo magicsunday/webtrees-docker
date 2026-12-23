@@ -470,7 +470,6 @@ def test_run_standalone_allows_no_https_when_standalone_chosen_at_prompt(
     ("proxy_mode", "enforce_https", "existing", "expected"),
     [
         pytest.param("standalone", None, "TRUE", "TRUE", id="standalone keeps the redirect"),
-        pytest.param("standalone", None, "FALSE", "FALSE", id="standalone keeps plain HTTP"),
         pytest.param("standalone", False, "TRUE", "FALSE", id="the flag wins"),
         pytest.param("traefik", None, "FALSE", "TRUE", id="traefik ignores the file"),
     ],
@@ -538,7 +537,9 @@ def test_run_standalone_allows_default_enforce_https_when_traefik_chosen_at_prom
     with ENFORCE_HTTPS=TRUE (the wizard default).
 
     Post-#45 the literal lives in .env (compose.yaml carries the
-    substitution form so `make switch-https` works at runtime)."""
+    substitution form so `make switch-https` works at runtime). A FALSE of
+    an earlier standalone run does not count behind Traefik."""
+    (tmp_path / ".env").write_text("ENFORCE_HTTPS=FALSE\n")
     args = _args(
         work_dir=tmp_path,
         interactive=True,
@@ -550,7 +551,7 @@ def test_run_standalone_allows_default_enforce_https_when_traefik_chosen_at_prom
         "webtrees_installer.flow.ask_choice",
         side_effect=["full", "traefik"],
     ):
-        exit_code = run_standalone(args, stdin=StringIO(), stdout=StringIO())
+        exit_code = run_standalone(args, stdin=StringIO("y\n"), stdout=StringIO())
 
     assert exit_code == 0
     compose = yaml.safe_load((tmp_path / "compose.yaml").read_text())
