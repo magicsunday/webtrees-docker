@@ -29,7 +29,7 @@ from webtrees_installer._byod_invariants import (
 )
 from webtrees_installer._cli_resolve import resolve_enforce_https
 from webtrees_installer._db_probe import probe_external_db
-from webtrees_installer._docker import run_docker
+from webtrees_installer._docker import DOCKER_LONG_TIMEOUT_S, run_docker
 from webtrees_installer._io import read_env_file
 from webtrees_installer._progress import ProgressReporter
 from webtrees_installer._term import Term
@@ -1054,14 +1054,15 @@ def _list_surviving_volumes(work_dir: Path) -> list[str]:
             ],
             check=True,
         )
-    except (subprocess.CalledProcessError, OSError) as exc:
-        # Catch both classes of failure:
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
+        # Catch every class of failure:
         #   * CalledProcessError — docker ran but returned non-zero
         #     (daemon down, permission denied on the socket, filter
         #     syntax reshaped on a future CLI version).
+        #   * TimeoutExpired — the daemon does not answer.
         #   * OSError (incl. FileNotFoundError / PermissionError) —
         #     subprocess never executed docker at all (binary missing
-        #     from PATH, exec bit dropped). Surface both as PrereqError
+        #     from PATH, exec bit dropped). Surface them as PrereqError
         #     so cli.py's _run_with_exit_codes translates them into a
         #     clean exit 2 with the underlying detail instead of a bare
         #     Python traceback.
@@ -1091,8 +1092,11 @@ def _wipe_volumes(volumes: list[str]) -> None:
             run_docker(
                 ["volume", "rm", "-f", volume],
                 check=True,
+                # Docker answers once the files are deleted, which takes a
+                # while for a large media volume on a slow disk.
+                timeout=DOCKER_LONG_TIMEOUT_S,
             )
-        except (subprocess.CalledProcessError, OSError) as exc:
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
             # Common case: the volume is still mounted by another stack
             # sharing the project-name prefix. Daemon-down / docker-
             # missing also lands here. Record and keep going.
@@ -1455,6 +1459,9 @@ _FRONT_CONTROLLER = "/var/www/html/public/index.php"
 _PHPFPM_SEED_TIMEOUT_S = 60
 _PHPFPM_SEED_POLL_INTERVAL_S = 2
 
+# Each step works on the small generated tree, so only a hanging one reaches it.
+_DEMO_IMPORT_TIMEOUT_S = 900.0
+
 
 def _wait_for_phpfpm_seed(*, work_dir: Path) -> None:
     """Poll until the front controller exists inside the phpfpm
@@ -1468,9 +1475,12 @@ def _wait_for_phpfpm_seed(*, work_dir: Path) -> None:
     probe = ["compose", "exec", "-T", "phpfpm",
              "test", "-f", _FRONT_CONTROLLER]
     while True:
-        result = run_docker(probe, cwd=work_dir)
-        if result.returncode == 0:
-            return
+        try:
+            if run_docker(probe, cwd=work_dir).returncode == 0:
+                return
+        except subprocess.TimeoutExpired:
+            # Counts as "not there yet", the deadline below ends the wait.
+            pass
         if time.monotonic() >= deadline:
             raise StackError(
                 f"phpfpm did not finish seeding /var/www/html within "
@@ -1502,7 +1512,14 @@ def _import_demo_tree(*, work_dir: Path, gedcom_path: Path) -> bool:
         [*as_www_data, f"php {_FRONT_CONTROLLER} tree-import demo /tmp/demo.ged"],
     ]
     for step in import_steps:
-        result = run_docker(step, cwd=work_dir)
+        try:
+            result = run_docker(step, cwd=work_dir, timeout=_DEMO_IMPORT_TIMEOUT_S)
+        except subprocess.TimeoutExpired as exc:
+            raise StackError(
+                f"demo-tree import step {_extract_subprocess_detail(exc)}: "
+                f"{shlex.join(['docker', *step])}\n"
+                "The command may still be running in the phpfpm container."
+            ) from exc
         if result.returncode != 0:
             # webtrees 2.2.6 leaves refusing a second create to the database.
             # A release whose command finds the tree prints its own error.

@@ -13,6 +13,7 @@ import pytest
 import yaml
 
 from webtrees_installer.cli import build_parser
+from webtrees_installer._docker import DOCKER_LONG_TIMEOUT_S
 from webtrees_installer.flow import (
     StandaloneArgs,
     _list_surviving_volumes as real_list_surviving_volumes,
@@ -1080,6 +1081,37 @@ def test_list_surviving_volumes_translates_docker_failure_to_prereq_error(
     assert "Cannot connect to the Docker daemon" in msg
 
 
+def test_list_surviving_volumes_translates_a_hanging_docker_to_prereq_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A Docker service that does not answer is reported like one that is down."""
+    import subprocess
+
+    monkeypatch.setenv("COMPOSE_PROJECT_NAME", "mywebtrees")
+    with patch(
+        "webtrees_installer.flow.subprocess.run",
+        side_effect=subprocess.TimeoutExpired(["docker"], 30.0),
+    ), pytest.raises(PrereqError, match="failed to list docker volumes.*timed out after 30s"):
+        real_list_surviving_volumes(tmp_path)
+
+
+def test_wipe_volumes_goes_on_after_a_removal_that_hangs() -> None:
+    """A removal that never returns is listed, and the rest is still removed. The
+    limit leaves room for a large volume."""
+    import subprocess
+
+    with patch(
+        "webtrees_installer.flow.subprocess.run",
+        side_effect=[
+            subprocess.TimeoutExpired(["docker"], DOCKER_LONG_TIMEOUT_S),
+            subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr=""),
+        ],
+    ) as run, pytest.raises(PrereqError, match="mywebtrees_media: timed out after"):
+        real_wipe_volumes(["mywebtrees_media", "mywebtrees_secrets"])
+
+    assert [call.kwargs["timeout"] for call in run.call_args_list] == [DOCKER_LONG_TIMEOUT_S] * 2
+
+
 def test_wipe_volumes_noop_on_empty_list() -> None:
     """An empty volume list is a fast no-op: the caller did not even
     bother to call us if there was nothing to wipe."""
@@ -1523,6 +1555,42 @@ def test_wait_for_phpfpm_seed_probes_the_front_controller_of_the_image(
         _wait_for_phpfpm_seed(work_dir=tmp_path)
 
     assert docker.call_args.args[0][-3:] == ["test", "-f", image_front_controller]
+
+
+def test_wait_for_phpfpm_seed_goes_on_after_a_probe_that_hangs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One slow answer of Docker does not end the wait for the seed."""
+    from webtrees_installer.flow import _wait_for_phpfpm_seed
+
+    import subprocess as _sp
+    monkeypatch.setattr("webtrees_installer.flow._PHPFPM_SEED_POLL_INTERVAL_S", 0)
+    done = _sp.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
+    with patch(
+        "webtrees_installer.flow.run_docker",
+        side_effect=[_sp.TimeoutExpired(["docker"], 30.0), done],
+    ) as docker:
+        _wait_for_phpfpm_seed(work_dir=tmp_path)
+
+    assert docker.call_count == 2
+
+
+def test_import_demo_tree_reports_a_step_that_never_returns(tmp_path: Path) -> None:
+    """The message names the command and says that it can still be running."""
+    from webtrees_installer.flow import _DEMO_IMPORT_TIMEOUT_S, _import_demo_tree
+    from webtrees_installer.stack import StackError
+
+    import subprocess as _sp
+    done = _sp.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
+    with patch(
+        "webtrees_installer.flow.run_docker",
+        side_effect=[done, done, done, _sp.TimeoutExpired(["docker"], _DEMO_IMPORT_TIMEOUT_S)],
+    ) as docker, pytest.raises(StackError, match="tree-import demo") as error:
+        _import_demo_tree(work_dir=tmp_path, gedcom_path=tmp_path / "demo.ged")
+
+    assert "timed out after" in str(error.value)
+    assert "may still be running" in str(error.value)
+    assert [call.kwargs["timeout"] for call in docker.call_args_list[1:]] == [_DEMO_IMPORT_TIMEOUT_S] * 3
 
 
 def _run_demo_import(

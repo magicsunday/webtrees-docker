@@ -29,18 +29,26 @@ setup_language_directory() {
     mkdir -p "${WEBTREES_BASE}/resources/lang"
 }
 
+# A stalled connection ends the run instead of blocking it.
+run_git() {
+    if ! timeout 300 git "$@"; then
+        log_error "git $1 failed or took longer than 300 seconds"
+        return 1
+    fi
+}
+
 # Language files management
 download_languages() {
     log_success "Downloading language files"
 
     rm -rf webtrees-languages
 
-    git clone --quiet --no-checkout --depth=1 --filter=tree:0 \
+    run_git clone --quiet --no-checkout --depth=1 --filter=tree:0 \
         "${WEBTREES_REPO}" webtrees-languages
 
     cd webtrees-languages || exit 1
     git sparse-checkout set --no-cone /resources/lang
-    git checkout --quiet --no-progress > /dev/null 2>&1
+    run_git checkout --quiet --no-progress
     cd - > /dev/null || exit 1
 
     cp -Rf webtrees-languages/resources/lang/* "${WEBTREES_BASE}/resources/lang"

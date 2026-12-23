@@ -171,8 +171,8 @@ Dev-only flags:
 | 0 | Success |
 | 1 | User cancelled an interactive prompt |
 | 2 | `PrereqError` or `PromptError` — missing input, missing host tool, daemon down |
-| 3 | `StackError` — `docker compose up` failed mid-flow |
-| 4 | Pull / install failure in a downstream step |
+| 3 | `StackError` — `docker compose up` or the demo import failed or did not finish in time |
+| 4 | A pull, build or install step of the dev mode failed or did not finish in time |
 
 See `installer/webtrees_installer/cli.py:_run_with_exit_codes` for the
 authoritative translation table.
