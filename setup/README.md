@@ -71,10 +71,13 @@ Each invariant is enforced by a `ci-*-lockstep` Make target.
   build first.
 * `skip-empty-response-compression.patch` is **transitional**, for every
   line. It is no backport, so it can still apply to a webtrees release that
-  leaves empty responses uncompressed in another place. Compare
-  `CompressResponse` with each new release, and drop the reference from the
-  manifests of that line once the release contains the check. Its test is
-  `tests/lib/empty-response-check.php`.
+  solves the problem itself. With each new release remove the reference from
+  the manifests of its line and run `make ci-webtrees-patches`. The line no
+  longer needs the patch when the empty response check passes. Leave the
+  reference out then, and limit the `Dockerfile` guard in both build stages
+  to the lines that still have it. Once no line needs the patch, remove it
+  with its `Dockerfile` guard, `tests/lib/empty-response-check.php`, its
+  call in `tests/test-webtrees-patches.sh` and this entry.
 * `skip-cached-family-members.patch` is **transitional** in the same way as
   `validate-census-class.patch`, for the 2.2 line only. Its test is
   `tests/lib/family-members-check.php`.
