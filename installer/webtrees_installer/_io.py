@@ -3,11 +3,13 @@
 Kept tiny on purpose: the two renderers (`render.py` for compose+env in
 standalone mode, `dev_flow.py` for the dev `.env`) share the same
 "never leave a half-written file in /work" contract, and the only way
-to keep them aligned is to make them call the same helper.
+to keep them aligned is to make them call the same helper. Both flows
+also share the reader for the `.env` of an earlier run.
 """
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 
@@ -51,3 +53,22 @@ def atomic_write_all(files: list[tuple[Path, str]]) -> None:
         staged.append((tmp, path))
     for tmp, path in staged:
         tmp.replace(path)
+
+
+def read_env_file(path: Path, *, errors: str = "strict") -> dict[str, str]:
+    """Read the assignments of an existing `.env`, empty when there is none.
+
+    Best effort for the defaults of a repeated run. The values stay as
+    written, so quotes and trailing comments are part of them. A caller that
+    writes values back keeps `errors` strict, because `replace` would hand
+    over a damaged value without a notice.
+    """
+    if not path.is_file():
+        return {}
+    values: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8", errors=errors).splitlines():
+        if line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        values[re.sub(r"^export\s+", "", key.strip())] = value.strip()
+    return values

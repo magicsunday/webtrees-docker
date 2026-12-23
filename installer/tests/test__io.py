@@ -1,7 +1,7 @@
-"""Tests for the shared atomic-write helpers.
+"""Tests for the shared filesystem helpers.
 
-The whole reason `_io` exists is the crash-safety contract: a follow-up
-`docker compose ...` must never see a half-written file. These tests pin
+The write helpers carry the crash-safety contract. A follow-up
+`docker compose ...` must never see a half-written file. The tests pin
 that contract directly instead of relying on the renderers' indirect
 coverage.
 """
@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from webtrees_installer._io import atomic_write, atomic_write_all
+from webtrees_installer._io import atomic_write, atomic_write_all, read_env_file
 
 
 def test_atomic_write_creates_file(tmp_path: Path) -> None:
@@ -94,3 +94,43 @@ def test_atomic_write_all_writes_all_temps_before_any_swap(
     assert a.read_text() == "ORIG-A"
     assert b.read_text() == "ORIG-B"
     assert c.read_text() == "ORIG-C"
+
+
+def test_read_env_file_reads_past_a_comment_in_another_encoding(tmp_path: Path) -> None:
+    """A hand-edited comment that is not UTF-8 does not stop a repeated run."""
+    path = tmp_path / ".env"
+    path.write_bytes("# für Müller\nENFORCE_HTTPS=TRUE\n".encode("latin-1"))
+
+    assert read_env_file(path, errors="replace") == {"ENFORCE_HTTPS": "TRUE"}
+
+
+def test_read_env_file_refuses_a_value_in_another_encoding(tmp_path: Path) -> None:
+    """The dev wizard writes the values back, so a damaged password must not
+    come out of the reader."""
+    path = tmp_path / ".env"
+    path.write_bytes("MARIADB_PASSWORD=Müller\n".encode("latin-1"))
+
+    with pytest.raises(UnicodeDecodeError):
+        read_env_file(path)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param("export KEY=a\n", {"KEY": "a"}, id="exported, as switch reads it"),
+        pytest.param("export\tKEY=a\n", {"KEY": "a"}, id="exported with a tab"),
+        pytest.param("exportKEY=a\n", {"exportKEY": "a"}, id="name that starts with export"),
+        pytest.param("KEY=a=b\n", {"KEY": "a=b"}, id="value with an equals sign"),
+        pytest.param("KEY=a\nKEY=b\n", {"KEY": "b"}, id="last assignment wins"),
+        pytest.param(" KEY = a \n", {"KEY": "a"}, id="spaces around key and value"),
+        pytest.param("# KEY=a\nKEY\n", {}, id="comment and line without assignment"),
+    ],
+)
+def test_read_env_file_reads_an_assignment(
+    tmp_path: Path, text: str, expected: dict[str, str]
+) -> None:
+    """Each form can stand in a file that was edited by hand."""
+    path = tmp_path / ".env"
+    path.write_text(text)
+
+    assert read_env_file(path) == expected

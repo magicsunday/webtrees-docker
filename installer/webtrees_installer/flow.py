@@ -30,6 +30,7 @@ from webtrees_installer._byod_invariants import (
 from webtrees_installer._cli_resolve import resolve_enforce_https
 from webtrees_installer._db_probe import probe_external_db
 from webtrees_installer._docker import run_docker
+from webtrees_installer._io import read_env_file
 from webtrees_installer._progress import ProgressReporter
 from webtrees_installer._term import Term
 from webtrees_installer.demo import generate_tree
@@ -271,16 +272,18 @@ def run_standalone(
         )
         admin_password = generate_password()
 
-    # Resolve the tristate via the shared helper. The standalone flow
-    # doesn't read an existing .env (env_value=None), so resolution
-    # collapses to "explicit CLI value, else the proxy_mode-keyed
-    # smart default" (standalone → FALSE / traefik → TRUE, see the
-    # helper's docstring for the rationale and the GH-147/148 history).
-    # Pass the PROMPT-RESOLVED `proxy_mode` local (not `args.proxy_mode`)
-    # so the interactive path also gets the right default.
+    # The value of an existing .env counts in standalone mode only. A FALSE
+    # in it can stem from the standalone default, and Traefik needs TRUE.
+    # No text of the file is copied, so a comment in another encoding does no harm.
+    existing = (
+        read_env_file(work_dir / ".env", errors="replace")
+        if proxy_mode == "standalone"
+        else {}
+    )
+    # `proxy_mode` is the answer of the prompt, `args.proxy_mode` can be None.
     enforce_https = resolve_enforce_https(
         cli_value=args.enforce_https,
-        env_value=None,
+        env_value=existing.get("ENFORCE_HTTPS"),
         proxy_mode=proxy_mode,
     )
 

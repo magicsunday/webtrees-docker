@@ -161,12 +161,12 @@ machine — a backup on the same disk as the live data is not a backup.
 
 ## Per-environment configuration
 
-A handful of variables are read straight out of `.env` at compose time
-rather than written by the wizard. Add them by hand when you need them:
+A handful of variables are read straight out of `.env` at compose time.
+The wizard writes some of them. Add the others by hand when you need them:
 
 | Variable | Purpose |
 |---|---|
-| `ENFORCE_HTTPS` | `TRUE` forces HTTPS redirects in nginx + webtrees. Fresh wizard installs default to `TRUE`; pass `--no-https` (standalone proxy mode only) for `FALSE`. The wizard rejects `--no-https --proxy traefik` because the rendered Traefik router still terminates TLS at the edge. Runtime fallback when the key is unset is `FALSE`. See the **HTTPS trust gate** section below for which proxies are allowed to flip the redirect off via `X-Forwarded-Proto`. Cert provisioning itself is a separate concern — see [`https-certs.md`](https-certs.md). Flipping the value post-install: run `make switch-https` (or `make switch-http`) from the install directory — see below. |
+| `ENFORCE_HTTPS` | `TRUE` forces HTTPS redirects in nginx + webtrees. With `--mode standalone` the wizard writes `TRUE` with Traefik and `FALSE` in standalone proxy mode. See the **Wizard state** section below for what a later run keeps. After a move from Traefik to standalone the value stays `TRUE` until you pass `--no-https` or run `make switch-http`. `--mode standalone` rejects `--no-https --proxy traefik` because the rendered Traefik router still terminates TLS at the edge. Runtime fallback when the key is unset is `FALSE`. See the **HTTPS trust gate** section below for which proxies are allowed to flip the redirect off via `X-Forwarded-Proto`. Cert provisioning itself is a separate concern, see [`https-certs.md`](https-certs.md). To flip the value after the installation, run `make switch-https` (or `make switch-http`) from the install directory, see below. |
 | `WEBTREES_VERSION` | The webtrees version, written by the wizard. Editing it on an existing installation upgrades nothing, upgrades are temporarily disabled, see [`upgrade.md`](upgrade.md). |
 | `EXTERNAL_DB_*` | Five-key set (`HOST`, `PORT`, `NAME`, `USER`, `PASSWORD_FILE`) populated when the install was run with `--use-external-db`. The bundled `db` service is dropped from `compose.yaml`; phpfpm reads these via `${EXTERNAL_DB_*}` substitution. See [`byod.md`](byod.md). |
 | `APP_PORT` | Host port published by the standalone overlay (default `28080` — the 28k range stays out of the 80/8080 drive-by-scan band; override with `--port`). |
@@ -290,8 +290,16 @@ explicit `daemon.json` setting on Docker Desktop.
 
 ### Wizard state
 
-The wizard's `.env` carries a comment block noting that subsequent runs
-ignore the file — edits stick.
+A later run of the wizard writes `.env` anew, so repeat your edits after it.
+What the run takes over from the existing file depends on the mode:
+
+- `--mode standalone` keeps the value of `ENFORCE_HTTPS` in standalone proxy
+  mode.
+- `--mode dev` uses many of the values as defaults of its prompts and also
+  keeps the values of `ENFORCE_HTTPS` and `EDITION`. A run without prompts
+  keeps the value of `ENFORCE_HTTPS` only.
+
+In both modes `--no-https` takes precedence over the value in the file.
 
 If you skip the wizard entirely, your hand-roll reference is the
 repo-root `.env.dist`. Each variable carries an inline comment with

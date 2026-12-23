@@ -89,10 +89,8 @@ env_value() {
     # the last assignment (later wins, mirroring env-file load order).
     # Then: strip a trailing CR (CRLF .env files saved on Windows), trim
     # surrounding whitespace, and remove a SINGLE matched leading+trailing
-    # quote pair only. The old `tr -d '"'` deleted EVERY quote byte and
-    # left CR / whitespace in place, so a value the Python wizard parsed
-    # (it `.strip()`s and quote-aware-parses) silently diverged here —
-    # round-tripping DB credentials through `switch` could mangle them and
+    # quote pair only. Deleting every quote byte, or leaving the CR in
+    # place, would mangle DB credentials on the way through `switch` and
     # break auth against the reused database volume.
     # `|| line=""` keeps a no-match non-fatal: grep exits 1 on no match,
     # pipefail propagates it, and a bare `env_value KEY default` call

@@ -202,7 +202,7 @@ fi
 unset LAUNCHER_TEST_CALLS
 
 # ──────────────────────────────────────────────────────────────────────
-# switch: env_value parser parity + edition persistence (GH-114 E, F)
+# switch: env_value parsing + edition persistence (GH-114 E, F)
 # ──────────────────────────────────────────────────────────────────────
 
 # Build a standalone work dir whose ./install stub echoes its flags.

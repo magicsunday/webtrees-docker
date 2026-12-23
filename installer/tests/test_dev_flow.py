@@ -460,19 +460,55 @@ def test_run_dev_non_interactive_traefik_defaults_enforce_https_true(
     assert "ENFORCE_HTTPS=TRUE" in env
 
 
-def test_run_dev_non_interactive_preserves_existing_enforce_https_false(
-    tmp_path: Path, silence_dev_runtime
+@pytest.mark.parametrize(
+    ("proxy_mode", "enforce_https", "existing", "expected"),
+    [
+        pytest.param("standalone", None, "TRUE", "TRUE", id="standalone keeps TRUE"),
+        pytest.param("traefik", None, "FALSE", "FALSE", id="traefik keeps FALSE"),
+        pytest.param("standalone", False, "TRUE", "FALSE", id="the flag wins"),
+    ],
+)
+def test_run_dev_non_interactive_resolves_enforce_https_against_the_existing_env(
+    tmp_path: Path,
+    silence_dev_runtime,
+    proxy_mode: str,
+    enforce_https: bool | None,
+    existing: str,
+    expected: str,
 ) -> None:
-    """Re-render preservation also works on the non-interactive path."""
+    """Re-render preservation also works on the non-interactive path. A kept
+    value differs from the default of its proxy mode."""
     from webtrees_installer.dev_flow import run_dev
-    (tmp_path / ".env").write_text("ENFORCE_HTTPS=FALSE\n")
-    args = _args(work_dir=tmp_path, enforce_https=None, force=True)
+    (tmp_path / ".env").write_text(f"ENFORCE_HTTPS={existing}\n")
+    traefik = {"dev_domain": "webtrees.example.org", "app_port": None, "pma_port": None}
+    args = _args(
+        work_dir=tmp_path,
+        enforce_https=enforce_https,
+        proxy_mode=proxy_mode,
+        force=True,
+        **(traefik if proxy_mode == "traefik" else {}),
+    )
 
     exit_code = run_dev(args, stdin=StringIO(), stdout=StringIO())
 
     assert exit_code == 0
-    env = (tmp_path / ".env").read_text()
-    assert "ENFORCE_HTTPS=FALSE" in env
+    assert f"ENFORCE_HTTPS={expected}" in (tmp_path / ".env").read_text().splitlines()
+
+
+def test_run_dev_leaves_an_env_in_another_encoding_as_it_is(
+    tmp_path: Path, silence_dev_runtime
+) -> None:
+    """The dev flow writes the values back, so a replaced byte would damage
+    the password."""
+    from webtrees_installer.dev_flow import run_dev
+    env = tmp_path / ".env"
+    env.write_bytes("MARIADB_PASSWORD=Müller\n".encode("latin-1"))
+    args = _args(work_dir=tmp_path, interactive=True, no_up=True, force=True)
+
+    with pytest.raises(UnicodeDecodeError):
+        run_dev(args, stdin=StringIO("y\n" + "\n" * 30), stdout=StringIO())
+
+    assert env.read_bytes() == "MARIADB_PASSWORD=Müller\n".encode("latin-1")
 
 
 def test_run_dev_invokes_compose_pull_and_install(
