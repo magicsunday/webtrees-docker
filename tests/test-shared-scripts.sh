@@ -1247,15 +1247,26 @@ run_test "smoke: rejects an unknown phase" \
     1 "::error::unexpected smoke phase: stopped"
 
 reset_stubs
-stub docker 'echo "8.5 2.2.6"'
+stub docker 'echo "8.5.12 2.2.6 8.5.12"'
 stub curl 'echo "HTTP should not run when the versions differ" >&2; exit 99'
 run_test "smoke: rejects the wrong running PHP minor" \
     "./scripts/workflow/check-smoke-image.sh running full 2.2.6 8.4 18080" \
-    1 "running PHP and webtrees versions are 8.5 2.2.6"
+    1 "running PHP and webtrees versions are 8.5.12 2.2.6"
 run_test "smoke: rejects the wrong running webtrees release" \
     "./scripts/workflow/check-smoke-image.sh running full 2.2.5 8.5 18080" \
     1 "expected 8.5 2.2.5"
 
+stub docker 'echo "8.5.12 2.2.6 8.5.0"'
+run_test "smoke: rejects packages resolved for another PHP release" \
+    "./scripts/workflow/check-smoke-image.sh running full 2.2.6 8.5 18080" \
+    1 "packages are resolved for PHP 8.5.0, but the image runs 8.5.12"
+
+stub docker 'echo "8.5.12 2.2.6 "'
+run_test "smoke: rejects packages without a recorded PHP release" \
+    "./scripts/workflow/check-smoke-image.sh running full 2.2.6 8.5 18080" \
+    1 "packages are resolved for PHP (not recorded)"
+
+stub docker 'echo "8.5.12 2.2.6 8.5.12"'
 stub curl 'printf "%s\n" "<meta name=\"generator\" content=\"webtrees 2.2.5\"><h1>Sign in</h1>"'
 run_test "smoke: rejects a sign-in page from a different release" \
     "./scripts/workflow/check-smoke-image.sh running full 2.2.6 8.5 18080" \
@@ -1280,7 +1291,7 @@ run_test "smoke: shows the page that it rejects" \
     "./scripts/workflow/check-smoke-image.sh running full 2.2.6 8.5 18080" \
     1 "<h1>Error</h1>"
 
-stub docker 'echo "8.4 2.1.27"'
+stub docker 'echo "8.4.29 2.1.27 8.4.29"'
 run_test "smoke: rejects a non-wizard response in a 2.1 cell" \
     "./scripts/workflow/check-smoke-image.sh running core 2.1.27 8.4 18080" \
     1 "does not contain the webtrees setup wizard"

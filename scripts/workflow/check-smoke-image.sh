@@ -41,11 +41,19 @@ case "$phase" in
         port=${5:?expected HTTP port}
         actual=$(docker compose exec -T phpfpm php -r '
             require "/var/www/html/vendor/autoload.php";
-            echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION, " ",
-                \Fisharebest\Webtrees\Webtrees::VERSION, PHP_EOL;
+            $lock = json_decode(file_get_contents("/var/www/html/composer.lock"), true);
+            echo PHP_VERSION, " ", \Fisharebest\Webtrees\Webtrees::VERSION, " ",
+                $lock["platform-overrides"]["php"] ?? "", PHP_EOL;
         ')
-        if [[ "$actual" != "$php $webtrees" ]]; then
-            echo "::error::running PHP and webtrees versions are $actual, expected $php $webtrees"
+        read -r release version platform <<< "$actual"
+        if [[ "${release%.*} $version" != "$php $webtrees" ]]; then
+            echo "::error::running PHP and webtrees versions are $release $version, expected $php $webtrees"
+            exit 1
+        fi
+        # Packages that are resolved for an earlier PHP release can stay on an
+        # older line without any message in the build.
+        if [[ "$platform" != "$release" ]]; then
+            echo "::error::the packages are resolved for PHP ${platform:-(not recorded)}, but the image runs $release"
             exit 1
         fi
 
