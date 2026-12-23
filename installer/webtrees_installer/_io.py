@@ -60,8 +60,8 @@ def read_env_file(path: Path, *, errors: str = "strict") -> dict[str, str]:
 
     Best effort for the defaults of a repeated run. The values stay as
     written, so quotes and trailing comments are part of them. A caller that
-    writes values back keeps `errors` strict, because any other mode would
-    hand over a damaged value without a notice.
+    writes values back keeps `errors` strict, because `replace` would hand
+    over a damaged value without a notice.
     """
     if not path.is_file():
         return {}
