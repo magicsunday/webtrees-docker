@@ -723,6 +723,145 @@ def test_run_standalone_imports_demo_when_not_no_up(tmp_path: Path) -> None:
     import_mock.assert_called_once()
 
 
+@pytest.mark.parametrize(
+    "surviving",
+    [[], ["work_database", "work_media"], ["work_old_app"]],
+    ids=["no volumes", "volumes without an app volume", "app volume of another project"],
+)
+def test_run_standalone_refuses_demo_without_admin_on_a_fresh_install(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, surviving: list[str],
+) -> None:
+    """Without the admin bootstrap nobody writes config.ini.php before the
+    import, so the run stops before it writes a file or starts the stack."""
+    monkeypatch.setenv("COMPOSE_PROJECT_NAME", "work")
+    args = _args(work_dir=tmp_path, demo=True, admin_bootstrap=False, no_up=False)
+    with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
+         patch("webtrees_installer.flow._list_surviving_volumes", return_value=surviving), \
+         patch("webtrees_installer.flow._import_demo_tree"), \
+         patch("webtrees_installer.flow.bring_up") as bring_up_mock, \
+         pytest.raises(PromptError, match=(
+             r"--demo needs the automatic admin user.*Drop --no-admin"
+             r".*finish the webtrees setup wizard first, stop the stack"
+             r".*run the installer again with the options of that installation plus --no-admin --demo"
+             r".*writes `\.env` anew, so repeat the changes made there"
+         )):
+        run_standalone(args, stdin=StringIO(), stdout=StringIO())
+
+    bring_up_mock.assert_not_called()
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("admin_bootstrap", "answers"),
+    [(False, "y\n"), (None, "n\ny\n")],
+    ids=["declined by flag", "declined at the prompt"],
+)
+def test_run_standalone_refuses_demo_without_admin_before_it_offers_a_wipe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, admin_bootstrap: bool | None, answers: str,
+) -> None:
+    """No volume is lost for a run that stops."""
+    monkeypatch.setenv("COMPOSE_PROJECT_NAME", "work")
+    args = _args(
+        work_dir=tmp_path, interactive=True, demo=True, admin_bootstrap=admin_bootstrap, no_up=False,
+    )
+    with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
+         patch("webtrees_installer.flow._list_surviving_volumes", return_value=["work_database"]), \
+         patch("webtrees_installer.flow._wipe_volumes") as wipe, \
+         patch("webtrees_installer.flow._import_demo_tree"), \
+         patch("webtrees_installer.flow.bring_up"), \
+         pytest.raises(PromptError, match="--demo needs the automatic admin user"):
+        run_standalone(args, stdin=StringIO(answers), stdout=StringIO())
+
+    wipe.assert_not_called()
+
+
+def test_run_standalone_names_the_missing_project_name_for_demo_without_admin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without a project name an existing app volume cannot be found, so the run
+    names that cause and does not call the installation fresh."""
+    monkeypatch.delenv("COMPOSE_PROJECT_NAME", raising=False)
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    args = _args(work_dir=work_dir, demo=True, admin_bootstrap=False, no_up=False)
+    with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
+         patch("webtrees_installer.flow._list_surviving_volumes", real_list_surviving_volumes), \
+         patch("webtrees_installer.flow._import_demo_tree"), \
+         patch("webtrees_installer.flow.bring_up") as bring_up_mock, \
+         pytest.raises(PrereqError, match="COMPOSE_PROJECT_NAME is not set"):
+        run_standalone(args, stdin=StringIO(), stdout=StringIO())
+
+    bring_up_mock.assert_not_called()
+
+
+def test_run_standalone_refuses_demo_when_the_admin_question_is_answered_no(
+    tmp_path: Path,
+) -> None:
+    """The answer at the prompt counts like the --no-admin flag."""
+    args = _args(
+        work_dir=tmp_path, interactive=True, demo=True, admin_bootstrap=None, no_up=False,
+    )
+    with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
+         patch("webtrees_installer.flow._import_demo_tree"), \
+         patch("webtrees_installer.flow.bring_up") as bring_up_mock, \
+         pytest.raises(PromptError, match="--demo needs the automatic admin user"):
+        run_standalone(args, stdin=StringIO("n\n"), stdout=StringIO())
+
+    bring_up_mock.assert_not_called()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_run_standalone_imports_demo_when_the_admin_question_is_answered_yes(
+    tmp_path: Path,
+) -> None:
+    """Answering yes at the prompt creates the admin user, so a fresh
+    installation takes the demo tree."""
+    args = _args(
+        work_dir=tmp_path, interactive=True, demo=True, admin_bootstrap=None, no_up=False,
+    )
+    with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
+         patch("webtrees_installer.flow.bring_up"), \
+         patch("webtrees_installer.flow._import_demo_tree") as import_mock:
+        assert run_standalone(args, stdin=StringIO("y\n"), stdout=StringIO()) == 0
+
+    import_mock.assert_called_once()
+
+
+def test_run_standalone_imports_demo_without_admin_into_an_existing_app_volume(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An app volume can hold an installation that is already configured, so a
+    repeated run with --no-admin still imports the demo tree."""
+    monkeypatch.setenv("COMPOSE_PROJECT_NAME", "work")
+    args = _args(work_dir=tmp_path, demo=True, admin_bootstrap=False, no_up=False)
+    with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
+         patch("webtrees_installer.flow._list_surviving_volumes", return_value=["work_app"]), \
+         patch("webtrees_installer.flow.bring_up"), \
+         patch("webtrees_installer.flow._import_demo_tree") as import_mock:
+        assert run_standalone(args, stdin=StringIO(), stdout=StringIO()) == 0
+
+    import_mock.assert_called_once()
+
+
+def test_run_standalone_starts_without_admin_when_no_demo_is_asked_for(tmp_path: Path) -> None:
+    """--no-admin alone stays the way into webtrees' own setup wizard."""
+    args = _args(work_dir=tmp_path, demo=False, admin_bootstrap=False, no_up=False)
+    with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
+         patch("webtrees_installer.flow.bring_up") as bring_up_mock:
+        assert run_standalone(args, stdin=StringIO(), stdout=StringIO()) == 0
+
+    bring_up_mock.assert_called_once()
+
+
+def test_run_standalone_writes_demo_gedcom_without_admin_under_no_up(tmp_path: Path) -> None:
+    """--no-up only writes the demo file, so it needs no configured database."""
+    args = _args(work_dir=tmp_path, demo=True, admin_bootstrap=False, no_up=True)
+    with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE):
+        assert run_standalone(args, stdin=StringIO(), stdout=StringIO()) == 0
+
+    assert (tmp_path / "demo.ged").is_file()
+
+
 def test_compose_project_name_lowercases_and_strips(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1451,3 +1590,32 @@ def test_run_standalone_reports_what_happened_to_the_demo_tree(
         run_standalone(args, stdin=StringIO(), stdout=out)
 
     assert expected in out.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("admin_bootstrap", "flags"),
+    [(True, "`--demo`"), (None, "`--demo`"), (False, "`--no-admin --demo`")],
+    ids=["admin", "admin chosen at the prompt", "setup wizard"],
+)
+def test_run_standalone_advises_a_repeated_import_that_keeps_the_configuration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, admin_bootstrap: bool | None, flags: str,
+) -> None:
+    """A run with the admin user would write the configuration of the setup
+    wizard anew, so the advice repeats --no-admin."""
+    monkeypatch.setenv("COMPOSE_PROJECT_NAME", "work")
+    args = _args(
+        work_dir=tmp_path, interactive=admin_bootstrap is None, demo=True,
+        admin_bootstrap=admin_bootstrap, no_up=False,
+    )
+    out = StringIO()
+    with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
+         patch("webtrees_installer.flow._list_surviving_volumes", return_value=["work_app"]), \
+         patch("webtrees_installer.flow.bring_up"), \
+         patch("webtrees_installer.flow._import_demo_tree", return_value=False):
+        run_standalone(args, stdin=StringIO("y\n"), stdout=out)
+
+    assert (
+        "stop the stack with `docker compose down` and run the installer again "
+        f"with the options of this installation plus {flags}. "
+        "That run writes `.env` anew, so repeat the changes made there."
+    ) in out.getvalue()
