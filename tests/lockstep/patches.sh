@@ -16,7 +16,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib/lockstep.sh"
 # composer-full-2.2.json doesn't carry. The lockstep must flag the asymmetry.
 echo "Setting up: composer-core-2.2.json gains an extra patch entry not in composer-full-2.2.json"
 # shellcheck disable=SC2016
-docker run --rm -v "$worktree/setup:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/setup:/d" -w /d "$CI_IMAGE_JQ" \
     '.extra.patches["fisharebest/webtrees"]["Bogus extra patch"] = "patches/bogus.patch"' \
     composer-core-2.2.json > "$worktree/setup/composer-core-2.2.json.new"
 mv "$worktree/setup/composer-core-2.2.json.new" "$worktree/setup/composer-core-2.2.json"
@@ -30,7 +30,7 @@ restore_worktree
 # Anything outside the documented-divergence keys must be byte-identical.
 echo "Setting up: composer-core-2.1.json gets an unexpected sort-packages flip"
 # shellcheck disable=SC2016
-docker run --rm -v "$worktree/setup:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/setup:/d" -w /d "$CI_IMAGE_JQ" \
     '.config["sort-packages"] = false' \
     composer-core-2.1.json > "$worktree/setup/composer-core-2.1.json.new"
 mv "$worktree/setup/composer-core-2.1.json.new" "$worktree/setup/composer-core-2.1.json"

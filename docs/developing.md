@@ -36,7 +36,7 @@ of `make` targets drive those containers with host-side coreutils:
 | `cat`, `grep`, `sed`, `find`, `xargs`, `sort`, `comm`, `head`, `tail`, `wc`, `tr`, `printf`, `cp`, `mkdir`, `mktemp`, `column` | GNU coreutils as shipped on Linux/macOS/WSL — driven by the same Make recipes, `make help`'s own pipeline, and the bundled shell scripts. |
 | `awk` | The lockstep checkers that parse workflow / markdown structure (`ci-notify-needs-lockstep`, `ci-cron-poll-perms-lockstep`, and others). POSIX awk; gawk / mawk both work. |
 | `gh` (optional) | Auto-detected by the root Makefile to set `COMPOSER_AUTH`; without it, composer's anonymous rate limit applies. |
-| `jq` (optional) | Not required — every recipe runs it in a `ghcr.io/jqlang/jq:latest` container. Handy on the host for inspecting `dev/versions.json` by hand. |
+| `jq` (optional) | Not required. Every recipe runs it in the `ghcr.io/jqlang/jq` container pinned in `Make/images.mk`. Handy on the host for inspecting `dev/versions.json` by hand. |
 
 `make ci-test` opens with a `ci-prereqs` step that scans for every
 mandatory tool above and fails fast with an install hint if anything

@@ -15,7 +15,7 @@ echo "Setting up: dev/versions.json grows a new unique webtrees value"
 # Append a row carrying a webtrees value the README badge does not encode.
 # Uses the same containerised jq the production lockstep recipe uses so
 # the test stays host-tool-clean.
-docker run --rm -v "$worktree/dev:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     -c '. + [{"webtrees":"9.9.9","php":"8.5","tags":[]}]' versions.json > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
 assert_lockstep_fails \
@@ -36,7 +36,7 @@ echo "Setting up: dev/versions.json grows PHP 8.10; README badge encodes all fou
 # by installer/tests/test_rewrite_readme_badges.py — the recipe is
 # order-independent by design, so the lockstep cannot validate sort
 # order.
-docker run --rm -v "$worktree/dev:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     -c '. + [{"webtrees":"2.2.6","php":"8.10","tags":[]}]' versions.json > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
 sed -i 's|PHP-8.3%7C8.4%7C8.5-787CB5|PHP-8.3%7C8.4%7C8.5%7C8.10-787CB5|' "$worktree/README.md"
@@ -53,7 +53,7 @@ echo "Setting up: dev/versions.json row carries a non-string php value"
 # guard. The defensive filter must drop the row so the badge check
 # either passes (clean current state) or fails with the actionable
 # `empty pin extraction` message — never with a generic docker error.
-docker run --rm -v "$worktree/dev:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     -c '. + [{"webtrees":"2.2.6","php":83,"tags":[]}]' versions.json > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
 assert_lockstep_passes \
@@ -89,7 +89,7 @@ echo "Setting up: simulate check-versions.yml renderer adding a webtrees row but
 # README badge rewrite step in check-versions.yml, the PR would silently
 # block on lockstep failure. This test pins that the recipe DOES catch
 # the cascade — the auto-bump must keep README in sync with versions.json.
-docker run --rm -v "$worktree/dev:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     -c '. + [{"webtrees":"2.2.7","php":"8.5","tags":["latest"]}]' versions.json > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
 assert_lockstep_fails \
@@ -191,7 +191,7 @@ echo "Setting up: dev/versions.json row carries a trailing-space php value"
 # alignment, expected_php would carry `"8.5 "` while actual would
 # carry `"8.5"`, deadlocking the lockstep on a character-identical
 # visual diff that's hours to debug.
-docker run --rm -v "$worktree/dev:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     -c '. + [{"webtrees":"2.2.6","php":"8.5 ","tags":[]}]' versions.json > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
 assert_lockstep_passes \
@@ -306,7 +306,7 @@ restore_worktree
 
 echo "Setting up: versions.json 'latest' tag moved off the semver-max row"
 # shellcheck disable=SC2016
-docker run --rm -v "$worktree/dev:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     '(.[0].tags) |= map(select(. != "latest")) | (.[3].tags) |= (. + ["latest"])' \
     versions.json > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
@@ -318,7 +318,7 @@ restore_worktree
 
 echo "Setting up: versions.json 'latest' tag duplicated across two rows (different webtrees)"
 # shellcheck disable=SC2016
-docker run --rm -v "$worktree/dev:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     '(.[3].tags) |= (. + ["latest"])' \
     versions.json > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
@@ -333,7 +333,7 @@ restore_worktree
 # silently collapse this to one and pass.
 echo "Setting up: versions.json 'latest' tag on two rows with same webtrees (different PHP)"
 # shellcheck disable=SC2016
-docker run --rm -v "$worktree/dev:/d" -w /d ghcr.io/jqlang/jq:latest \
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     '(.[1].tags) |= (. + ["latest"])' \
     versions.json > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
@@ -465,4 +465,82 @@ restore_worktree
 assert_lockstep_passes \
     "ci-dockerfile-arg-defaults-lockstep: clean tree passes" \
     "ci-dockerfile-arg-defaults-lockstep"
+restore_worktree
+
+# ──────────────────────────────────────────────────────────────────────
+# ci-images-lockstep
+# ──────────────────────────────────────────────────────────────────────
+image_pins=("$worktree/Make/images.mk" "$worktree/scripts/lib/images.env")
+
+assert_lockstep_passes \
+    "ci-images-lockstep: clean tree passes" \
+    "ci-images-lockstep"
+restore_worktree
+
+echo "Setting up: the jq digest differs between the two pin files"
+sed -i -E '/^CI_IMAGE_JQ=/s/@sha256:[0-9a-f]{8}/@sha256:00000000/' "$worktree/scripts/lib/images.env"
+assert_lockstep_fails \
+    "ci-images-lockstep: digest drift between the pin files flagged" \
+    "ci-images-lockstep" \
+    "CI image pins drifted"
+restore_worktree
+
+echo "Setting up: the jq pin loses its digest in both files"
+sed -i -E '/^CI_IMAGE_JQ/s/@sha256:[0-9a-f]+//' "${image_pins[@]}"
+assert_lockstep_fails \
+    "ci-images-lockstep: release tag without a digest flagged" \
+    "ci-images-lockstep" \
+    "CI images without a release tag and a sha256 digest"
+restore_worktree
+
+echo "Setting up: the shellcheck pin names a moving tag next to its digest"
+sed -i -E '/^CI_IMAGE_SHELLCHK/s/:v[0-9.]+@/:stable@/' "${image_pins[@]}"
+assert_lockstep_fails \
+    "ci-images-lockstep: moving tag with a digest flagged" \
+    "ci-images-lockstep" \
+    "CI_IMAGE_SHELLCHK=koalaman/shellcheck:stable@"
+restore_worktree
+
+echo "Setting up: the shellcheck digest is shortened in both files"
+sed -i -E '/^CI_IMAGE_SHELLCHK/s/(@sha256:[0-9a-f]{12})[0-9a-f]+/\1/' "${image_pins[@]}"
+assert_lockstep_fails \
+    "ci-images-lockstep: shortened digest flagged" \
+    "ci-images-lockstep" \
+    "CI images without a release tag and a sha256 digest"
+restore_worktree
+
+echo "Setting up: the jq pin names only a minor next to its digest"
+sed -i -E '/^CI_IMAGE_JQ/s/:([0-9]+\.[0-9]+)\.[0-9]+@/:\1@/' "${image_pins[@]}"
+assert_lockstep_fails \
+    "ci-images-lockstep: minor tag with a digest flagged" \
+    "ci-images-lockstep" \
+    "CI images without a release tag and a sha256 digest"
+restore_worktree
+
+# The name holds an underscore and a digit, so that the case also covers how
+# the check reads names.
+echo "Setting up: both files gain a tool image without a digest"
+echo 'CI_IMAGE_EXAMPLE_2 := example/tool:1.2.3' >>"${image_pins[0]}"
+echo 'CI_IMAGE_EXAMPLE_2="example/tool:1.2.3"' >>"${image_pins[1]}"
+assert_lockstep_fails \
+    "ci-images-lockstep: new tool image without a digest flagged" \
+    "ci-images-lockstep" \
+    "CI_IMAGE_EXAMPLE_2=example/tool:1.2.3"
+restore_worktree
+
+echo "Setting up: Make/images.mk gains an image in another assignment form"
+echo 'CI_IMAGE_EXAMPLE ?= example/tool:latest' >>"${image_pins[0]}"
+assert_lockstep_fails \
+    "ci-images-lockstep: pin in another assignment form flagged" \
+    "ci-images-lockstep" \
+    "CI image pins drifted"
+restore_worktree
+
+# An image name that no registry serves shows which image the check starts.
+echo "Setting up: the yq pin names an image that does not exist"
+sed -i -E 's|^CI_IMAGE_YQ=.*|CI_IMAGE_YQ="example.invalid/yq:1.2.3"|' "${image_pins[1]}"
+assert_lockstep_fails \
+    "ci-healthcheck-lockstep: yq image comes from the pin file" \
+    "ci-healthcheck-lockstep" \
+    "example.invalid/yq:1.2.3"
 restore_worktree

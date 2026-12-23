@@ -7,28 +7,40 @@
 # lockstep — `ci-images-lockstep` enforces the two stay byte-identical, so
 # a future tag change in either file fails CI until both are updated.
 #
-# Pin discipline: prefer immutable digests for reproducibility once the
-# tag stabilises.
+# Every image is pinned to a release tag plus the digest of its
+# multi-platform index, and the same check rejects any other form. The
+# Python and Node images are the exceptions, see below. To raise a pin, read
+# the digest with `docker buildx imagetools inspect <image>:<tag>`.
 
 # Python toolchain (pytest, ruff, mypy, vulture, pylint). 3.13-slim is the
 # debian-slim base; a bump of the minor version also updates the FROM
 # pin of the installer Dockerfile by hand. No check compares the two.
+# It carries no digest, so that patch releases of Python and Debian
+# arrive without a change here.
 CI_IMAGE_PYTHON   := python:3.13-slim
 
+# Node runtime for jscpd in ci-cpd. package-lock.json pins jscpd itself.
+# It carries no digest, so that releases of the Node 24 line arrive
+# without a change here.
+CI_IMAGE_NODE     := node:24-alpine
+
 # jq CLI for the versions-manifest queries in ci-* targets and the
-# scripts/check-*.sh lockstep helpers. ghcr.io/jqlang/jq is the
-# official jq mirror image, semver-tagged.
-CI_IMAGE_JQ       := ghcr.io/jqlang/jq:latest
+# scripts/lockstep/check-*.sh helpers. ghcr.io/jqlang/jq is the
+# official jq image.
+CI_IMAGE_JQ       := ghcr.io/jqlang/jq:1.8.2@sha256:b9c68867e5766576263a222e91db3de422d802069c7af70440e667a95344e486
+
+# yq CLI for the compose files in ci-healthcheck-lockstep.
+CI_IMAGE_YQ       := mikefarah/yq:4.55.1@sha256:fa87b3ad7c976c0bed64906caf15d7038da29b47d70259a613aa7694de6dc71b
 
 # Hadolint (Dockerfile lint). Pinned to a release, because a new release
 # can add rules that fail ci-hadolint on an unchanged Dockerfile. Raise
 # the pin by hand and clear the new findings in the same change.
-CI_IMAGE_HADOLINT := hadolint/hadolint:v2.16.1
+CI_IMAGE_HADOLINT := hadolint/hadolint:v2.16.1@sha256:e34c5043282e5d76212d5aff8e0cf002fb9348d6ccf19bd487b4a4675a16ff6d
 
 # Shellcheck (shell-script lint). Pinned to a release for the same reason
 # as hadolint. CI runs it against every tracked shell script via a
 # shebang-scan in ci-shellcheck.
-CI_IMAGE_SHELLCHK := koalaman/shellcheck:v0.12.0
+CI_IMAGE_SHELLCHK := koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149
 
 # =============================================================================
 # CI run wrappers — full `docker run` invocations consumers expand verbatim.
