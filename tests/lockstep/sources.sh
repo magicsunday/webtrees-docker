@@ -672,6 +672,26 @@ assert_lockstep_fails \
 restore_worktree
 
 # ──────────────────────────────────────────────────────────────────────
+# ci-remote-adds-lockstep
+# ──────────────────────────────────────────────────────────────────────
+
+for dockerfile in Dockerfile installer/Dockerfile; do
+    printf 'ADD \\\n    https://example.org/probe /probe\n' >>"$worktree/$dockerfile"
+    assert_lockstep_fails \
+        "ci-remote-adds-lockstep: remote file without a checksum in $dockerfile flagged" \
+        "ci-remote-adds-lockstep" \
+        "https://example.org/probe"
+    restore_worktree
+done
+
+sed -i 's/\(--checksum=sha256:[0-9a-f]*\)[0-9a-f] /\1 /' "$worktree/Dockerfile"
+assert_lockstep_fails \
+    "ci-remote-adds-lockstep: shortened digest flagged" \
+    "ci-remote-adds-lockstep" \
+    "::error::A Dockerfile adds a remote file without a SHA-256 checksum"
+restore_worktree
+
+# ──────────────────────────────────────────────────────────────────────
 # ci-prereqs
 # ──────────────────────────────────────────────────────────────────────
 

@@ -222,6 +222,8 @@ Today's bundle:
   `ci-compose-chains-lockstep` runs `docker compose config` on every
   `COMPOSE_FILE` chain that `.env.dist` documents, also with each overlay
   that an `Add :` note above the chain names.
+  `ci-remote-adds-lockstep` rejects a Dockerfile that adds a remote file
+  without a SHA-256 checksum.
 - `make ci-lockstep-tests` — failure-path tests that inject each
   invariant violation into a throwaway checkout and assert the
   matching lockstep check fails loud. The case files in
