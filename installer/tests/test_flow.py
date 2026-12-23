@@ -18,6 +18,8 @@ from webtrees_installer.flow import (
     StandaloneArgs,
     _list_surviving_volumes as real_list_surviving_volumes,
     _print_banner,
+    _probe_db_data_path,
+    _resolve_port,
     _wipe_volumes as real_wipe_volumes,
     run_standalone,
 )
@@ -1846,3 +1848,36 @@ def test_run_standalone_refuses_a_base_url_it_cannot_use(
 
     volumes.assert_not_called()
     assert not (tmp_path / "compose.yaml").exists()
+
+
+def test_resolve_port_keeps_the_port_when_the_check_fails(tmp_path: Path) -> None:
+    """A check that gives no answer is no reason to refuse the port."""
+    out = StringIO()
+    args = _args(work_dir=tmp_path, app_port=8080)
+
+    with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.CHECK_FAILED):
+        port = _resolve_port(args, stdin=StringIO(), stdout=out)
+
+    assert port == 8080
+    assert "could not probe port 8080" in out.getvalue()
+
+
+def test_resolve_port_rejects_an_answer_that_is_no_number(tmp_path: Path) -> None:
+    args = _args(work_dir=tmp_path, app_port=None)
+
+    with (
+        patch("webtrees_installer.flow.probe_port") as probe,
+        pytest.raises(PrereqError, match="port must be numeric: 'http'"),
+    ):
+        _resolve_port(args, stdin=StringIO("http\n"), stdout=StringIO())
+
+    probe.assert_not_called()
+
+
+def test_probe_db_data_path_reports_an_unreadable_directory(tmp_path: Path) -> None:
+    # The suite runs as root in CI, where a directory mode refuses nothing.
+    with (
+        patch.object(Path, "iterdir", side_effect=PermissionError("Permission denied")),
+        pytest.raises(PromptError, match="is unreadable: Permission denied"),
+    ):
+        _probe_db_data_path(tmp_path)

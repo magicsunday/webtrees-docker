@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -1378,3 +1380,56 @@ def test_make_cli_needs_arguments(tmp_path: Path, standalone_core: RenderInput) 
     assert returncode != 0
     assert "make cli ARGS='<webtrees-cli-args>'" in output
     assert words is None
+
+
+_EXTERNAL_DB = {
+    "use_external_db": True,
+    "external_db_host": "db.example.org",
+    "external_db_password_file": "/srv/db-password",
+}
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        pytest.param({"edition": "other"}, "edition must be one of", id="edition"),
+        pytest.param(
+            {"app_port": None}, "standalone proxy_mode requires app_port", id="standalone-port",
+        ),
+        pytest.param(
+            {"proxy_mode": "traefik"}, "traefik proxy_mode requires domain", id="traefik-domain",
+        ),
+        pytest.param(
+            {"admin_bootstrap": True, "admin_user": "admin"},
+            "admin_bootstrap=True requires admin_email",
+            id="admin-email",
+        ),
+        pytest.param(
+            {**_EXTERNAL_DB, "db_data_path": "/srv/db"},
+            "use_external_db is incompatible with db_data_path",
+            id="external-db-and-data-path",
+        ),
+        pytest.param(
+            {**_EXTERNAL_DB, "reuse_volumes_project": "old"},
+            "reuse_volumes_project is incompatible with use_external_db;",
+            id="reuse-and-external-db",
+        ),
+        pytest.param(
+            {"db_data_path": "/srv/db", "reuse_volumes_project": "old"},
+            "reuse_volumes_project is incompatible with db_data_path;",
+            id="reuse-and-data-path",
+        ),
+        pytest.param(
+            {"media_path": "/srv/media", "reuse_volumes_project": "old"},
+            "reuse_volumes_project is incompatible with media_path;",
+            id="reuse-and-media-path",
+        ),
+    ],
+)
+def test_render_refuses_inconsistent_input_before_it_writes(
+    tmp_path: Path, standalone_core: RenderInput, overrides: dict[str, Any], message: str,
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        render_files(input_model=replace(standalone_core, **overrides), target_dir=tmp_path)
+
+    assert list(tmp_path.iterdir()) == []
