@@ -865,7 +865,7 @@ jobs:
         needs: [matrix, manifest-php, manifest-php-full, manifest-nginx, manifest-installer]
         runs-on: ${{ matrix.platform.runner }}
         # Smoke pulls the just-built images and brings the stack up to
-        # the login probe. 30m absorbs slow first-boot bootstraps on
+        # the probe of the served page. 30m absorbs slow first-boot bootstraps on
         # GHA's variable cold-start performance (DB schema migration +
         # AUTO_SEED). Each platform cell pulls the matching single-arch
         # variant out of the multi-arch manifest assembled by the
@@ -886,8 +886,11 @@ jobs:
         # that reuse the workspace. SMOKE_PORT is the single source of truth
         # for both the installer's --port flag and the curl probe URL.
         env:
-            SMOKE_DIR: /tmp/smoke-${{ matrix.edition }}-${{ matrix.entry.php }}-${{ matrix.platform.arch }}
+            SMOKE_DIR: /tmp/smoke-${{ matrix.edition }}-${{ matrix.entry.webtrees }}-${{ matrix.entry.php }}-${{ matrix.platform.arch }}
             SMOKE_PORT: 18080
+            SMOKE_WEBTREES: ${{ matrix.entry.webtrees }}
+            SMOKE_PHP: ${{ matrix.entry.php }}
+            SMOKE_ADMIN_ARGS: ${{ startsWith(matrix.entry.webtrees, '2.1.') && '--no-admin' || '' }}
             EDITION: ${{ matrix.edition }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -961,22 +964,41 @@ jobs:
                       echo "demo edition: demo.ged emitted (skip stack-up)"
                       exit 0
                   fi
-                  echo "Default-path smoke handled by the next step (installer-run composite)."
+                  echo "${EDITION} edition: the following steps start and check the stack"
 
-            # Default install path: auto-admin (admin user created, random
-            # password surfaced in the banner). `--no-admin` is an advanced
-            # opt-out that leaves the stack at webtrees' upstream setup
-            # wizard — not what we want to cover in CI smoke. The composite
-            # action derives COMPOSE_PROJECT_NAME from the work-dir basename
-            # so the installer's pre-seeded secrets volume matches the one
-            # compose mounts on the host.
+            # The installer picks the catalog row tagged `latest`, or the first row
+            # when none has that tag. A catalog with the row of this cell alone
+            # makes it install that row.
+            - name: Prepare installer catalog for this matrix cell
+              if: matrix.edition != 'dev' && matrix.edition != 'demo'
+              run: |
+                  set -euo pipefail
+                  manifest_dir="${SMOKE_DIR}/manifest"
+                  mkdir -p "$manifest_dir"
+                  jq -e --arg webtrees "$SMOKE_WEBTREES" --arg php "$SMOKE_PHP" '
+                      map(select(.webtrees == $webtrees and .php == $php))
+                      | if length == 1 then . else error("expected exactly one smoke matrix pin") end
+                  ' dev/versions.json > "$manifest_dir/versions.json"
+                  cp dev/nginx-version.json dev/installer-version.json "$manifest_dir/"
+
+            # The installer sets up an admin by default. webtrees 2.1 has no
+            # command line for that, so its cells get `--no-admin` and stop at
+            # the setup wizard. The action
+            # derives COMPOSE_PROJECT_NAME from the work-dir basename, so the
+            # secrets volume of the installer is the one that compose mounts.
             - name: Run installer (default smoke)
               if: matrix.edition != 'dev' && matrix.edition != 'demo'
               uses: ./.github/actions/installer-run
               with:
                   work-dir: ${{ env.SMOKE_DIR }}
                   installer-tag: ${{ needs.matrix.outputs.installer_tag }}
-                  args: --non-interactive --force --no-up --edition ${{ matrix.edition }} --proxy standalone --port ${{ env.SMOKE_PORT }}
+                  manifest-dir: ${{ env.SMOKE_DIR }}/manifest
+                  args: --non-interactive --force --no-up --edition ${{ matrix.edition }} --proxy standalone --port ${{ env.SMOKE_PORT }} ${{ env.SMOKE_ADMIN_ARGS }}
+
+            - name: Check rendered PHP image before starting the stack
+              if: matrix.edition != 'dev' && matrix.edition != 'demo'
+              working-directory: ${{ env.SMOKE_DIR }}
+              run: bash "$GITHUB_WORKSPACE/scripts/workflow/check-smoke-image.sh" config "$EDITION" "$SMOKE_WEBTREES" "$SMOKE_PHP"
 
             - name: Up stack
               if: matrix.edition != 'dev' && matrix.edition != 'demo'
@@ -994,13 +1016,10 @@ jobs:
                           ;;
                   esac
                   set -euo pipefail
-                  # 120s rather than 60s: the smoke install now runs the
-                  # full bootstrap (config-ini + schema migrate +
-                  # admin-create + admin role grant) before phpfpm execs and
-                  # the healthcheck flips. On a cold runner that serial
-                  # chain plus the db-healthcheck warm-up plausibly eats
-                  # 30-50s; 60s left no margin once a single image had to
-                  # be pulled fresh.
+                  # With an admin the entrypoint runs the whole bootstrap
+                  # (config, schema, admin account) before phpfpm starts. The
+                  # limit leaves room for that chain and the start of the
+                  # database on a cold runner.
                   for i in $(seq 1 120); do
                       health=$(docker inspect --format='{{.State.Health.Status}}' "$(docker compose ps -q nginx)" 2>/dev/null || echo starting)
                       if [ "$health" = "healthy" ]; then
@@ -1013,44 +1032,10 @@ jobs:
                   docker compose logs --tail=200
                   exit 1
 
-            - name: Probe HTTP
+            - name: Verify running versions and probe HTTP
+              if: matrix.edition != 'dev' && matrix.edition != 'demo'
               working-directory: ${{ env.SMOKE_DIR }}
-              run: |
-                  case "${EDITION:-${{ matrix.edition }}}" in
-                      demo|dev)
-                          echo "${EDITION:-${{ matrix.edition }}} edition: Probe HTTP step skipped"
-                          exit 0
-                          ;;
-                  esac
-                  set -euo pipefail
-                  # GET / lands on a tree's homepage when a tree exists; on a
-                  # fresh auto-admin install there are no trees yet, so the
-                  # router serves 404. Probe the login page directly — its
-                  # presence proves config.ini.php was written, the schema is
-                  # in place, the admin user was created, and routes resolve.
-                  #
-                  # X-Forwarded-Proto: https tells nginx the upstream already
-                  # terminated TLS, bypassing the enforce-https 301 redirect
-                  # that ENFORCE_HTTPS=TRUE (the post-#35 default) emits on
-                  # plain HTTP. Without the header, curl -L would follow the
-                  # 301 to https://localhost:443 and fail with "Failed to
-                  # connect to localhost port 443". Matches the runtime
-                  # healthcheck pattern in compose.*.j2 / compose.yaml.
-                  body=$(curl -fsSL -H 'X-Forwarded-Proto: https' \
-                      "http://localhost:${SMOKE_PORT}/index.php?route=/login")
-                  # head -50 closes the pipe after the 50th line; without the
-                  # `|| true` the resulting SIGPIPE on `printf` would trip
-                  # `set -o pipefail` and fail the step before grep even runs.
-                  printf '%s\n' "$body" | head -50 || true
-                  # Here-string instead of a pipe so grep's early stdin-close
-                  # on first match cannot deliver SIGPIPE upstream. A previous
-                  # `if ! printf … | grep` form looked equivalent in local
-                  # testing but tripped CI's pipefail anyway — there is no
-                  # producer process to SIGPIPE when the source is `<<<`.
-                  if ! grep -qi "sign in" <<< "$body"; then
-                      echo "::error::response body does not contain a sign-in form"
-                      exit 1
-                  fi
+              run: bash "$GITHUB_WORKSPACE/scripts/workflow/check-smoke-image.sh" running "$EDITION" "$SMOKE_WEBTREES" "$SMOKE_PHP" "$SMOKE_PORT"
 
             - name: Tear down
               if: always()
