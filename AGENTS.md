@@ -24,7 +24,7 @@ conventions, audit-loop discipline) live in
 | `installer/webtrees_installer/templates/*.j2` | Jinja2 sources for the rendered `compose.yaml` / `.env` |
 | `installer/tests/` | pytest suite |
 | `installer/Dockerfile` | Wizard image — separate build, shipped as `installer:<tag>` |
-| `Dockerfile` | Multi-stage build for `php` / `php-full` / `nginx` / `module-base` (stages: `php-extension-installer`, `webtrees-build`, `webtrees-build-full`, `php-base`, `php-build`, `php-build-full`, `build-box`, `node-source`, `module-base`, `nginx-build`). `module-base` is the tooling image for the Make targets of the webtrees modules (Node, gettext, make, git, Composer, PHP CLI), it carries no webtrees |
+| `Dockerfile` | Multi-stage build for `php` / `php-full` / `nginx` / `module-base` (stages: `php-extension-installer`, `php-source`, `php-release`, `webtrees-build`, `webtrees-build-full`, `php-base`, `php-build`, `php-build-full`, `build-box`, `node-source`, `module-base`, `nginx-build`). `module-base` is the tooling image for the Make targets of the webtrees modules (Node, gettext, make, git, Composer, PHP CLI), it carries no webtrees |
 | `rootfs/` | Files baked into the runtime images at build time |
 | `compose.yaml` + `compose.*.yaml` | Base + override chain; the wizard picks subsets per mode |
 | `setup/` | Composer manifests (version-scoped `composer-core-<major.minor>.json` / `composer-full-<major.minor>.json`, selected by `WEBTREES_VERSION`) + patch files |
@@ -76,10 +76,12 @@ qemu emulation; rely on CI for the full matrix.
   `$$var` so the in-container shell sees a literal. See
   `installer/webtrees_installer/templates/compose.standalone.j2` init
   service.
-- **composer:2 image PHP version drifts** — pin via
-  `composer config platform.php "${PHP_VERSION}.0"` before
-  `composer install` in `Dockerfile`. Otherwise the
+- **composer:2 image PHP version drifts** — the `Dockerfile` sets
+  `platform.php` before `composer install`, otherwise the
   `vendor/composer/platform_check.php` refuses to load on the runtime PHP.
+  The value is the full release of the runtime image, which the stage
+  `php-release` reads. With `<minor>.0` Composer silently skips every package
+  release that needs a later patch release of PHP.
 - **buildkit ≥0.18 mounts `/etc/hosts` read-only inside `RUN`** — use the
   `add-hosts:` input on `docker/build-push-action` instead of
   `echo … >> /etc/hosts`.

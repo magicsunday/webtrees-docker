@@ -13,7 +13,7 @@ Docker images, and the compose chain. Self-hosters should follow the
 | `app/` | Bind-mounted webtrees source for `--mode dev` |
 | `setup/` | Composer manifests for the `core` and `full` editions plus webtrees patches |
 | `scripts/` | Buildbox helper scripts invoked by the make targets |
-| `Dockerfile` | Multi-stage build (webtrees-build, webtrees-build-full, php-base, php-build, php-build-full, build-box, nginx-build); the wizard image is built separately from `installer/Dockerfile` |
+| `Dockerfile` | Multi-stage build of the runtime images, the buildbox and the module tooling image (`grep '^FROM' Dockerfile` lists the stages); the wizard image is built separately from `installer/Dockerfile` |
 | `compose.yaml` | Base service definitions (db, phpfpm, nginx) |
 | `compose.*.yaml` | Overlays merged into the chain via `COMPOSE_FILE` (publish, traefik, development, pma, modules, external) |
 | `Make/*.mk` | Make targets grouped by topic (application, build, docker, test, helpers) |

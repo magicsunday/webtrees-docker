@@ -1,10 +1,3 @@
-####################
-# WEBTREES BUILD   #
-####################
-# Throwaway stage that composer-installs webtrees from the version-scoped
-# setup/composer-core-<major.minor>.json manifest (selected by WEBTREES_VERSION),
-# applies the patches it references via cweagans/composer-patches, and prepares
-# the public/ + html→public layout the entrypoint copies into /var/www.
 ARG PHP_VERSION=8.3
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
@@ -35,6 +28,24 @@ ADD --checksum=sha256:2f9a863fcf606b8180893334724f6bd5cb1581fbbe168d433432334d25
     https://github.com/mlocati/docker-php-extension-installer/releases/download/2.13.4/install-php-extensions \
     /install-php-extensions
 
+# The PHP image of the runtime. PHP_DIGEST_REF is concatenated onto the tag,
+# CI passes `@sha256:…` so that the image resolves by digest. A local
+# `make build` leaves it empty and uses the rolling tag.
+FROM php:${PHP_VERSION}-fpm-alpine${PHP_DIGEST_REF} AS php-source
+
+# The exact release of that image, for the package resolution of the
+# webtrees stages.
+FROM php-source AS php-release
+RUN php -r 'echo PHP_VERSION;' > /php-release
+
+####################
+# WEBTREES BUILD   #
+####################
+# Throwaway stage that composer-installs webtrees from the version-scoped
+# setup/composer-core-<major.minor>.json manifest (selected by WEBTREES_VERSION),
+# applies the patches it references via cweagans/composer-patches, and prepares
+# the public/ + html→public layout the entrypoint copies into /var/www.
+#
 # Major-pin: `composer:2` auto-rolls within the 2.x line so patch and
 # minor bumps land without a manual update. A stricter pin would block
 # them; loosening to `composer:latest` would let a 3.x release land
@@ -51,7 +62,6 @@ SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 # Re-declare with a default so an empty --build-arg from compose does not
 # collapse the JSON values when composer reads them.
 ARG WEBTREES_VERSION=2.2.6
-ARG PHP_VERSION=8.3
 
 WORKDIR /build
 
@@ -63,6 +73,7 @@ WORKDIR /build
 COPY setup/composer-core-2.1.json /build/composer-core-2.1.json
 COPY setup/composer-core-2.2.json /build/composer-core-2.2.json
 COPY setup/patches /build/patches
+COPY --from=php-release /php-release /tmp/php-release
 COPY setup/public /build/public
 
 # SC2016: the later `grep -q 'merge($this->vendorModules())'` quotes the
@@ -87,14 +98,16 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
  # locks to one exact version so the OCI label and the on-disk install
  # cannot drift.
  && sed -i 's|"fisharebest/webtrees": "[^"]*"|"fisharebest/webtrees": "'"${WEBTREES_VERSION}"'"|' composer.json \
- # Pin composer's resolution platform to the target image's PHP version.
+ # Pin composer's resolution platform to the target image's PHP release. The
+ # minor alone is not enough, because a package can require a later patch
+ # release than the first one of the minor.
  # The composer:2 image ships whatever PHP version Alpine packages (currently
  # 8.5.x); without an explicit platform, composer resolves transitive deps
  # against that latest version and bakes a `>= 8.5` platform-check into
  # vendor/composer/platform_check.php — which then refuses to load at runtime
  # on the php:${PHP_VERSION}-fpm-alpine image (HTTP 500 before webtrees ever
  # starts). The pin makes resolution match the deployment target.
- && composer config platform.php "${PHP_VERSION}.0" \
+ && composer config platform.php "$(cat /tmp/php-release)" \
  # Composer 2.10+ blocks dependency resolution when a required package carries
  # a published security advisory. This image is an immutable packaging of a
  # fixed upstream webtrees release: it reproduces upstream's exact pinned
@@ -203,13 +216,13 @@ FROM composer:2 AS webtrees-build-full
 SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 
 ARG WEBTREES_VERSION=2.2.6
-ARG PHP_VERSION=8.3
 
 WORKDIR /build
 
 COPY setup/composer-full-2.1.json /build/composer-full-2.1.json
 COPY setup/composer-full-2.2.json /build/composer-full-2.2.json
 COPY setup/patches /build/patches
+COPY --from=php-release /php-release /tmp/php-release
 COPY setup/public /build/public
 
 # SC2016: see the webtrees-build stage above — `$this` in the grep
@@ -227,8 +240,8 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
  && sed -i 's|"fisharebest/webtrees": "[^"]*"|"fisharebest/webtrees": "'"${WEBTREES_VERSION}"'"|' composer.json \
  # Mirror the platform-pin from webtrees-build (see comment there) so the
  # full edition's transitive deps resolve against the deployment PHP
- # version, not the composer:2 image's PHP version.
- && composer config platform.php "${PHP_VERSION}.0" \
+ # release, not the composer:2 image's PHP release.
+ && composer config platform.php "$(cat /tmp/php-release)" \
  # Disable Composer 2.10+'s advisory resolution block (see the webtrees-build
  # stage for the rationale): this immutable image faithfully reproduces an
  # upstream release's pinned deps and cannot change them. `composer audit`
@@ -325,10 +338,8 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
 ###############
 # Shared base: PHP-FPM, extensions, entrypoint. Both production tracks
 # (php-build core, php-build-full Magic-Sunday-Edition) derive from this
-# stage so the PHP runtime is built once. PHP_DIGEST_REF is concatenated
-# onto the tag — CI passes `@sha256:…` so the daemon resolves by digest;
-# local `make build` leaves the arg empty and uses the rolling tag.
-FROM php:${PHP_VERSION}-fpm-alpine${PHP_DIGEST_REF} AS php-base
+# stage so the PHP runtime is built once.
+FROM php-source AS php-base
 
 # docker-entrypoint.sh dependencies.
 #
