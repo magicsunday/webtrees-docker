@@ -14,6 +14,7 @@ instead of synthesised at build time.
 | `composer-full-<major.minor>.json` | Composer manifest for the `php-full` variant of that webtrees line — webtrees plus the version-matched Magic-Sunday fan / pedigree / descendants charts. | `Dockerfile` (`webtrees-build-full` stage) |
 | `patches/disable-upgrade-prompt.patch` | Forces `UpgradeService::isUpgradeAvailable()` to return false. Referenced from every manifest (applies to every webtrees line). | `extra.patches` in all composer manifests |
 | `patches/validate-census-class.patch` | Backport of the webtrees check that lets the Census Assistant create only the census classes it offers. Referenced from every manifest (applies to every webtrees line). | `extra.patches` in all composer manifests |
+| `patches/skip-empty-response-compression.patch` | Leaves an empty response uncompressed, because a compressed 204 response is a protocol error over HTTP/2. Referenced from every manifest (applies to every webtrees line). | `extra.patches` in all composer manifests |
 | `patches/add-vendor-module-service.patch` | Adds `app/Services/Composer/VendorModuleService.php` and a `vendorModules()` hook in `ModuleService`. Bridges Composer's `InstalledVersions` API to webtrees' module registry. Referenced only from `composer-*-2.2.json` — webtrees 2.1.x lacks the `ModuleService` shape this patch's context anchors expect. | `extra.patches` in `composer-{core,full}-2.2.json` |
 | `patches/skip-cached-family-members.patch` | Backport of the webtrees change that loads only the members of a family that are not in the request cache yet. Referenced only from `composer-*-2.2.json`, the 2.1 line does not get it. | `extra.patches` in `composer-{core,full}-2.2.json` |
 | `public/index.php` | Front-controller wrapper that bootstraps autoload and calls the entry point of the installed line. The 2.2.x line goes through `Webtrees::new()->run(PHP_SAPI)`. The 2.1.x line serves web requests only and has no command line. | Copied into the image at `/var/www/html/public/index.php` |
@@ -68,6 +69,8 @@ Each invariant is enforced by a `ci-*-lockstep` Make target.
   `tests/test-webtrees-patches.sh` and this entry. `ci-webtrees-patches`
   runs the published image of every line, so a new release needs its image
   build first.
+* `skip-empty-response-compression.patch` is **transitional** in the same
+  way, for every line. Its test is `tests/lib/empty-response-check.php`.
 * `skip-cached-family-members.patch` is **transitional** in the same way,
   for the 2.2 line only. Its test is `tests/lib/family-members-check.php`.
 * `add-vendor-module-service.patch` is **transitional**. When webtrees

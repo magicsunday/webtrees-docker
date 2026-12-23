@@ -83,7 +83,8 @@
         "patches": {
             "fisharebest/webtrees": {
                 "Disable the in-app upgrade prompt (bundled image is immutable)": "patches/disable-upgrade-prompt.patch",
-                "Accept only the offered census classes": "patches/validate-census-class.patch"
+                "Accept only the offered census classes": "patches/validate-census-class.patch",
+                "Leave empty responses uncompressed": "patches/skip-empty-response-compression.patch"
             }
         }
     }

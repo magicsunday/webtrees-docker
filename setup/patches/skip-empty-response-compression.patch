@@ -1,0 +1,23 @@
+Leave an empty response uncompressed.
+
+webtrees answers an action without content with the status 204. Compressing
+the empty body yields a gzip header and trailer, so the response announces a
+length for a body that a 204 response cannot have. Over HTTP/2 that is a
+protocol error, and Safari then reports "TypeError: Load failed".
+Drop this patch once the bundled releases of all webtrees lines contain
+the check.
+
+--- a/app/Http/Middleware/CompressResponse.php
++++ b/app/Http/Middleware/CompressResponse.php
+@@ -110,6 +110,11 @@
+      */
+     protected function isCompressible(ResponseInterface $response): bool
+     {
++        // An empty body would become a non-empty stream, which a 204 response must not announce.
++        if ($response->getBody()->getSize() === 0) {
++            return false;
++        }
++
+         // Already encoded?
+         if ($response->hasHeader('content-encoding')) {
+             return false;
