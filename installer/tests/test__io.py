@@ -1,6 +1,6 @@
 """Tests for the shared filesystem helpers.
 
-The write helpers carry the crash-safety contract: a follow-up
+The write helpers carry the crash-safety contract. A follow-up
 `docker compose ...` must never see a half-written file. The tests pin
 that contract directly instead of relying on the renderers' indirect
 coverage.

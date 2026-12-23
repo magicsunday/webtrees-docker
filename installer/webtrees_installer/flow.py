@@ -274,7 +274,7 @@ def run_standalone(
 
     # The value of an existing .env counts in standalone mode only. A FALSE
     # in it can stem from the standalone default, and Traefik needs TRUE.
-    # No value is written back, so a comment in another encoding does no harm.
+    # No text of the file is copied, so a comment in another encoding does no harm.
     existing = (
         read_env_file(work_dir / ".env", errors="replace")
         if proxy_mode == "standalone"
