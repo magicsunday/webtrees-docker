@@ -270,6 +270,12 @@ def build_parser() -> argparse.ArgumentParser:
              "value wins over the smart default.",
     )
     parser.add_argument(
+        "--base-url",
+        help="Public http(s) URL of a standalone-proxy install that creates "
+             "the admin user, for example http://nas.local:28080. webtrees "
+             "builds its absolute links from it.",
+    )
+    parser.add_argument(
         "--pretty-urls",
         action="store_true",
         help="Standalone mode only. Enable webtrees pretty URLs "
@@ -378,6 +384,7 @@ def _dispatch(args: argparse.Namespace) -> int:
         # flow uses; see cli_optout_to_tristate.
         enforce_https=cli_optout_to_tristate(args.no_https),
         pretty_urls=args.pretty_urls,
+        base_url=args.base_url,
         force=args.force,
         no_up=args.no_up,
         db_type=args.db_type,
@@ -404,7 +411,7 @@ def _validate_mode_compatibility(args: argparse.Namespace) -> None:
 
     Today's policy is selective, not symmetric. Most standalone-only flags
     (``--demo``, ``--demo-seed``, ``--admin-user``, ``--admin-email``,
-    ``--no-admin``, ``--domain``) are silently dropped when ``--mode dev``
+    ``--no-admin``, ``--domain``, ``--base-url``) are silently dropped when ``--mode dev``
     is passed: the dev flow does not read them and no operator-facing harm
     follows from ignoring them. ``--edition`` is the exception among these:
     the dev stack ignores it at runtime (it builds webtrees from source),

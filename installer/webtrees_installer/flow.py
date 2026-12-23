@@ -117,6 +117,10 @@ class StandaloneArgs:
     # render. None means "create fresh named volumes".
     reuse_volumes_project: str | None = None
 
+    # The address visitors use in standalone proxy mode. The wizard knows
+    # only the host port there. None leaves the base URL unset.
+    base_url: str | None = None
+
 
 # Default + fallback ports live in the 28k range (out of the
 # 80/8080 drive-by-scan band) to reduce bot traffic on a fresh
@@ -232,6 +236,12 @@ def run_standalone(
     )
     if not admin_bootstrap:
         _refuse_demo_without_configuration(args, work_dir=work_dir)
+    if args.base_url is not None:
+        _validate_base_url(
+            args.base_url,
+            proxy_mode=proxy_mode,
+            admin_bootstrap=admin_bootstrap,
+        )
 
     # After the refusal, so that no volume is wiped for a run it stops.
     _handle_surviving_volumes(
@@ -332,6 +342,7 @@ def run_standalone(
         db_data_path=args.db_data_path or "",
         media_path=args.media_path or "",
         reuse_volumes_project=args.reuse_volumes_project or "",
+        base_url=args.base_url or "",
     )
 
     progress = ProgressReporter(
@@ -423,6 +434,36 @@ _EXTERNAL_DB_IDENTIFIER_RE = re.compile(r"\A[A-Za-z0-9_.\-]+\Z")
 # `$`, `=`, `;`, and other characters that would corrupt the .env line
 # or the compose YAML substitution.
 _EXTERNAL_DB_HOST_RE = re.compile(r"\A[A-Za-z0-9_.\-:\[\]%]+\Z")
+
+
+# No `$`, quote or whitespace, so the value is one literal YAML string that
+# Compose does not interpolate.
+_BASE_URL_RE = re.compile(
+    r"https?://(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::(?P<port>[0-9]{1,5}))?(?:/[A-Za-z0-9._~%/-]*)?"
+)
+
+
+def _validate_base_url(
+    base_url: str, *, proxy_mode: str, admin_bootstrap: bool,
+) -> None:
+    """Refuse a base URL that the stack ignores or that webtrees cannot use."""
+    if proxy_mode != "standalone":
+        raise PromptError(
+            "--base-url is for the standalone proxy mode. In Traefik mode "
+            "the base URL comes from --domain."
+        )
+    if not admin_bootstrap:
+        raise PromptError(
+            "--base-url needs the automatic admin user. Without it the "
+            "setup wizard of webtrees writes the configuration."
+        )
+    match = _BASE_URL_RE.fullmatch(base_url)
+    if match is None or not 1 <= int(match["port"] or 80) <= 65535:
+        raise PromptError(
+            f"--base-url is not a usable address: {base_url!r}. Expected "
+            f"http:// or https://, a host name or IP address and optionally "
+            f"a port and a path, for example http://nas.local:28080."
+        )
 
 
 def _validate_db_type_compatibility(args: StandaloneArgs) -> None:

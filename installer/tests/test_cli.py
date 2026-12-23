@@ -366,3 +366,11 @@ def test_db_invalid_rejected(capsys: pytest.CaptureFixture[str]) -> None:
         parser.parse_args(["--mode", "standalone", "--db", "postgres"])
     assert exc.value.code == 2
     assert "invalid choice" in capsys.readouterr().err
+
+
+def test_cli_forwards_the_base_url() -> None:
+    """--base-url reaches the standalone flow unchanged."""
+    with patch("webtrees_installer.cli.run_standalone", return_value=0) as run:
+        assert main(["--base-url", "http://nas.local:28080"]) == 0
+
+    assert run.call_args.args[0].base_url == "http://nas.local:28080"

@@ -76,6 +76,9 @@ class RenderInput:
     # layer compose.override.yaml manually.
     reuse_volumes_project: str = ""
 
+    # Public address given by the operator, standalone proxy mode only.
+    base_url: str = ""
+
 
 _VALID_EDITIONS = {"core", "full"}
 _VALID_PROXY_MODES = {"standalone", "traefik"}
@@ -166,11 +169,11 @@ def render_files(*, input_model: RenderInput, target_dir: Path) -> None:
 def _base_url(input_model: RenderInput) -> str:
     """Return the public base URL, or an empty string when it cannot be known.
 
-    Only the traefik proxy mode is told the host name that visitors use. The
-    standalone mode knows a host port alone, so it leaves the base URL unset.
+    Traefik mode is told the host name that visitors use. The standalone mode
+    knows a host port alone, so it takes the address the operator gives.
     """
     if input_model.proxy_mode != "traefik":
-        return ""
+        return input_model.base_url
 
     scheme = "https" if input_model.enforce_https else "http"
 
