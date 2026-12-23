@@ -94,7 +94,7 @@ ci-vulture: .logo ## Scans the installer Python package for dead code (vulture).
 
 ci-cpd: .logo ## Copy-paste detection with jscpd.
 	echo -e "${FBLUE}▶ cpd (jscpd)${FRESET}"
-	docker run --rm --user "$$(id -u):$$(id -g)" -e npm_config_cache=/tmp/.npm -v "$(CURDIR):/repo" -w /repo node:24-alpine sh -c "npm ci --no-audit --no-fund --ignore-scripts && npm run cpd"
+	docker run --rm --user "$$(id -u):$$(id -g)" -e npm_config_cache=/tmp/.npm -v "$(CURDIR):/repo" -w /repo $(CI_IMAGE_NODE) sh -c "npm ci --no-audit --no-fund --ignore-scripts && npm run cpd"
 
 # Resolve the rolling-`latest` image tag (e.g. `2.2.6-php8.5`) from the
 # version manifest. Containerised so the aggregate honours the "docker only"
@@ -151,7 +151,7 @@ endef
 ci-alpine-lockstep: .logo ## Asserts every `alpine:` reference matches the central pin.
 	$(call lockstep,alpine lockstep,check-alpine-pin.sh)
 
-ci-images-lockstep: .logo ## Asserts Make/images.mk and scripts/lib/images.env carry the same CI_IMAGE_* pin set.
+ci-images-lockstep: .logo ## Asserts Make/images.mk and scripts/lib/images.env carry the same CI_IMAGE_* pins, with a release tag and a digest except for Python and Node.
 	$(call lockstep,ci-image-pin lockstep,check-ci-images.sh)
 
 ci-shellcheck: .logo ## Lints every tracked shell script.

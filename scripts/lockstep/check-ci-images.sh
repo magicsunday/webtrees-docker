@@ -7,7 +7,7 @@
 # discovering it via a half-bumped CI run weeks later.
 #
 # It also rejects a pin that is no release tag plus a sha256 digest. The
-# Python image is exempt, see the filter below.
+# language runtimes are exempt, see the filter below.
 
 # shellcheck source=scripts/lib/lockstep.sh
 source "$(dirname "$0")/../lib/lockstep.sh"
@@ -44,10 +44,10 @@ if [ "$mk_pairs" != "$env_pairs" ]; then
     exit 1
 fi
 
-# The Python image follows the patch releases of its minor on purpose, the
-# reason is at its pin in Make/images.mk.
+# The Python and Node images follow the releases of their line on
+# purpose, the reason is at each pin in Make/images.mk.
 floating=$(grep -Ev \
-    -e '^CI_IMAGE_PYTHON=' \
+    -e '^CI_IMAGE_(PYTHON|NODE)=' \
     -e ':v?[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$' \
     <<<"$mk_pairs" || true)
 if [ -n "$floating" ]; then

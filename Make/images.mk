@@ -9,8 +9,8 @@
 #
 # Every image is pinned to a release tag plus the digest of its
 # multi-platform index, and the same check rejects any other form. The
-# Python image is the one exception, see below. To raise a pin, read the
-# digest with `docker buildx imagetools inspect <image>:<tag>`.
+# Python and Node images are the exceptions, see below. To raise a pin, read
+# the digest with `docker buildx imagetools inspect <image>:<tag>`.
 
 # Python toolchain (pytest, ruff, mypy, vulture, pylint). 3.13-slim is the
 # debian-slim base; a bump of the minor version also updates the FROM
@@ -19,10 +19,18 @@
 # arrive without a change here.
 CI_IMAGE_PYTHON   := python:3.13-slim
 
+# Node runtime for jscpd in ci-cpd. package-lock.json pins jscpd itself.
+# It carries no digest, so that releases of the Node 24 line arrive
+# without a change here.
+CI_IMAGE_NODE     := node:24-alpine
+
 # jq CLI for the versions-manifest queries in ci-* targets and the
-# scripts/check-*.sh lockstep helpers. ghcr.io/jqlang/jq is the
+# scripts/lockstep/check-*.sh helpers. ghcr.io/jqlang/jq is the
 # official jq image.
 CI_IMAGE_JQ       := ghcr.io/jqlang/jq:1.8.2@sha256:b9c68867e5766576263a222e91db3de422d802069c7af70440e667a95344e486
+
+# yq CLI for the compose files in ci-healthcheck-lockstep.
+CI_IMAGE_YQ       := mikefarah/yq:4.55.1@sha256:fa87b3ad7c976c0bed64906caf15d7038da29b47d70259a613aa7694de6dc71b
 
 # Hadolint (Dockerfile lint). Pinned to a release, because a new release
 # can add rules that fail ci-hadolint on an unchanged Dockerfile. Raise

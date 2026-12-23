@@ -535,3 +535,12 @@ assert_lockstep_fails \
     "ci-images-lockstep" \
     "CI image pins drifted"
 restore_worktree
+
+# An image name that no registry serves shows which image the check starts.
+echo "Setting up: the yq pin names an image that does not exist"
+sed -i -E 's|^CI_IMAGE_YQ=.*|CI_IMAGE_YQ="example.invalid/yq:1.2.3"|' "${image_pins[1]}"
+assert_lockstep_fails \
+    "ci-healthcheck-lockstep: yq image comes from the pin file" \
+    "ci-healthcheck-lockstep" \
+    "example.invalid/yq:1.2.3"
+restore_worktree

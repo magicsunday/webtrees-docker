@@ -29,11 +29,9 @@
 source "$(dirname "$0")/../lib/lockstep.sh"
 lockstep_init "$@"
 
-yq_image="mikefarah/yq:latest"
-
-root_value=$(docker run --rm -v "$repo_root:/work" -w /work "$yq_image" \
+root_value=$(docker run --rm -v "$repo_root:/work:ro" -w /work "$CI_IMAGE_YQ" \
     '.services.nginx.healthcheck.start_period' compose.yaml)
-portainer_value=$(docker run --rm -v "$repo_root:/work" -w /work "$yq_image" \
+portainer_value=$(docker run --rm -v "$repo_root:/work:ro" -w /work "$CI_IMAGE_YQ" \
     '.services.nginx.healthcheck.start_period' templates/portainer/compose.yaml)
 # `|| true` after the grep prevents pipefail from aborting the
 # assignment when the template silently drops the `start_period:`
