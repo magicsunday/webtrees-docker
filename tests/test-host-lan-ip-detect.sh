@@ -7,9 +7,10 @@
 # regex lines are easy to drop accidentally during a refactor.
 #
 # Coverage:
-#   - awk IPv4-filter matrix from `install` lines 188-199:
-#     127/8, 172.16/12, 100.64/10, 169.254/16 dropped; first remaining
-#     IPv4 picked.
+#   - `_filter_lan_ipv4`: 127/8, 172.16/12, 100.64/10, 169.254/16
+#     dropped; first remaining IPv4 picked.
+#   - `_default_route_ipv4` and `_macos_lan_ipv4` against stand-ins for
+#     `ip` and `ipconfig`.
 #   - DOCKER_HOST scheme classification: ssh://, tcp://, http://,
 #     https://, fd:// → skip; unix://, unix:///custom, empty → run.
 #   - WSL osrelease probe: `microsoft` and `wsl` (any case) → skip;
@@ -21,9 +22,8 @@
 #     powershell.exe invocation isn't exercised (Linux CI has no
 #     interop layer); the input-parsing + filter chain is.
 #
-# Out of scope: macOS `ipconfig getifaddr` iteration (Linux CI can't
-# exercise it directly; #139 added the en0..en9 loop and verified by
-# simulated stub elsewhere).
+# The three helpers are loaded from `install`. The scheme, WSL and cloud
+# probes are inline there, so their cases run copies kept in this file.
 
 set -o errexit -o nounset -o pipefail
 
@@ -43,82 +43,100 @@ run_test() {
     fi
 }
 
-# The awk filter from install's `_filter_lan_ipv4` helper verbatim.
-# Inlining keeps the test self-contained AND surfaces drift between
-# this file and install's helper via the asserted hostname-matrix
-# outputs — the test deliberately re-implements the regex so any
-# change in `_filter_lan_ipv4` that isn't mirrored here fails CI.
-filter_lan_ip() {
-    local hostname_out=$1
-    awk -v ips="$hostname_out" 'BEGIN {
-        n = split(ips, a, " ")
-        for (i = 1; i <= n; i++) {
-            if (a[i] !~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) continue
-            if (a[i] ~ /^127\./) continue
-            if (a[i] ~ /^172\.(1[6-9]|2[0-9]|3[01])\./) continue
-            if (a[i] ~ /^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\./) continue
-            if (a[i] ~ /^169\.254\./) continue
-            print a[i]
-            exit
-        }
-    }'
-}
+# Load the helpers from the launcher without running it.
+repo_root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+for name in _filter_lan_ipv4 _default_route_ipv4 _macos_lan_ipv4; do
+    definition=$(sed -n "/^$name() {\$/,/^}\$/p" "$repo_root/install")
+    if [ -z "$definition" ]; then
+        echo "install does not define $name" >&2
+        exit 1
+    fi
+    eval "$definition"
+done
 
 # ──────────────────────────────────────────────────────────────────────
 # awk IPv4-filter matrix
 # ──────────────────────────────────────────────────────────────────────
 
 run_test "awk: only-loopback yields empty" "" \
-    "$(filter_lan_ip '127.0.0.1')"
+    "$(_filter_lan_ipv4 '127.0.0.1')"
 
 run_test "awk: docker-bridge-first then real LAN" "192.168.1.5" \
-    "$(filter_lan_ip '172.17.0.1 192.168.1.5')"
+    "$(_filter_lan_ipv4 '172.17.0.1 192.168.1.5')"
 
 run_test "awk: CGNAT (100.64.0.1) skipped, real LAN picked" "10.0.0.5" \
-    "$(filter_lan_ip '100.64.0.1 10.0.0.5')"
+    "$(_filter_lan_ipv4 '100.64.0.1 10.0.0.5')"
 
 run_test "awk: link-local (169.254.x) skipped, real LAN picked" "192.168.178.25" \
-    "$(filter_lan_ip '169.254.1.1 192.168.178.25')"
+    "$(_filter_lan_ipv4 '169.254.1.1 192.168.178.25')"
 
 run_test "awk: 172.15.x.x is OUT of docker block (172.16/12)" "172.15.0.1" \
-    "$(filter_lan_ip '172.15.0.1')"
+    "$(_filter_lan_ipv4 '172.15.0.1')"
 
 run_test "awk: 172.32.x.x is OUT of docker block" "172.32.0.1" \
-    "$(filter_lan_ip '172.32.0.1')"
+    "$(_filter_lan_ipv4 '172.32.0.1')"
 
 run_test "awk: 100.128.x.x is OUT of CGNAT block (100.64/10)" "100.128.0.1" \
-    "$(filter_lan_ip '100.128.0.1')"
+    "$(_filter_lan_ipv4 '100.128.0.1')"
 
 run_test "awk: empty input yields empty" "" \
-    "$(filter_lan_ip '')"
+    "$(_filter_lan_ipv4 '')"
 
 run_test "awk: multi-NIC picks first valid" "192.168.1.10" \
-    "$(filter_lan_ip '192.168.1.10 10.0.0.5 172.17.0.1')"
+    "$(_filter_lan_ipv4 '192.168.1.10 10.0.0.5 172.17.0.1')"
 
 run_test "awk: IPv6-only string yields empty (only-IPv4 by shape)" "" \
-    "$(filter_lan_ip 'fe80::1')"
+    "$(_filter_lan_ipv4 'fe80::1')"
 
 # ──────────────────────────────────────────────────────────────────────
-# Default-route interface extraction — issue #135 (preferred path
+# Address of the default route interface, issue #135 (preferred path
 # before the `hostname -I` heuristic).
 # ──────────────────────────────────────────────────────────────────────
 
-# Parses `ip -4 -o route show default` output and returns the iface
-# after the literal `dev` token. Reproduces the awk in install:182-184.
-extract_default_iface() {
-    local route_show_default_output=$1
-    printf '%s\n' "$route_show_default_output" \
-        | awk '{ for (i=1; i<NF; i++) if ($i == "dev") { print $(i+1); exit } }'
+# Stand-in for `ip`. ROUTES holds the default routes, an empty value stands for
+# a host without one. A route or address query fails when its name is in FAILS.
+# shellcheck disable=SC2329  # called by _default_route_ipv4
+ip() {
+    case "$*" in
+        "-4 -o route show default")
+            [ "$FAILS" != route ] || return 1
+            printf '%s' "$ROUTES"
+            ;;
+        "-4 -o addr show dev eth0")
+            [ "$FAILS" != addr ] || return 1
+            printf '%s\n' \
+                '2: eth0    inet 192.168.1.50/24 brd 192.168.1.255 scope global eth0' \
+                '2: eth0    inet 192.168.1.51/24 scope global secondary eth0'
+            ;;
+        "-4 -o addr show dev wg0")
+            printf '%s\n' '5: wg0    inet 10.8.0.2/24 scope global wg0'
+            ;;
+        *) return 1 ;;
+    esac
 }
 
-run_test "default-iface: 'default via 192.168.1.1 dev eth0' → eth0" "eth0" \
-    "$(extract_default_iface 'default via 192.168.1.1 dev eth0')"
-run_test "default-iface: 'default via 10.0.0.1 dev wg0'    → wg0"  "wg0" \
-    "$(extract_default_iface 'default via 10.0.0.1 dev wg0')"
-run_test "default-iface: missing 'dev' token              → empty" "" \
-    "$(extract_default_iface 'default via 192.168.1.1 weird')"
-run_test "default-iface: empty input                       → empty" "" \
-    "$(extract_default_iface '')"
+# Prints the address and the exit code, a failing query must not end the
+# launcher, which runs under errexit.
+default_route() {
+    local ROUTES=$1 FAILS=${2:-} address status=0
+    address=$(_default_route_ipv4) || status=$?
+    echo "$address/$status"
+}
+
+run_test "default route: first address of the interface" "192.168.1.50/0" \
+    "$(default_route $'default via 192.168.1.1 dev eth0 proto dhcp\n')"
+run_test "default route: over a tunnel" "10.8.0.2/0" \
+    "$(default_route $'default via 10.0.0.1 dev wg0\n')"
+run_test "default route: the first of two routes wins" "192.168.1.50/0" \
+    "$(default_route $'default via 192.168.1.1 dev eth0\ndefault via 10.0.0.1 dev wg0\n')"
+run_test "default route: a line without an interface" "/0" \
+    "$(default_route $'default via 192.168.1.1 weird\n')"
+run_test "default route: no route" "/0" \
+    "$(default_route '')"
+run_test "default route: the route query fails" "/0" \
+    "$(default_route $'default via 192.168.1.1 dev eth0\n' route)"
+run_test "default route: the address query fails" "/0" \
+    "$(default_route $'default via 192.168.1.1 dev eth0\n' addr)"
 
 # ──────────────────────────────────────────────────────────────────────
 # DOCKER_HOST scheme classification — case statement from install:151-153
@@ -228,12 +246,12 @@ run_test "no dev-env var set           → run"  "run" \
 # Reproduces install's powershell.exe probe under the WSL2 osrelease
 # branch: `tr -d '\r\n'` strips Windows CRLF, then `_filter_lan_ipv4`
 # applies the shared block-list. The CRLF strip is the only step the
-# WSL2 probe adds on top of filter_lan_ip, so compose rather than
+# WSL2 probe adds on top of `_filter_lan_ipv4`, so compose rather than
 # re-implement the block-list a second time inside this test file.
 winhost_filter() {
     local stripped
     stripped=$(printf '%s' "$1" | tr -d '\r\n')
-    filter_lan_ip "$stripped"
+    _filter_lan_ipv4 "$stripped"
 }
 
 run_test "winhost: '192.168.178.50\\r\\n' (Windows CRLF) → 192.168.178.50" "192.168.178.50" \
@@ -256,6 +274,37 @@ run_test "winhost: '169.254.1.1\\r\\n' (APIPA)           → empty"          "" 
     "$(winhost_filter $'169.254.1.1\r\n')"
 
 # ──────────────────────────────────────────────────────────────────────
+
+# macOS probe
+# ──────────────────────────────────────────────────────────────────────
+
+# Stand-in for `ipconfig`. ADDRESSES maps interfaces to addresses, every other
+# interface has none and fails like the real command.
+# shellcheck disable=SC2329  # called by _macos_lan_ipv4
+ipconfig() {
+    local entry
+    [ "$1" = getifaddr ] || return 1
+    for entry in $ADDRESSES; do
+        if [ "${entry%%=*}" = "$2" ]; then
+            echo "${entry#*=}"
+            return 0
+        fi
+    done
+    return 1
+}
+
+macos_address() {
+    local ADDRESSES=$1 address status=0
+    address=$(_macos_lan_ipv4) || status=$?
+    echo "$address/$status"
+}
+
+run_test "macOS: an adapter on a later interface" "192.168.10.8/0" \
+    "$(macos_address 'en6=192.168.10.8')"
+run_test "macOS: the first interface with an address wins" "192.168.10.1/0" \
+    "$(macos_address 'en1=192.168.10.1 en6=192.168.10.8')"
+run_test "macOS: no interface has an address" "/0" \
+    "$(macos_address '')"
 
 echo
 total=$((pass + fail))

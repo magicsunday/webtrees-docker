@@ -124,6 +124,7 @@ def test_read_env_file_refuses_a_value_in_another_encoding(tmp_path: Path) -> No
         pytest.param("KEY=a\nKEY=b\n", {"KEY": "b"}, id="last assignment wins"),
         pytest.param(" KEY = a \n", {"KEY": "a"}, id="spaces around key and value"),
         pytest.param("# KEY=a\nKEY\n", {}, id="comment and line without assignment"),
+        pytest.param("\n   \nKEY=a\n", {"KEY": "a"}, id="blank lines"),
     ],
 )
 def test_read_env_file_reads_an_assignment(
@@ -134,3 +135,8 @@ def test_read_env_file_reads_an_assignment(
     path.write_text(text)
 
     assert read_env_file(path) == expected
+
+
+def test_read_env_file_is_empty_without_a_file(tmp_path: Path) -> None:
+    """A first run has no `.env` to take defaults from."""
+    assert read_env_file(tmp_path / ".env") == {}
