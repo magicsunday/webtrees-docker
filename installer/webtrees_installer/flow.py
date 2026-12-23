@@ -920,10 +920,16 @@ def _resolve_port(
     )
 
 
+def _normalize_project_name(name: str) -> str:
+    """Turn a name into the project name Docker Compose gives it, or into ""."""
+    return re.sub(r"[^a-z0-9_-]", "", name.lower()).lstrip("_-")
+
+
 def _compose_project_name(work_dir: Path) -> str:
     """Mirror docker compose v2's project-name derivation: honour
     `COMPOSE_PROJECT_NAME` if set, else lowercase the cwd basename and
-    strip every char that isn't `[a-z0-9_-]`. Raises `PrereqError` when
+    strip every char that isn't `[a-z0-9_-]`, then leading underscores
+    and hyphens. Raises `PrereqError` when
     `work_dir` is the in-container mount point `/work` and the env var
     is unset — refuses to silently mismatch the secrets volume.
 
@@ -947,7 +953,7 @@ def _compose_project_name(work_dir: Path) -> str:
     """
     env_name = os.environ.get("COMPOSE_PROJECT_NAME")
     if env_name:
-        normalized = re.sub(r"[^a-z0-9_-]", "", env_name.lower())
+        normalized = _normalize_project_name(env_name)
         if not normalized:
             raise PrereqError(
                 f"compose project name derived from COMPOSE_PROJECT_NAME={env_name!r} "
@@ -974,7 +980,7 @@ def _compose_project_name(work_dir: Path) -> str:
             "`install` launcher does this for you)."
         )
 
-    normalized = re.sub(r"[^a-z0-9_-]", "", work_dir.name.lower())
+    normalized = _normalize_project_name(work_dir.name)
     if not normalized:
         raise PrereqError(
             f"compose project name derived from {work_dir.name!r} is empty "

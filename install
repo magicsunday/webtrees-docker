@@ -46,12 +46,12 @@ fi
 # secrets pre-seed lines up with the volume compose will mount at
 # runtime. Honour an existing COMPOSE_PROJECT_NAME if the user already
 # set one, but still normalise it through the same filter so the wizard
-# and compose see the same value.
-if [ -n "${COMPOSE_PROJECT_NAME:-}" ]; then
-    COMPOSE_PROJECT_NAME=$(printf '%s' "$COMPOSE_PROJECT_NAME" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')
-else
-    COMPOSE_PROJECT_NAME=$(basename "$(pwd)" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')
-fi
+# and compose see the same value. Compose drops leading underscores and
+# hyphens of a folder name and refuses them in the variable.
+COMPOSE_PROJECT_NAME=$(
+    printf '%s' "${COMPOSE_PROJECT_NAME:-$(basename "$(pwd)")}" \
+        | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-' | sed 's/^[_-]*//'
+)
 if [ -z "$COMPOSE_PROJECT_NAME" ]; then
     echo "compose project name is empty after normalisation; rename your install directory or set COMPOSE_PROJECT_NAME to an alphanumeric value" >&2
     exit 1

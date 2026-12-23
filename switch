@@ -20,17 +20,17 @@ fi
 
 # Mirror docker compose v2's project-name normalisation: honour
 # COMPOSE_PROJECT_NAME if set, else lowercase the cwd basename and
-# strip every char that isn't [a-z0-9_-]. Exported so `docker compose
+# strip every char that isn't [a-z0-9_-], then leading underscores and
+# hyphens. Exported so `docker compose
 # down`, the warning banners, AND the chained `./install` invocation
 # below all derive the same project name from the host cwd — a naive
 # `basename` would desync the volume names mentioned in the warnings
 # from the volumes compose actually mounts whenever the cwd has
 # uppercase letters, dots, or other characters compose strips.
-if [ -n "${COMPOSE_PROJECT_NAME:-}" ]; then
-    COMPOSE_PROJECT_NAME=$(printf '%s' "$COMPOSE_PROJECT_NAME" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')
-else
-    COMPOSE_PROJECT_NAME=$(basename "$(pwd)" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')
-fi
+COMPOSE_PROJECT_NAME=$(
+    printf '%s' "${COMPOSE_PROJECT_NAME:-$(basename "$(pwd)")}" \
+        | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-' | sed 's/^[_-]*//'
+)
 if [ -z "$COMPOSE_PROJECT_NAME" ]; then
     echo "compose project name is empty after normalisation; rename your install directory or set COMPOSE_PROJECT_NAME to an alphanumeric value" >&2
     exit 1
