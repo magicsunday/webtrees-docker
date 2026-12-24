@@ -1,29 +1,11 @@
 name: Check for new webtrees versions
 
-# Polls fisharebest/webtrees once a day. For every release strictly newer
+# Polls fisharebest/webtrees once a day. When a release is strictly newer
 # than the highest version in dev/versions.json the workflow:
-#   1. opens a single PR that bumps dev/versions.json AND README.md
-#      atomically (rolling tags follow the newest version, older rows
-#      keep only their version-pinned slots), batching all new versions
-#      into one commit on one branch,
-#   2. dispatches one build of the whole catalog against the bump branch,
-#   3. enables auto-merge on that PR (squash) so a green CI flips it in,
-#   4. opens one tracking issue per new version pointing at the shared
-#      PR + dispatched run.
-#
-# README/catalog atomic coupling: the badge-URL rewriter runs in the
-# same step as the catalog edit so the single commit carries both
-# files. `ci-readme-badge-lockstep` runs on every PR via ci-test.yml
-# and is membership-strict (every value in versions.json must appear
-# in the README badge URL set) — a catalog-only PR would fail the
-# lockstep and block its own auto-merge. Coupling both edits into one
-# commit closes that cascade.
-#
-# Cross-window safety: the workflow-level `concurrency: group:
-# check-versions, cancel-in-progress: false` block below serialises
-# simultaneous runs (cron + workflow_dispatch) so two iterations
-# cannot race on the same dev/versions.json + README.md edits and
-# fight over the orphan-branch self-heal.
+#   1. pushes a branch that moves the images to the newest release,
+#   2. builds and publishes the images from it and waits for the build,
+#   3. opens a PR with auto-merge, whose CI pulls the published images,
+#   4. opens a tracking issue that points at the PR and the build.
 #
 # Older missing entries (e.g. 2.0.x while we ship only 2.2.x) are
 # deliberately ignored.
@@ -46,23 +28,25 @@ permissions:
 # the daily cron between the branch-existence probe and the orphan-delete
 # decision. Without this, two simultaneous runs could observe the same
 # pre-`gh pr create` window and one would force-delete the other's branch.
+# check-php.yml shares the group, because its image build would move the
+# rolling tags back while a bump of webtrees is under way.
 concurrency:
-    group: check-versions
+    group: auto-bump
     cancel-in-progress: false
 
 jobs:
     check:
         runs-on: ubuntu-latest
-        # Default job timeout is 6h; a GitHub/Packagist hang would burn
-        # the full window before the next cron iteration. 20m covers a
-        # normal upstream-release probe with headroom for slowdowns.
-        timeout-minutes: 20
+        # The job waits for the image build. The limit is above the wait limit of
+        # batch-bump-webtrees-versions.sh, so that the script can still open the
+        # PR after a build that takes too long.
+        timeout-minutes: 60
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
 
-            - name: Find releases newer than the tracked max
+            - name: Find a release newer than the tracked max
               id: find
               env:
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -80,22 +64,13 @@ jobs:
                   # max_known appears exactly once at its proper place, and every line
                   # that follows is — by `sort -V`'s total ordering on dotted versions —
                   # strictly newer.
-                  #
-                  # `head -20` caps the per-cron-iteration batch size at 20 new
-                  # versions. Anything larger is a sign of upstream catastrophe
-                  # or a corrupted versions.json; one PR with 20 rows is already
-                  # the outer bound of "still reviewable".
                   new=$(printf '%s\n%s\n' "$upstream" "$max_known" \
                       | sort -uV \
                       | awk -v max="$max_known" 'past && $0 != max { print } $0 == max { past = 1 }' \
-                      | head -20)
-                  {
-                      echo 'new<<EOF'
-                      printf '%s\n' "$new"
-                      echo 'EOF'
-                  } >> "$GITHUB_OUTPUT"
+                      | tail -1)
+                  echo "new=$new" >> "$GITHUB_OUTPUT"
 
-            - name: Batch bump dev/versions.json, open one PR, dispatch the build, file issues
+            - name: Bump the release, build the images, open the PR and the issue
               if: steps.find.outputs.new != ''
               env:
                   # A repo-scoped PAT, NOT GITHUB_TOKEN. batch-bump does
@@ -114,14 +89,14 @@ jobs:
                   # authored by that account, and the DCO check needs a matching
                   # Signed-off-by line.
                   AUTO_BUMP_SIGNOFF: ${{ vars.AUTO_BUMP_SIGNOFF }}
-                  # Route the upstream-derived release-tag list through an
+                  # Route the upstream-derived release tag through an
                   # env var rather than `${{ … }}` interpolation directly
                   # into the shell script. A hostile upstream tag
                   # containing `"`, `$()`, or backticks would otherwise
                   # break out of the here-string context and execute as
                   # shell at workflow-launch time. With `env:` the value
                   # is bound to a runtime variable bash reads verbatim.
-                  NEW_VERSIONS: ${{ steps.find.outputs.new }}
+                  NEW_VERSION: ${{ steps.find.outputs.new }}
               run: |
                   set -euo pipefail
                   ./scripts/workflow/batch-bump-webtrees-versions.sh

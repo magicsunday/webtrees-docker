@@ -38,8 +38,8 @@ which live outside `dev/`.)
 
 - JSON files use 4-space indent. `versions.json` rows are kept on a
   single line each so a tag-set bump produces a one-line diff;
-  `scripts/workflow/batch-bump-webtrees-versions.sh` writes back this
-  shape via `jq -c`.
+  `scripts/workflow/batch-bump-webtrees-versions.sh` finds the release in
+  this shape and replaces it in place.
 - `versions.json` rows always emit `tags: []` even when no extra tags
   apply — the loader (`installer/webtrees_installer/versions.py`) reads
   the field unconditionally.

@@ -45,8 +45,7 @@ assert_lockstep_fails \
 restore_worktree
 
 # versions.json gains rows for a webtrees minor (2.3) that has no
-# `.supported` entry. The cron's fan-out would never produce this
-# state, but a hand-edit could.
+# `.supported` entry, for example after a hand-edit.
 echo "Setting up: versions.json carries 2.3.0 rows, php-versions.json has no 2.3 key"
 docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     -c '. + [{"webtrees":"2.3.0","php":"8.4","tags":[]},{"webtrees":"2.3.0","php":"8.5","tags":[]}]' \
@@ -60,8 +59,7 @@ restore_worktree
 
 # Symmetric: `.supported` has a key for a webtrees minor that no
 # longer appears in versions.json (retired branch with leftover
-# entry). The cron's fan-out would then never emit rows for it,
-# making it impossible to ever recover the branch.
+# entry).
 echo "Setting up: php-versions.json has orphan 2.0 key, versions.json has no 2.0 rows"
 docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
     -c '.supported["2.0"] = ["8.3"]' php-versions.json > "$worktree/dev/php-versions.json.new"
@@ -180,9 +178,9 @@ restore_worktree
 # Shape-family malformed entries: trailing dot, leading dot, dot-only,
 # patch-pinned, no-dot, leading-zero major. The loose `^[0-9.]+$` would
 # accept every one of these; the strict X.Y regex rejects all of them.
-# Each case is a hand-edit typo that could otherwise propagate via
-# check-versions.yml's auto-bump fan-out into every new versions.json
-# row, producing `FROM php:8.-fpm-alpine` (invalid reference format).
+# Each case is a hand-edit typo that could otherwise reach the rows of
+# versions.json and produce `FROM php:8.-fpm-alpine` (invalid reference
+# format).
 echo "Setting up: php-versions.json .supported value has trailing-dot entry"
 echo '{"supported": {"2.1": ["8.3","8.4"], "2.2": ["8.","8.4","8.5"]}}' \
     > "$worktree/dev/php-versions.json"

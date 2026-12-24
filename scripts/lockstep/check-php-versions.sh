@@ -17,13 +17,11 @@
 # Drift modes this catches:
 #   * Operator bumps `.supported["2.2"]` from [8.3,8.4,8.5] to
 #     [8.4,8.5,8.6] but forgets to refresh the 2.2.x rows in
-#     versions.json — the auto-bump cron would then ship inconsistent
-#     matrices on the next webtrees release. Caught here.
+#     versions.json, so the images are built for the old set of PHP
+#     minors. Caught here.
 #   * Operator hand-edits versions.json to drop the 8.3 rows of a
 #     webtrees minor but leaves the matching `.supported[<wt-minor>]`
 #     untouched — same scenario, opposite direction. Caught here.
-#   * Auto-bump cron ran with a stale `.supported` map and the new
-#     webtrees rows are missing a minor. Caught here.
 #   * versions.json carries rows for a webtrees minor that has no
 #     entry in `.supported` (e.g. a new 2.3.x branch landed in the
 #     catalog before php-versions.json grew its key). Caught here.
@@ -32,8 +30,8 @@
 #     was forgotten). Caught here.
 #
 # Schema-shape validation lives in scripts/lib/php-versions-lib.sh
-# (`ci_validate_php_supported_shape`) so all four `.supported`
-# consumers gate on the same invariants.
+# (`ci_validate_php_supported_shape`) so all checks that read
+# `.supported` gate on the same invariants.
 
 # shellcheck source=scripts/lib/lockstep.sh
 source "$(dirname "$0")/../lib/lockstep.sh"
@@ -68,9 +66,8 @@ webtrees_minors=$(ci_run_jq "$repo_root" \
 }
 
 # Supported keys not present in versions.json — `.supported` has a
-# leftover entry for a retired webtrees branch. The cron's fan-out
-# would still emit rows for it on the next bump, materialising image
-# tags for a branch the maintainer considers dead.
+# leftover entry for a retired webtrees branch. Its PHP
+# minors would still count in the checks of the digests and of .env.dist.
 present_csv=$(printf '%s\n' "$webtrees_minors" | paste -sd, -)
 # shellcheck disable=SC2016
 # `$present` inside the single-quoted jq filter is the jq variable

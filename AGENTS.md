@@ -29,11 +29,11 @@ conventions, audit-loop discipline) live in
 | `compose.yaml` + `compose.*.yaml` | Base + override chain; the wizard picks subsets per mode |
 | `setup/` | Composer manifests (version-scoped `composer-core-<major.minor>.json` / `composer-full-<major.minor>.json`, selected by `WEBTREES_VERSION`) + patch files |
 | `dev/versions.json` | PHP × webtrees matrix the build workflow expands |
-| `dev/php-versions.json` | Single source of truth for supported PHP minors; `.supported` drives the auto-bump fan-out and is enforced against `versions.json` rows by `ci-php-versions-lockstep` |
+| `dev/php-versions.json` | Single source of truth for supported PHP minors; `.supported` is enforced against `versions.json` rows by `ci-php-versions-lockstep` |
 | `dev/nginx-version.json` | Canonical nginx pin (`nginx_base`, `config_revision`, `tag`); enforced across 5 mirror sites by `installer/tests/test_nginx_tag_lockstep.py` |
 | `renovate.json` | Renovate config: extends the shared preset of the account and enables only the managers for GitHub Actions and npm. Image tags and digest pins move through the check workflows, the bump scripts or by hand, and the Python tool pins are bounded by hand, see `docs/maintenance.md` |
 | `.github/workflows/build.yml` | Image build + smoke matrix (manual / tag-triggered) |
-| `.github/workflows/check-versions.yml` | Daily cron polling upstream webtrees releases (opens an auto-bump PR that atomically updates `dev/versions.json` + README badges) |
+| `.github/workflows/check-versions.yml` | Daily cron polling upstream webtrees releases. For a new release it changes the files that the lockstep checks tie to it on a branch, builds and publishes the images from there and then opens a PR with auto-merge |
 | `.github/workflows/check-alpine.yml` | Daily cron polling Docker Hub for new Alpine minors |
 | `.github/workflows/check-php.yml` | Daily cron polling Docker Hub for new PHP minors and for changed digests of the pinned PHP images (opens a PR that updates `dev/php_digests.lock`) |
 | `.github/workflows/check-nginx.yml` | Daily cron polling Docker Hub for new nginx minors |

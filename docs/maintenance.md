@@ -12,32 +12,27 @@ installer's user-facing wizard see `docs/installer-reference.md`.
 These workflows under [`.github/workflows/`](../.github/workflows/) run
 once a day and look for new upstream releases:
 
-  * `check-versions.yml` polls the releases of fisharebest/webtrees. The
-    releases that are newer than the highest version in
-    `dev/versions.json` go into one PR that updates this file and the
-    README badges. The workflow starts one image build for the branch of
-    the PR, enables auto-merge and opens a tracking issue per release.
+  * `check-versions.yml` polls the releases of fisharebest/webtrees. When
+    there is a release that is newer than the highest version in
+    `dev/versions.json`, the workflow replaces the release of this line
+    on a new branch. It changes `dev/versions.json`, `.env.dist`, the
+    `Dockerfile`, the README badges and the Portainer templates. Then it
+    builds the images from the branch, waits for the build, opens a PR
+    with auto-merge and files a tracking issue. The examples in `docs/`
+    keep the release that they name, raise it by hand.
 
-    This build publishes the images and moves the rolling tags, for
-    example `latest`, before the PR is merged. A later build of a branch
-    without the new release moves them back, also the automatic build
-    for a changed PHP digest.
+    The build publishes the images and moves the rolling tags, for
+    example `latest`, before the PR is merged. The CI of the PR needs
+    these images. Do not start `build.yml` for another branch or push a
+    release tag while the PR is open, because a build without the new
+    release moves the tags back. If it happened, run
+    `gh workflow run build.yml --ref main` after the merge. Run it as
+    well when you close the PR without a merge, because the tags name the
+    new release then.
 
-    The CI of this PR fails until you complete it by hand, see
-    [issue 394](https://github.com/magicsunday/webtrees-docker/issues/394).
-    Wait for the image build, because the CI pulls the new image. Then
-    push the changes of the first three steps to the branch of the PR:
-
-    1. In `dev/versions.json` keep only the rows of the newest release of
-       each webtrees line.
-    2. Set `WEBTREES_VERSION` in `.env.dist`, the default in the comment
-       above it and every `ARG WEBTREES_VERSION` default in the
-       `Dockerfile` to the version of the row with `latest`.
-    3. Run `python3 scripts/rewrite-readme-badges.py` and
-       `make portainer-templates`.
-    4. After the merge run `gh workflow run build.yml --ref main`, so
-       that the published tags match `main`. The merge itself starts no
-       build.
+    When the build fails, the PR is open without auto-merge. Fix the
+    cause on its branch, start `gh workflow run build.yml --ref <branch>`,
+    wait for it, run the failed checks of the PR again and merge it.
 
     A new release of an older line, for example 2.1.x, is not reported.
     Watch that line yourself and open the PR by hand:
@@ -55,14 +50,16 @@ once a day and look for new upstream releases:
 
     The first release of a new line, for example 2.3.0, stops the
     workflow with an error, and newer releases of the current line
-    wait as well. The error names only the first missing entry. A new
-    line also needs its manifests in `setup/`, their selection in the
-    `Dockerfile` and a decision about the rolling tags, so plan it as
-    a change of its own.
+    wait as well. A new line needs its entry in
+    `dev/php-versions.json`, its manifests in `setup/`, their selection
+    in the `Dockerfile` and a decision about the rolling tags, so plan
+    it as a change of its own.
   * `check-mariadb.yml` opens a tracking issue for a newer MariaDB 11.x
     minor.
   * `check-php.yml` opens a PR when the digest of a tracked PHP image
-    changes, and a tracking issue for a newer PHP minor. See
+    changes, and a tracking issue for a newer PHP minor. This workflow and
+    `check-versions.yml` open no PR while the PR of the other one is open,
+    and the next daily run continues. See
     [Bumping a PHP minor](#bumping-a-php-minor).
   * `check-alpine.yml` opens a tracking issue for a newer Alpine minor.
   * `check-nginx.yml` opens a tracking issue for a newer stable nginx
@@ -297,9 +294,10 @@ lockstep and entrypoint checks. Open a PR.
     available. Then change these files in one PR:
 
     1. [`dev/php-versions.json`](../dev/php-versions.json): add the minor
-       to each webtrees line that supports it. The bump of a new webtrees
-       release reads this list. The newest minor of the list is also the
-       PHP version of the `module-base` image, see below.
+       to each webtrees line that supports it. The lockstep check compares
+       this list with the rows of `dev/versions.json`. The newest minor of
+       the list is also the PHP version of the `module-base` image, see
+       below.
     2. [`dev/versions.json`](../dev/versions.json): add a row with the
        minor and `"tags": []` for each webtrees version of these lines.
        Put it below the existing rows of that version. `make ci-test`

@@ -75,11 +75,8 @@ HAS_CHANGES="${HAS_CHANGES:-false}"
 
 push_remote=$(auto_bump_push_remote)
 
-# Refuse to open a second lockfile PR while a prior one is still open
-# (shared prefix-only guard with the stuck-PR safety valve). Both PRs
-# would edit dev/php_digests.lock, so the second to merge would hit a
-# content conflict and auto-merge would stall.
-auto_bump_open_pr_guard "auto-bump/php-digests" "php-digest auto-bump"
+auto_bump_open_pr_guard
+auto_bump_current_main_guard
 
 # Content-address the branch on the new lockfile so a re-run with the
 # same pending digests reuses the same branch (idempotent), while a
@@ -121,19 +118,7 @@ else
     pr_body="${pr_body}A freshly-tracked PHP minor needed a baseline digest seed. No rebuild is dispatched — the minor-bump issue gates the human review. Auto-merge (squash) is enabled so the seed lands once CI is green."
 fi
 
-# Self-heal: if `gh pr create` fails after the push lands, the branch
-# is orphaned. Delete it so the next cron iteration recreates
-# everything cleanly.
-if ! pr_url=$(gh pr create \
-    --title "$commit_msg" \
-    --body "$pr_body" \
-    --base main \
-    --head "$branch"); then
-    echo "::error::gh pr create failed for $branch; deleting orphan branch for self-healing next cron"
-    git push "$push_remote" --delete "$branch" || \
-        echo "::warning::failed to delete orphan branch $branch; manual cleanup required"
-    exit 1
-fi
+pr_url=$(auto_bump_create_pr "$branch" "$push_remote" "$commit_msg" "$pr_body")
 echo "Opened PR: $pr_url"
 
 # Dispatch the full-matrix rebuild BEFORE enabling auto-merge so the
