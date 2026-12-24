@@ -11,25 +11,33 @@
 # Heavy lifting runs in ephemeral docker containers (linters, type-checkers,
 # language toolchains) — no Python / Node / PHP install needed on the host.
 # A handful of targets and the bundled shell scripts still drive those
-# containers with host-side bash + git + GNU coreutils; `ci-prereqs` is the
+# containers with host-side tools; `ci-prereqs` is the
 # canonical, verified list and docs/developing.md renders the same set as
 # a user-facing table. Edit both surfaces together when adding a new tool.
 # =============================================================================
 
 #### CI & Lint
 
-# ci-test runs serially: the python sub-targets (ci-pytest / ci-ruff /
-# ci-mypy / ci-vulture) share the `webtrees-ci-pip-cache`
+# ci-test runs its prerequisites serially. The python sub-targets (ci-pytest /
+# ci-ruff / ci-mypy / ci-vulture) share the `webtrees-ci-pip-cache`
 # volume and race on `pip install -e .` writes under `make -jN`.
-.NOTPARALLEL: ci-test
+# ci-repository-checks stays serial to keep the output of its checks apart.
+.NOTPARALLEL: ci-test ci-repository-checks
 
-.PHONY: ci-test ci-prereqs ci-pytest ci-ruff ci-mypy ci-vulture ci-cpd ci-entrypoint ci-nginx-config ci-hadolint ci-shellcheck ci-alpine-lockstep ci-images-lockstep ci-readme-badge-lockstep ci-php-versions-lockstep ci-nginx-tag-derivation-lockstep ci-php-digests-lockstep ci-versions-latest-semver-max-lockstep ci-env-dist-pins-lockstep ci-compose-chains-lockstep ci-remote-adds-lockstep ci-dockerfile-arg-defaults-lockstep ci-composer-patches-lockstep ci-patches-apply-lockstep ci-webtrees-patches ci-portainer-templates-lockstep ci-healthcheck-lockstep ci-port-default-lockstep ci-tls-verify-lockstep ci-diy-env-vars-lockstep ci-notify-needs-lockstep ci-cron-poll-perms-lockstep ci-cache-ignore-error-lockstep ci-lockstep-tests ci-shared-scripts-tests ci-launchers-tests ci-host-lan-ip-detect-tests
+.PHONY: ci-test ci-long-checks ci-repository-checks ci-prereqs ci-pytest ci-ruff ci-mypy ci-vulture ci-cpd ci-entrypoint ci-nginx-config ci-hadolint ci-shellcheck ci-alpine-lockstep ci-images-lockstep ci-readme-badge-lockstep ci-php-versions-lockstep ci-nginx-tag-derivation-lockstep ci-php-digests-lockstep ci-versions-latest-semver-max-lockstep ci-env-dist-pins-lockstep ci-compose-chains-lockstep ci-remote-adds-lockstep ci-dockerfile-arg-defaults-lockstep ci-composer-patches-lockstep ci-patches-apply-lockstep ci-webtrees-patches ci-portainer-templates-lockstep ci-healthcheck-lockstep ci-port-default-lockstep ci-tls-verify-lockstep ci-diy-env-vars-lockstep ci-notify-needs-lockstep ci-cron-poll-perms-lockstep ci-cache-ignore-error-lockstep ci-lockstep-tests ci-shared-scripts-tests ci-launchers-tests ci-host-lan-ip-detect-tests
 
 # Naming note: documentation and tracking issues call this aggregate
 # `ci:test`. Makefile targets cannot contain `:` in their names, so the
 # recipe is `ci-test`; both are interchangeable in conversation.
-ci-test: ci-prereqs ci-pytest ci-ruff ci-mypy ci-vulture ci-cpd ci-hadolint ci-shellcheck ci-alpine-lockstep ci-images-lockstep ci-readme-badge-lockstep ci-php-versions-lockstep ci-nginx-tag-derivation-lockstep ci-php-digests-lockstep ci-versions-latest-semver-max-lockstep ci-env-dist-pins-lockstep ci-compose-chains-lockstep ci-remote-adds-lockstep ci-dockerfile-arg-defaults-lockstep ci-composer-patches-lockstep ci-patches-apply-lockstep ci-webtrees-patches ci-portainer-templates-lockstep ci-healthcheck-lockstep ci-port-default-lockstep ci-tls-verify-lockstep ci-diy-env-vars-lockstep ci-notify-needs-lockstep ci-cron-poll-perms-lockstep ci-cache-ignore-error-lockstep ci-lockstep-tests ci-shared-scripts-tests ci-launchers-tests ci-host-lan-ip-detect-tests ci-entrypoint ci-nginx-config ## Runs the checks of the ci-test workflow, for example pytest, lint, lockstep, entrypoint and nginx-config tests.
+ci-test: ci-prereqs ci-pytest ci-ruff ci-mypy ci-vulture ci-cpd ci-hadolint ci-shellcheck ci-long-checks ## Runs the checks of the ci-test workflow, for example pytest, lint, lockstep, entrypoint and nginx-config tests.
 	echo -e "${FGREEN}✓ All ci-test checks passed${FRESET}"
+
+ci-long-checks: ## Runs the entrypoint tests at the same time as the checks and tests of the repository.
+	# Keeps the run clear of the time limit of a local commit hook. Neither
+	# group writes a file, container or volume that the other one uses.
+	./tests/lib/run-parallel.sh "$(MAKE) ci-repository-checks" "$(MAKE) ci-entrypoint"
+
+ci-repository-checks: ci-alpine-lockstep ci-images-lockstep ci-readme-badge-lockstep ci-php-versions-lockstep ci-nginx-tag-derivation-lockstep ci-php-digests-lockstep ci-versions-latest-semver-max-lockstep ci-env-dist-pins-lockstep ci-compose-chains-lockstep ci-remote-adds-lockstep ci-dockerfile-arg-defaults-lockstep ci-composer-patches-lockstep ci-patches-apply-lockstep ci-webtrees-patches ci-portainer-templates-lockstep ci-healthcheck-lockstep ci-port-default-lockstep ci-tls-verify-lockstep ci-diy-env-vars-lockstep ci-notify-needs-lockstep ci-cron-poll-perms-lockstep ci-cache-ignore-error-lockstep ci-lockstep-tests ci-shared-scripts-tests ci-launchers-tests ci-host-lan-ip-detect-tests ci-nginx-config ## Runs the lockstep, patch, script, launcher and nginx checks one after the other.
 
 ci-prereqs: .logo ## Verifies the host-side tools the ci-test pipeline, make help, and the bundled shell scripts shell out to.
 	echo -e "${FBLUE}▶ host toolchain check${FRESET}"
@@ -39,12 +47,12 @@ ci-prereqs: .logo ## Verifies the host-side tools the ci-test pipeline, make hel
 	# starts shelling out to a tool not yet on this list, extend both the
 	# loop below AND the table in docs/developing.md in lockstep.
 	missing=""; \
-		for tool in docker bash git cat grep sed awk find xargs sort comm head tail wc tr printf cp mkdir mktemp column; do \
+		for tool in docker bash git cat grep sed awk find xargs sort comm head tail wc tr printf cp mkdir mktemp column perl; do \
 			command -v "$$tool" >/dev/null 2>&1 || missing="$$missing $$tool"; \
 		done; \
 		if [ -n "$$missing" ]; then \
 			echo "::error::missing required host tools:$$missing" >&2; \
-			echo "::error::install via your distro package manager (Debian/Ubuntu: 'apt install coreutils bsdmainutils git'; macOS: 'brew install coreutils git')." >&2; \
+			echo "::error::install via your distro package manager (Debian/Ubuntu: 'apt install coreutils bsdmainutils git perl'; macOS: 'brew install coreutils git')." >&2; \
 			exit 1; \
 		fi; \
 		docker info >/dev/null 2>&1 || { \
@@ -110,8 +118,9 @@ LATEST_PHP_TAG = $$($(CI_RUN_JQ) \
 # volumes directly via the docker CLI. Wrapping it in buildbox would
 # require docker-in-docker and add nothing.
 #
-# Also consumed by `test-entrypoint` in Make/test.mk — rename this target
-# (or change its contract) only in lockstep with that delegation.
+# Also called by `ci-long-checks` and by `test-entrypoint` in Make/test.mk.
+# Rename it there as well, because the catch-all rule of the Makefile lets a
+# call of an unknown target succeed.
 ci-entrypoint: .logo ## Runs the entrypoint and database health check tests.
 	bash ./tests/test-seed-preservation.sh
 	bash ./tests/test-seed-defaults.sh
@@ -257,7 +266,7 @@ ci-lockstep-tests: .logo ## Failure-path tests for the ci-*-lockstep drift check
 	# with the documented error annotation.
 	./tests/test-lockstep.sh
 
-ci-shared-scripts-tests: .logo ## Failure-path tests for the scripts under scripts/ and the image clean-up of the entrypoint tests.
+ci-shared-scripts-tests: .logo ## Failure-path tests for the scripts under scripts/, the parallel runner and the image clean-up of the entrypoint tests.
 	echo -e "${FBLUE}▶ shared-script failure-path tests${FRESET}"
 	# The four workflow-extracted scripts (check-docker-hub-minor.sh,
 	# file-bump-issue.sh, probe-php-digests.sh,

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Failure-path tests for the workflow-shared scripts under
-# `scripts/` and for the image clean-up of `tests/test-entrypoint.sh`.
+# `scripts/`, for the parallel runner `tests/lib/run-parallel.sh` and for the
+# image clean-up of `tests/test-entrypoint.sh`.
 # Mocks the external commands via a PATH-shimmed stub directory so
 # each path can be exercised in isolation. Runs locally via `make ci-shared-scripts-
 # tests` and from `ci-test`.
@@ -498,6 +499,101 @@ run_test \
     "build.yml: installer manifest waits for the images its catalog names" \
     "awk '/^    manifest-installer:/ { job = 1 } job && /^        needs:/ { print; exit }' .github/workflows/build.yml" \
     0 "manifest-php, manifest-php-full, manifest-nginx]"
+
+# ──────────────────────────────────────────────────────────────────────
+# tests/lib/run-parallel.sh: a failed command fails the run, whatever its
+# position is, and the other commands still finish and show their output.
+# ──────────────────────────────────────────────────────────────────────
+reset_stubs
+run_test \
+    "run-parallel: all commands succeed → exit 0" \
+    "LC_ALL=C ./tests/lib/run-parallel.sh 'echo one' 'echo two' | tr '\n' '|'" \
+    0 "── echo one|one|── echo two|two|"
+# ssh can hand over the locale of another machine.
+run_test \
+    "run-parallel: a locale that the host does not have adds nothing to the output" \
+    "env -u LC_ALL LANG=xx_YY.UTF-8 ./tests/lib/run-parallel.sh 'echo one' | tr '\n' '|'" \
+    0 "── echo one|one|"
+mkdir "$stub_dir/finished"
+run_test \
+    "run-parallel: a finished run leaves no logs behind" \
+    "TMPDIR=$stub_dir/finished ./tests/lib/run-parallel.sh 'echo one' && rmdir $stub_dir/finished" 0
+# The first command ends last, so the order of the arguments differs from the
+# order in which the commands end.
+run_test \
+    "run-parallel: output in the order of the arguments, with stderr, and every failure named" \
+    "LC_ALL=C ./tests/lib/run-parallel.sh 'sleep 1; echo slow >&2; exit 3' 'echo fast; exit 4' 2>/dev/null | tr '\n' '|'" \
+    1 "── sleep 1; echo slow >&2; exit 3|slow|── echo fast; exit 4|fast|FAILED: sleep 1; echo slow >&2; exit 3|FAILED: echo fast; exit 4|"
+for commands in "'echo broken; exit 3' 'sleep 1; echo last'" "'sleep 1; echo last' 'echo broken; exit 3'"; do
+    run_test \
+        "run-parallel: $commands → exit 1" \
+        "./tests/lib/run-parallel.sh $commands" \
+        1 "FAILED: echo broken; exit 3"
+    run_test \
+        "run-parallel: $commands → output of both" \
+        "./tests/lib/run-parallel.sh $commands | grep -cxE 'broken|last'" \
+        1 "2"
+done
+
+# Each command waits for the file of the other one, so the commands succeed
+# only when they run at the same time.
+meet_dir=$(mktemp -d "$stub_dir/meet.XXXXXX")
+meet() { printf "touch %s; timeout 20 sh -c 'until [ -e %s ]; do sleep 0.1; done'" "$meet_dir/$1" "$meet_dir/$2"; }
+run_test \
+    "run-parallel: the commands run at the same time" \
+    "./tests/lib/run-parallel.sh \"$(meet a b)\" \"$(meet b a)\"" \
+    0
+
+# An aborted run stops a command that a second runner below make started, lets
+# it finish its clean-up and removes the logs. The program that the command
+# waits for handles the signal itself, as `docker run` does. The signals race,
+# so each abort is repeated.
+cat >"$stub_dir/abort.mk" <<'MAKEFILE'
+SHELL := /bin/bash
+outer:
+	./tests/lib/run-parallel.sh "$(MAKE) -f $(firstword $(MAKEFILE_LIST)) inner" 'sleep 5'
+inner:
+	./tests/lib/run-parallel.sh '$(ABORT_DIR)/command'
+MAKEFILE
+abort_run() {
+    local target_prefix=$1 dir pid
+    shift
+    dir=$(mktemp -d "$stub_dir/abort.XXXXXX")
+    mkdir "$dir/tmp"
+    cat >"$dir/command" <<COMMAND
+#!/usr/bin/env bash
+trap 'sleep 0.3; touch $dir/cleaned' EXIT
+echo \$\$ >$dir/pid
+bash -c 'trap "exit 0" INT; sleep 5'
+touch $dir/went-on
+COMMAND
+    chmod +x "$dir/command"
+    # Job control gives make a process group of its own. A person starts make
+    # without the BASH_ENV that a runner above this file sets.
+    set -o monitor
+    "$@" env -u BASH_ENV TMPDIR="$dir/tmp" make -f "$stub_dir/abort.mk" outer ABORT_DIR="$dir" >/dev/null 2>&1 &
+    pid=$!
+    set +o monitor
+    timeout 20 sh -c "until [ -s '$dir/pid' ]; do sleep 0.1; done"
+    kill -TERM -- "$target_prefix$pid"
+    wait "$pid" 2>/dev/null || true
+    kill -0 "$(cat "$dir/pid")" 2>/dev/null && echo "command still runs"
+    [ ! -e "$dir/went-on" ] || echo "command went on"
+    [ -e "$dir/cleaned" ] || echo "clean-up of the command cut off"
+    [ -z "$(ls -A "$dir/tmp")" ] || echo "logs left behind"
+}
+abort_runs() { for _ in 1 2 3 4 5; do abort_run "$@"; done; echo "aborted"; }
+# A script starts a background command like this.
+ignoring_int() { trap '' INT; exec "$@"; }
+run_test "run-parallel: abort of make stops nested commands" "abort_runs '' | tr '\n' '|' | grep -x 'aborted|'" 0
+run_test "run-parallel: abort of the process group stops nested commands" "abort_runs - | tr '\n' '|' | grep -x 'aborted|'" 0
+run_test "run-parallel: abort of a make that ignores INT stops nested commands" "abort_runs '' ignoring_int | tr '\n' '|' | grep -x 'aborted|'" 0
+
+# The status tells a caller that got no signal itself that the run is incomplete.
+run_test "run-parallel: aborted run → exit 143" "timeout --preserve-status 1 ./tests/lib/run-parallel.sh 'sleep 5'" 143
+
+# A command that reads its input must not wait for the terminal.
+run_test "run-parallel: a command gets an empty standard input" "echo typed | LC_ALL=C ./tests/lib/run-parallel.sh 'cat' | tr '\n' '|' | grep -x '── cat|'" 0
 
 # ──────────────────────────────────────────────────────────────────────
 # scripts/lib/pull-or-fail.sh: docker pull wrapper. Failure-path tests

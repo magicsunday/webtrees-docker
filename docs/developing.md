@@ -35,6 +35,7 @@ of `make` targets drive those containers with host-side coreutils:
 | Docker Compose plugin (`docker compose`) | `ci-compose-chains-lockstep`, `ci-portainer-templates-lockstep` and the dev stack. |
 | `bash`, `git` | `ci-shellcheck`, `ci-alpine-lockstep`, `ci-lockstep-tests`, the bundled scripts under `tests/` and `scripts/`. |
 | `cat`, `grep`, `sed`, `find`, `xargs`, `sort`, `comm`, `head`, `tail`, `wc`, `tr`, `printf`, `cp`, `mkdir`, `mktemp`, `column` | GNU coreutils as shipped on Linux/macOS/WSL — driven by the same Make recipes, `make help`'s own pipeline, and the bundled shell scripts. |
+| `perl` | Lets the stages that run in parallel react to an aborted run. |
 | `awk` | The lockstep checkers that parse workflow / markdown structure (`ci-notify-needs-lockstep`, `ci-cron-poll-perms-lockstep`, and others). POSIX awk; gawk / mawk both work. |
 | `gh` (optional) | Auto-detected by the root Makefile to set `COMPOSER_AUTH`; without it, composer's anonymous rate limit applies. |
 | `jq` (optional) | Not required. Every recipe runs it in the `ghcr.io/jqlang/jq` container pinned in `Make/images.mk`. Handy on the host for inspecting `dev/versions.json` by hand. |
@@ -246,6 +247,10 @@ Today's bundle:
   matching lockstep check fails loud. The case files in
   `tests/lockstep/` run at the same time, and each one can be started
   alone, for example `./tests/lockstep/php-versions.sh`.
+- `make ci-long-checks` runs `ci-entrypoint` at the same time as
+  `ci-repository-checks`, which holds the lockstep, patch, script, launcher and
+  nginx checks. It prints the output of `ci-repository-checks` first and then that
+  of `ci-entrypoint`, each in one piece.
 - `make ci-webtrees-patches` tests the code that the webtrees patches change,
   for every webtrees version in `dev/versions.json`. The patches that the
   manifest of the version references are applied first.
@@ -255,7 +260,8 @@ Today's bundle:
 
 Every check of the aggregate has its own sub-target for fast iteration.
 Add new checks of the `ci-test` workflow to this aggregate (not as a
-separate workflow).
+separate workflow). A linter belongs to `ci-test` itself, any other check to
+`ci-repository-checks`.
 
 ## Module Developer Workflow
 
