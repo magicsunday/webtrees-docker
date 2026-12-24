@@ -156,8 +156,9 @@ restore_worktree
 # Unsorted value lists — must NOT fail; the lockstep sorts internally
 # before comparing, so operator may store entries in any order.
 echo "Setting up: php-versions.json .supported values unsorted but valid"
-echo '{"supported": {"2.1": ["8.4","8.3"], "2.2": ["8.5","8.3","8.4"]}}' \
-    > "$worktree/dev/php-versions.json"
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
+    -c '.supported |= map_values(reverse)' php-versions.json > "$worktree/dev/php-versions.json.new"
+mv "$worktree/dev/php-versions.json.new" "$worktree/dev/php-versions.json"
 assert_lockstep_passes \
     "ci-php-versions-lockstep: unsorted but valid .supported values pass" \
     ci-php-versions-lockstep

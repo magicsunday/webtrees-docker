@@ -35,7 +35,7 @@ password (printed once in the install banner), then runs
 | Flag | Effect |
 |---|---|
 | `--work-dir <path>` | Target directory for the rendered files. Default `/work` (the installer container's bind-mount). |
-| `--edition core\|full` | Picks the `webtrees` vs `webtrees-full` image. `full` ships the bundled module catalogue. |
+| `--edition core\|full` | Picks the `webtrees-php` or the `webtrees-php-full` image. `full` ships the bundled module catalogue. |
 | `--proxy standalone\|traefik` | Reverse-proxy mode. `standalone` publishes a host port; `traefik` emits Traefik labels and joins the `traefik` external network. |
 | `--port <N>` | Host port nginx binds in standalone mode. Default 28080; falls back to 28081 on first conflict, then prompts. |
 | `--domain <host>` | Public domain for Traefik mode. Required when `--proxy traefik`. |

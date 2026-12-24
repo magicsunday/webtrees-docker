@@ -25,23 +25,23 @@ assert_lockstep_fails \
 restore_worktree
 
 # ──────────────────────────────────────────────────────────────────────
-# ci-readme-badge-lockstep — 4-value PHP badge accepted under set-equality
+# ci-readme-badge-lockstep — PHP badge with a two-digit minor accepted
 # ──────────────────────────────────────────────────────────────────────
-echo "Setting up: dev/versions.json grows PHP 8.10; README badge encodes all four values"
+echo "Setting up: dev/versions.json grows PHP 8.10 and the README badge encodes it"
 # Adds a row with PHP 8.10 (and an existing webtrees value so the
 # webtrees badge stays satisfied). The set-equality recipe accepts
-# any order, so this fixture exercises a 4-value badge end-to-end and
-# pins that adding a 2-digit minor doesn't break the recipe's URL
-# parsing or set comparison. Natural-sort ordering itself is pinned
-# by installer/tests/test_rewrite_readme_badges.py — the recipe is
+# any order, so this fixture pins that adding a 2-digit minor doesn't
+# break the recipe's URL parsing or set comparison. Natural-sort
+# ordering itself is pinned by
+# installer/tests/test_rewrite_readme_badges.py. The recipe is
 # order-independent by design, so the lockstep cannot validate sort
 # order.
 docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
-    -c '. + [{"webtrees":"2.2.6","php":"8.10","tags":[]}]' versions.json > "$worktree/dev/versions.json.new"
+    -c '. + [{"webtrees":.[0].webtrees,"php":"8.10","tags":[]}]' versions.json > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
-sed -i 's|PHP-8.3%7C8.4%7C8.5-787CB5|PHP-8.3%7C8.4%7C8.5%7C8.10-787CB5|' "$worktree/README.md"
+sed -i 's|\(/PHP-[^-]*\)-787CB5|\1%7C8.10-787CB5|' "$worktree/README.md"
 assert_lockstep_passes \
-    "ci-readme-badge-lockstep: 4-value PHP badge accepted (set-equality)" \
+    "ci-readme-badge-lockstep: PHP badge with a two-digit minor accepted (set-equality)" \
     ci-readme-badge-lockstep
 restore_worktree
 
@@ -54,7 +54,7 @@ echo "Setting up: dev/versions.json row carries a non-string php value"
 # either passes (clean current state) or fails with the actionable
 # `empty pin extraction` message — never with a generic docker error.
 docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
-    -c '. + [{"webtrees":"2.2.6","php":83,"tags":[]}]' versions.json > "$worktree/dev/versions.json.new"
+    -c '. + [{"webtrees":.[0].webtrees,"php":83,"tags":[]}]' versions.json > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
 assert_lockstep_passes \
     "ci-readme-badge-lockstep: non-string php row dropped by type guard" \
@@ -73,7 +73,7 @@ echo "Setting up: README badge message already contains a hyphen (pre-release-st
 # hyphens, but if a future maintainer "simplifies" the renderer to
 # use the naive sed, the lockstep recipe should still flag the drift
 # at the consumer side.
-sed -i 's|webtrees-2.1.27%7C2.2.6-blue|webtrees-2.1.27%7C2.2.6%7C2.3.0-beta.1-blue|' "$worktree/README.md"
+sed -i 's|\(/webtrees-[^-]*\)-blue|\1%7C2.3.0-beta.1-blue|' "$worktree/README.md"
 assert_lockstep_fails \
     "ci-readme-badge-lockstep: hyphen-bearing badge value not in versions.json fails" \
     ci-readme-badge-lockstep \
@@ -90,7 +90,7 @@ echo "Setting up: simulate check-versions.yml renderer adding a webtrees row but
 # block on lockstep failure. This test pins that the recipe DOES catch
 # the cascade — the auto-bump must keep README in sync with versions.json.
 docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
-    -c '. + [{"webtrees":"2.2.7","php":"8.5","tags":["latest"]}]' versions.json > "$worktree/dev/versions.json.new"
+    -c '. + [{"webtrees":"9.9.9","php":"8.5","tags":["latest"]}]' versions.json > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
 assert_lockstep_fails \
     "ci-readme-badge-lockstep: renderer added webtrees row without README sync fails" \
@@ -101,14 +101,14 @@ restore_worktree
 # ──────────────────────────────────────────────────────────────────────
 # ci-readme-badge-lockstep — duplicate value within a single badge URL
 # ──────────────────────────────────────────────────────────────────────
-echo "Setting up: README webtrees badge encodes 2.1.27 twice (hand-edit/merge artefact)"
+echo "Setting up: README webtrees badge encodes its first value twice (hand-edit/merge artefact)"
 # Hand-edit / merge-conflict resolution could leave a duplicate value
-# in the badge URL: `webtrees-2.1.27%7C2.2.6%7C2.1.27-blue`. A naive
+# in the badge URL, for example `webtrees-A%7CB%7CA-blue`. A naive
 # `sort -u | comm` would silently accept this because the SET still
 # matches versions.json. The lockstep must reject duplicate values
 # WITHIN a single badge URL so the rendered badge cannot ship as
-# `2.1.27 | 2.2.6 | 2.1.27` to readers.
-sed -i 's|webtrees-2.1.27%7C2.2.6-blue|webtrees-2.1.27%7C2.2.6%7C2.1.27-blue|' "$worktree/README.md"
+# `A | B | A` to readers.
+sed -i 's|/webtrees-\([0-9.]*\)\([^-]*\)-blue|/webtrees-\1\2%7C\1-blue|' "$worktree/README.md"
 assert_lockstep_fails \
     "ci-readme-badge-lockstep: duplicate value in single badge URL rejected" \
     ci-readme-badge-lockstep \
@@ -192,7 +192,7 @@ echo "Setting up: dev/versions.json row carries a trailing-space php value"
 # carry `"8.5"`, deadlocking the lockstep on a character-identical
 # visual diff that's hours to debug.
 docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
-    -c '. + [{"webtrees":"2.2.6","php":"8.5 ","tags":[]}]' versions.json > "$worktree/dev/versions.json.new"
+    -c '. + [{"webtrees":.[0].webtrees,"php":"8.5 ","tags":[]}]' versions.json > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
 assert_lockstep_passes \
     "ci-readme-badge-lockstep: trailing-whitespace php value strip-aligned with rewriter" \
@@ -232,11 +232,10 @@ restore_worktree
 # ──────────────────────────────────────────────────────────────────────
 # ci-readme-badge-lockstep — PHP badge missing one of the unique values
 # ──────────────────────────────────────────────────────────────────────
-echo "Setting up: README PHP badge drops one of the unique values (8.3)"
-# Strip `8.3%7C` from the PHP badge URL — the unique values from
-# versions.json no longer all appear in the static badge, so the lockstep
-# must fail loud naming the missing value.
-sed -i 's|PHP-8.3%7C8.4%7C8.5-787CB5|PHP-8.4%7C8.5-787CB5|' "$worktree/README.md"
+echo "Setting up: README PHP badge drops its first value"
+# The values of versions.json no longer all appear in the static badge, so
+# the lockstep must fail loud naming the missing value.
+sed -i 's|/PHP-[0-9.]*%7C|/PHP-|' "$worktree/README.md"
 assert_lockstep_fails \
     "ci-readme-badge-lockstep: PHP badge missing a unique value fails" \
     ci-readme-badge-lockstep \
@@ -307,7 +306,9 @@ restore_worktree
 echo "Setting up: versions.json 'latest' tag moved off the semver-max row"
 # shellcheck disable=SC2016
 docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
-    '(.[0].tags) |= map(select(. != "latest")) | (.[3].tags) |= (. + ["latest"])' \
+    '(.[] | select(.tags | index("latest")) | .webtrees) as $max
+        | map(.tags -= ["latest"])
+        | (first(.[] | select(.webtrees != $max)) | .tags) += ["latest"]' \
     versions.json > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
 assert_lockstep_fails \
@@ -319,7 +320,8 @@ restore_worktree
 echo "Setting up: versions.json 'latest' tag duplicated across two rows (different webtrees)"
 # shellcheck disable=SC2016
 docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
-    '(.[3].tags) |= (. + ["latest"])' \
+    '(.[] | select(.tags | index("latest")) | .webtrees) as $max
+        | (first(.[] | select(.webtrees != $max)) | .tags) += ["latest"]' \
     versions.json > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
 assert_lockstep_fails \
@@ -334,7 +336,8 @@ restore_worktree
 echo "Setting up: versions.json 'latest' tag on two rows with same webtrees (different PHP)"
 # shellcheck disable=SC2016
 docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
-    '(.[1].tags) |= (. + ["latest"])' \
+    '(.[] | select(.tags | index("latest")) | .webtrees) as $max
+        | (first(.[] | select(.webtrees == $max and (.tags | index("latest") | not))) | .tags) += ["latest"]' \
     versions.json > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
 assert_lockstep_fails \

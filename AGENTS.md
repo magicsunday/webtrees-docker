@@ -35,7 +35,7 @@ conventions, audit-loop discipline) live in
 | `.github/workflows/build.yml` | Image build + smoke matrix (manual / tag-triggered) |
 | `.github/workflows/check-versions.yml` | Daily cron polling upstream webtrees releases (opens an auto-bump PR that atomically updates `dev/versions.json` + README badges) |
 | `.github/workflows/check-alpine.yml` | Daily cron polling Docker Hub for new Alpine minors |
-| `.github/workflows/check-php.yml` | Daily cron polling Docker Hub for new PHP minors |
+| `.github/workflows/check-php.yml` | Daily cron polling Docker Hub for new PHP minors and for changed digests of the pinned PHP images (opens a PR that updates `dev/php_digests.lock`) |
 | `.github/workflows/check-nginx.yml` | Daily cron polling Docker Hub for new nginx minors |
 | `.github/workflows/check-mariadb.yml` | Daily cron polling Docker Hub for new MariaDB 11.x minors |
 | `docs/developing.md` | Module-maintainer guide |

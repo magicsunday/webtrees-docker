@@ -9,26 +9,68 @@ installer's user-facing wizard see `docs/installer-reference.md`.
 
 ## Polling workflow overview
 
-Four cron-driven workflows under `.github/workflows/check-*.yml` poll
-their respective registries once a day and open a tracking issue when
-upstream publishes a tag newer than the current pin:
+These workflows under [`.github/workflows/`](../.github/workflows/) run
+once a day and look for new upstream releases:
 
-  * `check-mariadb.yml` — Docker Hub library/mariadb, daily 12:15 UTC.
-  * `check-php.yml` — Docker Hub library/php (digest + minor scan), daily 12:30 UTC.
-  * `check-alpine.yml` — Docker Hub library/alpine, daily 12:45 UTC.
-  * `check-nginx.yml` — Docker Hub library/nginx, daily 13:00 UTC.
+  * `check-versions.yml` polls the releases of fisharebest/webtrees. The
+    releases that are newer than the highest version in
+    `dev/versions.json` go into one PR that updates this file and the
+    README badges. The workflow starts one image build for the branch of
+    the PR, enables auto-merge and opens a tracking issue per release.
 
-The workflows never mutate the repo. Each issue body links here, and
-each section below carries the corresponding `./scripts/bump/bump-*.sh`
-invocation (and equivalent `make bump-*` form) plus the post-bump
-review and verification steps.
+    This build publishes the images and moves the rolling tags, for
+    example `latest`, before the PR is merged. A later build of a branch
+    without the new release moves them back, also the automatic build
+    for a changed PHP digest.
 
-A fifth workflow, `.github/workflows/check-versions.yml`, polls
-fisharebest/webtrees for new application releases. Unlike the four
-check-\* workflows above, it opens one auto-merge PR for all new versions
-directly (appending rows to `dev/versions.json` and regenerating the
-README badges) rather than a tracking issue — see the workflow file
-itself for the exact loop semantics.
+    The CI of this PR fails until you complete it by hand, see
+    [issue 394](https://github.com/magicsunday/webtrees-docker/issues/394).
+    Wait for the image build, because the CI pulls the new image. Then
+    push the changes of the first three steps to the branch of the PR:
+
+    1. In `dev/versions.json` keep only the rows of the newest release of
+       each webtrees line.
+    2. Set `WEBTREES_VERSION` in `.env.dist`, the default in the comment
+       above it and every `ARG WEBTREES_VERSION` default in the
+       `Dockerfile` to the version of the row with `latest`.
+    3. Run `python3 scripts/rewrite-readme-badges.py` and
+       `make portainer-templates`.
+    4. After the merge run `gh workflow run build.yml --ref main`, so
+       that the published tags match `main`. The merge itself starts no
+       build.
+
+    A new release of an older line, for example 2.1.x, is not reported.
+    Watch that line yourself and open the PR by hand:
+
+    1. In `dev/versions.json` put the new version into the rows of the
+       line and keep their `tags`.
+    2. Run `python3 scripts/rewrite-readme-badges.py`.
+    3. Push the branch and start the image build with
+       `gh workflow run build.yml --ref <branch>`. It publishes all
+       images of `dev/versions.json` again and moves the tags of the
+       line. The CI of the PR pulls the new image, so it can pass only
+       after this build.
+    4. After the merge run `gh workflow run build.yml --ref main` here
+       as well.
+
+    The first release of a new line, for example 2.3.0, stops the
+    workflow with an error, and newer releases of the current line
+    wait as well. The error names only the first missing entry. A new
+    line also needs its manifests in `setup/`, their selection in the
+    `Dockerfile` and a decision about the rolling tags, so plan it as
+    a change of its own.
+  * `check-mariadb.yml` opens a tracking issue for a newer MariaDB 11.x
+    minor.
+  * `check-php.yml` opens a PR when the digest of a tracked PHP image
+    changes, and a tracking issue for a newer PHP minor. See
+    [Bumping a PHP minor](#bumping-a-php-minor).
+  * `check-alpine.yml` opens a tracking issue for a newer Alpine minor.
+  * `check-nginx.yml` opens a tracking issue for a newer stable nginx
+    minor.
+
+A tracking issue for a base image changes nothing in the repository.
+The sections below describe how to bump the pin, review the change and
+verify it.
 
 ## Renovate stays out of the pins
 
@@ -239,16 +281,71 @@ lockstep and entrypoint checks. Open a PR.
 
 `check-php.yml` distinguishes two cases:
 
-  * **Patch bump** (8.5.6 → 8.5.7): handled automatically by the
-    workflow's digest scan + `dev/php_digests.lock` mechanism. No
-    operator action required beyond approving the auto-generated PR.
+  * **Patch bump**: the workflow opens a PR when the digest of a tracked
+    `php:X.Y-fpm-alpine` tag has changed. The PR updates
+    `dev/php_digests.lock`. The workflow starts the image build for the
+    branch of the PR and enables auto-merge. If the build cannot be
+    started, auto-merge stays off and the PR waits for you.
 
-  * **New minor** (8.6, 9.0): the workflow opens a tracking issue
-    only. Adding a PHP minor expands the build matrix; review the
-    PHP release notes for ABI / extension-availability changes, then
-    add the new minor to the auto-bump fan-out in
-    `.github/workflows/check-versions.yml`. A separate refactor will
-    consolidate the PHP-minor list into a single source of truth.
+    The merge does not wait for the build to finish, so check the result
+    of the build as well. When it fails after the merge, start it again
+    with `gh workflow run build.yml --ref main`. The next poll does not
+    do that, because it finds no changed digest.
+
+  * **New minor**: the workflow opens a tracking issue only. Read the PHP
+    release notes for ABI changes and check that the extensions are
+    available. Then change these files in one PR:
+
+    1. [`dev/php-versions.json`](../dev/php-versions.json): add the minor
+       to each webtrees line that supports it. The bump of a new webtrees
+       release reads this list. The newest minor of the list is also the
+       PHP version of the `module-base` image, see below.
+    2. [`dev/versions.json`](../dev/versions.json): add a row with the
+       minor and `"tags": []` for each webtrees version of these lines.
+       Put it below the existing rows of that version. `make ci-test`
+       pulls the image of the first row of each version and of the row
+       with `latest`, and the image of the new minor does not exist yet.
+    3. [`dev/php_digests.lock`](../dev/php_digests.lock): add the line
+       `<minor>=<digest>`. This command prints the digest:
+
+       ```bash
+       docker buildx imagetools inspect php:<minor>-fpm-alpine \
+           --format '{{ .Manifest.Digest }}'
+       ```
+
+    4. `README.md` and [`upgrade.md`](upgrade.md): run
+       `python3 scripts/rewrite-readme-badges.py` for the badges and add
+       the minor to the table of the webtrees lines by hand.
+
+    Run `make ci-test` and build the images with the new minor on your
+    machine:
+
+    ```bash
+    docker build --target php-build-full \
+        --build-arg PHP_VERSION=<minor> \
+        --build-arg PHP_DIGEST_REF=@<digest> \
+        --build-arg WEBTREES_VERSION=<release> .
+    docker build --target module-base \
+        --build-arg PHP_VERSION=<minor> .
+    ```
+
+    Do not start `build.yml` for the branch as a test, because every run
+    publishes its images. After the merge, start it with
+    `gh workflow run build.yml --ref main`. The merge itself starts no
+    build. This run also moves the rolling `node<N>` tag of
+    `webtrees-docker-module-base` to the new minor. A webtrees module
+    that uses the tag without a digest gets the new PHP at once.
+
+    The rolling tags, for example `latest`, stay on the rows that hold
+    them in `tags`. To move them to the new minor, open a second PR once
+    the images are published:
+
+    1. Change `tags` in `dev/versions.json`. Each tag may stand in one
+       row only.
+    2. Run `make portainer-templates`, because the templates name the
+       image of the row with `latest`.
+    3. After the merge, start `build.yml` again with the command above.
+       The merge alone does not move the published tags.
 
 There is no `make bump-php` target. Patch bumps are workflow-driven,
 and minor bumps need a structural review that does not fit a one-shot
