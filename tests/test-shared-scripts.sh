@@ -1092,17 +1092,20 @@ run_test \
 # The stub stands in for a composer run that replaces the webtrees package
 # directory, as happens when the patch list of the manifest changed. It
 # recreates the package unless COMPOSER_GONE is set, fails with COMPOSER_RC and
-# takes COMPOSER_SLEEP seconds first.
+# takes COMPOSER_SLEEP seconds first. A run that would only skip a failing patch
+# is logged as such.
 # The stub body expands when it runs.
 # shellcheck disable=SC2016
 install_stub='package=app/vendor/fisharebest/webtrees
 echo "$*" >> "${COMPOSER_LOG:-/dev/null}"
+[ -n "${COMPOSER_EXIT_ON_PATCH_FAILURE:-}" ] || echo "skips patches" >> "${COMPOSER_LOG:-/dev/null}"
 sleep "${COMPOSER_SLEEP:-0}"
 rm -rf "$package"
 [ "${COMPOSER_GONE:-0}" = 1 ] || mkdir -p "$package/data"
 exit "${COMPOSER_RC:-0}"'
 reset_stubs
 stub composer "$install_stub"
+stub patch ''
 install_sandbox="$stub_dir/sandbox"
 install_data=app/vendor/fisharebest/webtrees/data
 mkdir -p "$install_sandbox/scripts/build" "$install_sandbox/scripts/lib" \
@@ -1181,7 +1184,23 @@ for composer_script in composer-install.sh composer-update.sh; do
         "$composer_script: a reinstalled package keeps its data directory" \
         "seed_install_data && cd '$install_sandbox' && rm -f composer.log && COMPOSER_LOG=composer.log APP_DIR=\"\$PWD/app\" ./scripts/build/$composer_script && test -f $install_data/media/kept && test ! -e app/webtrees-data.kept && grep -qxF '$composer_subcommand -d $install_sandbox/app' composer.log" \
         0
+    run_test \
+        "$composer_script: a patch that fails ends the composer run" \
+        "cd '$install_sandbox' && ! grep -qxF 'skips patches' composer.log" \
+        0
 done
+
+# This directory is the whole search path, so the program patch is missing.
+mkdir -p "$stub_dir/without-patch"
+ln -s "$(command -v bash)" "$stub_dir/composer" "$stub_dir/without-patch/"
+run_test \
+    "composer-install.sh: a buildbox without the program patch stops it" \
+    "seed_install_data && cd '$install_sandbox' && rm -f composer.log && COMPOSER_LOG=composer.log APP_DIR=\"\$PWD/app\" PATH='$stub_dir/without-patch' ./scripts/build/composer-install.sh" \
+    1 'run "make build" first'
+run_test \
+    "composer-install.sh: a buildbox without the program patch keeps composer from running" \
+    "cd '$install_sandbox' && test ! -e composer.log && test -f $install_data/media/kept" \
+    0
 
 # A script that is stopped while composer still runs must not put data/ back
 # under the running composer, which replaces the package when it finishes.

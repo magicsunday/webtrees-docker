@@ -107,7 +107,8 @@ proves that the patch was applied.
    `core`/`full` pairs to stay symmetric — add to both or to neither.
 3. Add a post-apply grep guard in the `Dockerfile` `RUN` block. It catches
    a patch that the manifest does not reference. A patch that fails stops
-   the build through `COMPOSER_EXIT_ON_PATCH_FAILURE`.
+   the build and the development install through
+   `COMPOSER_EXIT_ON_PATCH_FAILURE`.
 4. Run `make ci-patches-apply-lockstep` to verify the patch applies
    against every webtrees version currently in `dev/versions.json`.
 
