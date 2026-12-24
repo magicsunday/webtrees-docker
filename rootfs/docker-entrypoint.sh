@@ -631,6 +631,54 @@ setup_webtrees_bootstrap() {
     return 0
 }
 
+# Adds the default rows of webtrees to an installation whose bootstrap can have
+# left them out. Such a bootstrap left an empty marker. The line that write_marker
+# leaves in it keeps this to one time. The seeders update rows that exist.
+# A failure does not stop the start. The marker stays empty then, so the next
+# start tries again.
+seed_bootstrapped_webtrees() {
+    local marker="/var/www/html/.webtrees-bootstrapped"
+
+    [[ -f "$marker" && ! -s "$marker" ]] || return 0
+
+    # 3 reports a tree without a rule for SSN. The default rules give one to each new
+    # tree, so its absence can mean that the tree was created without them. A rule with
+    # an xref covers a single record only.
+    local seed_rc=0
+    # shellcheck disable=SC2016  # the escaped dollars belong to the PHP code
+    timeout -k 5 60 su www-data -s /bin/sh -c '
+        exec php -d display_errors=0 -r "
+            require \"/var/www/html/vendor/autoload.php\";
+            Fisharebest\\Webtrees\\Webtrees::new()->bootstrap();
+            (new Fisharebest\\Webtrees\\Cli\\Console())->bootstrap();
+            Fisharebest\\Webtrees\\Registry::container()
+                ->get(Fisharebest\\Webtrees\\Services\\MigrationService::class)
+                ->seedDatabase();
+            \$protected = Fisharebest\\Webtrees\\DB::table(\"default_resn\")
+                ->where(\"tag_type\", \"=\", \"SSN\")
+                ->whereNull(\"xref\")
+                ->select([\"gedcom_id\"]);
+            exit(Fisharebest\\Webtrees\\DB::table(\"gedcom\")
+                ->where(\"gedcom_id\", \">\", 0)
+                ->whereNotIn(\"gedcom_id\", \$protected)
+                ->exists() ? 3 : 0);
+        "
+    ' || seed_rc=$?
+
+    case "$seed_rc" in
+        0) ;;
+        3)
+            log_warn "At least one tree has no privacy rule for SSN. A tree from before the default rules can also lack those for SOUR, REPO, SUBM and SUBN, so check the privacy page of each tree."
+            ;;
+        *)
+            log_warn "Could not add the default rows of webtrees (exit $seed_rc), the next start tries again. Until then the home page of a tree or user can fail."
+            return 0
+            ;;
+    esac
+
+    write_marker "$marker" "" || log_warn "Cannot write marker ${marker}, the next start adds the default rows again"
+}
+
 # Resolve any *_FILE env vars by reading their referenced file and exporting
 # the corresponding non-_FILE variable. Standard Docker secret pattern from
 # the official database images and the container-secret mount conventions:
@@ -1000,6 +1048,8 @@ main() {
         log_error "Webtrees bootstrap failed — refusing to start"
         exit 1
     fi
+
+    seed_bootstrapped_webtrees
 
     # Check if we have write permissions to PHP configuration directories
     if ! check_file_is_writable "$PHP_INI_DIR/conf.d"; then

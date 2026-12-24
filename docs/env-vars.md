@@ -57,6 +57,17 @@ depend on `WT_ADMIN_USER`:
   `WT_ADMIN_EMAIL` that no account uses, otherwise the start stops
   with an error.
 
+An installation that an early image set up without a browser can lack
+the default rows of webtrees. The next container start adds them and
+needs no marker wipe. A tree copies the default privacy rules when it is
+created, so a tree from before that start stays without the rules for
+`SSN`, `SOUR`, `REPO`, `SUBM` and `SUBN`. When a tree has no rule for
+`SSN`, the start that adds the rows asks in the container log to check
+the trees. Open the privacy page of each tree in the control panel and
+add the rules that you want.
+After a marker wipe with `WT_ADMIN_USER` set, the log does not ask, so
+check the trees yourself.
+
 `ENFORCE_HTTPS` is the only env var in this table that re-applies on
 every container start (the entrypoint truncates / restores
 `/etc/nginx/includes/enforce-https.conf` based on the value each

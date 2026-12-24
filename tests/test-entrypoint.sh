@@ -691,7 +691,7 @@ test_bootstrap_respects_marker_on_second_run() {
     stub=$(build_stub_image)
     bootstrap_prep_volume "$vol"
     # Pre-set the marker so the hook should skip everything
-    vol_prep "$vol" 'touch /v/.webtrees-bootstrapped'
+    vol_prep "$vol" 'echo > /v/.webtrees-bootstrapped'
 
     run_bootstrap_stub "$vol" "$stub" >/dev/null 2>&1 || true
 
@@ -1646,6 +1646,125 @@ test_bootstrap_further_admin_needs_its_own_email() {
             wt user-list --format=csv | grep -E "^\"[0-9]+\",\"second\",\"[^\"]*\",\"second@example.org\",\"yes\",\"yes\",\"yes\","'
 }
 
+# Has sql (runs statements), rules (default privacy rules per tree) and drop_defaults,
+# which leaves the database and the marker as an image without the seed call did.
+# shellcheck disable=SC2016  # expanded by the shell in the container
+default_rows_fixture='
+            sql() { php -r "\$db = new PDO(\"sqlite:/var/www/html/data/webtrees.sqlite\"); \$db->exec(\$argv[1]);" -- "$1"; }
+            rules() {
+                php -r "
+                    \$db = new PDO(\"sqlite:/var/www/html/data/webtrees.sqlite\");
+                    foreach (\$db->query(\"SELECT gedcom_id, count(*) FROM wt_default_resn GROUP BY gedcom_id ORDER BY gedcom_id\", PDO::FETCH_NUM) as \$row) {
+                        echo implode(\":\", \$row), \" \";
+                    }
+                "
+            }
+            drop_defaults() {
+                sql "DELETE FROM wt_default_resn; DELETE FROM wt_gedcom WHERE gedcom_id = -1; DELETE FROM wt_user WHERE user_id = -1"
+                : > "$marker"
+            }
+            '
+
+# The start needs no WT_ADMIN_USER, because the installation is set up already. A tree
+# copies the default rules when it is created, so "before" keeps only its own rules.
+# Neither of them protects SSN in the whole tree.
+test_missing_default_rows_are_added_once() {
+    # shellcheck disable=SC2016  # expanded by the shell in the container
+    assert_real_bootstrap "default rows: an installation without them gets them once" "$default_rows_fixture"'
+            before=$(accounts)
+            drop_defaults
+            wt tree before --create --title=before
+            for rule in "NULL, '\''BIRT'\''" "'\''I1'\'', '\''SSN'\''"; do
+                sql "INSERT INTO wt_default_resn (gedcom_id, xref, tag_type, resn) SELECT gedcom_id, $rule, '\''privacy'\'' FROM wt_gedcom WHERE gedcom_name = '\''before'\''"
+            done
+            rules | grep -E "^[1-9][0-9]*:2 $"
+            out=$(env -u WT_ADMIN_USER /docker-entrypoint.sh true 2>&1)
+            grep -F "check the privacy page of each tree" <<<"$out"
+            unchanged
+            rules | grep -E "^-1:5 [0-9]+:2 $"
+            wt tree after --create --title=after
+            rules | grep -E "^-1:5 [0-9]+:2 [0-9]+:5 $"
+            sql "DELETE FROM wt_default_resn"
+            out=$(/docker-entrypoint.sh true 2>&1)
+            test -z "$(rules)"
+            if grep -F "default" <<<"$out"; then exit 1; fi'
+}
+
+test_present_default_rows_give_no_warning() {
+    # shellcheck disable=SC2016  # expanded by the shell in the container
+    assert_real_bootstrap "default rows: a complete installation gets no privacy warning" "$default_rows_fixture"'
+            before=$(accounts)
+            wt tree complete --create --title=complete
+            : > "$marker"
+            out=$(/docker-entrypoint.sh true 2>&1)
+            if grep -F "privacy page" <<<"$out"; then exit 1; fi
+            test -s "$marker"
+            rules | grep -E "^-1:5 [0-9]+:5 $"
+            unchanged'
+}
+
+# An image that seeds can have left an empty marker too, and a seed can break off
+# after the first rows. The trees from before still have no rules then.
+test_unprotected_tree_is_reported_with_present_default_rows() {
+    # shellcheck disable=SC2016  # expanded by the shell in the container
+    assert_real_bootstrap "default rows: a tree without rules is reported although the rows exist" "$default_rows_fixture"'
+            wt tree before --create --title=before
+            sql "DELETE FROM wt_default_resn WHERE gedcom_id > 0"
+            test "$(rules)" = "-1:5 "
+            wt tree complete --create --title=complete
+            : > "$marker"
+            out=$(/docker-entrypoint.sh true 2>&1)
+            grep -F "check the privacy page of each tree" <<<"$out"
+            rules | grep -E "^-1:5 [0-9]+:5 $"'
+}
+
+# The browser wizard leaves no marker. With one, a later WT_ADMIN_USER has no effect.
+test_default_rows_need_a_marker() {
+    # shellcheck disable=SC2016  # expanded by the shell in the container
+    assert_real_bootstrap "default rows: an installation without a marker gets none" '
+            rm "$marker"
+            env -u WT_ADMIN_USER /docker-entrypoint.sh true
+            test ! -e "$marker"
+            WT_ADMIN_USER=second WT_ADMIN_EMAIL=second@example.org /docker-entrypoint.sh true
+            wt user-list --format=csv | grep -E "^\"[0-9]+\",\"second\","'
+}
+
+# www-data can write to the autoloader, so the start must never load it as root.
+test_default_rows_are_added_as_www_data() {
+    # shellcheck disable=SC2016  # expanded by the shell in the container
+    assert_real_bootstrap "default rows: the installed code runs as www-data" '
+            sed -i "1a file_put_contents(\"/tmp/uid\", posix_geteuid() . PHP_EOL, FILE_APPEND);" /var/www/html/vendor/autoload.php
+            : > "$marker"
+            env -u WT_ADMIN_USER /docker-entrypoint.sh true
+            test "$(sort -u /tmp/uid)" = "$(id -u www-data)"'
+}
+
+test_unwritable_marker_does_not_stop_the_start() {
+    # shellcheck disable=SC2016  # expanded by the shell in the container
+    assert_real_bootstrap "default rows: a marker that cannot be written keeps the start" '
+            : > "$marker"
+            printf "%s\n" "#!/bin/sh" "case \"\$*\" in *webtrees-bootstrapped*) exit 1 ;; esac" "exec /bin/mv \"\$@\"" > /usr/local/bin/mv
+            chmod +x /usr/local/bin/mv
+            out=$(/docker-entrypoint.sh true 2>&1)
+            grep -F "Cannot write marker" <<<"$out"
+            test ! -s "$marker"'
+}
+
+test_failed_default_rows_do_not_stop_the_start() {
+    # shellcheck disable=SC2016  # expanded by the shell in the container
+    assert_real_bootstrap "default rows: a failure keeps the start and the next one retries" "$default_rows_fixture"'
+            drop_defaults
+            sql "CREATE TRIGGER refuse BEFORE INSERT ON wt_default_resn BEGIN SELECT RAISE(ABORT, '\''refused'\''); END"
+            out=$(/docker-entrypoint.sh true 2>&1)
+            grep -F "Could not add the default rows" <<<"$out"
+            test -f "$marker"
+            test ! -s "$marker"
+            sql "DROP TRIGGER refuse"
+            /docker-entrypoint.sh true
+            test -s "$marker"
+            test "$(rules)" = "-1:5 "'
+}
+
 main() {
     if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
         printf "Image %s not found locally — build it first (make build).\n" "$IMAGE" >&2
@@ -1698,6 +1817,13 @@ main() {
     test_bootstrap_refuses_the_name_of_another_account
     test_bootstrap_failed_create_keeps_its_output_out_of_the_log
     test_bootstrap_further_admin_needs_its_own_email
+    test_missing_default_rows_are_added_once
+    test_present_default_rows_give_no_warning
+    test_unprotected_tree_is_reported_with_present_default_rows
+    test_default_rows_need_a_marker
+    test_default_rows_are_added_as_www_data
+    test_unwritable_marker_does_not_stop_the_start
+    test_failed_default_rows_do_not_stop_the_start
     test_smtp_prefs_noop_when_unset
     test_smtp_prefs_rejects_newline_injection
     test_smtp_prefs_rejects_malformed_port

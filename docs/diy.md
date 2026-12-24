@@ -74,7 +74,7 @@ error when either is requested.
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `WT_ADMIN_USER` | optional | Username for the first admin account. Setting this also enables the headless config.ini.php + schema-migration chain — without it the entrypoint does only the seed step and SMTP rows, deferring DB schema setup to the browser wizard. |
+| `WT_ADMIN_USER` | optional | Username for the first admin account. Setting this also enables the headless config.ini.php + schema-migration chain. Without it the browser wizard writes the configuration and sets up the DB schema. |
 | `WT_ADMIN_EMAIL` | optional | Email for the first admin account. |
 | `WT_ADMIN_PASSWORD_FILE` | optional | Path inside the container to a file containing the admin password. One trailing newline is tolerated. |
 
@@ -193,7 +193,12 @@ What the `phpfpm` entrypoint actually does on each boot, in order
    Without `WT_ADMIN_USER` this entire step is a no-op — webtrees'
    built-in browser setup wizard takes over for the schema + admin
    creation.
-3. **SMTP rows** (gated on `WT_SMTP_HOST` being set, AND on
+3. **Default rows** (gated on an empty marker file
+   `/var/www/html/.webtrees-bootstrapped`, which the headless
+   bootstrap of an early image left): add the default rows of
+   webtrees once. See the marker section of
+   [`env-vars.md`](env-vars.md).
+4. **SMTP rows** (gated on `WT_SMTP_HOST` being set, AND on
    `data/config.ini.php` existing): write the `WT_SMTP_*` values
    into webtrees' `site_setting` table. On the headless-bootstrap
    path config.ini.php already exists from step 2, so SMTP rows
