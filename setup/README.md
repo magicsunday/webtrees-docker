@@ -38,7 +38,7 @@ these keys:
 * `name`, `description` — core vs full
 * `require["fisharebest/webtrees"]` — `~2.1.0` vs `~2.2.0`
 * `require["magicsunday/webtrees-*"]` — full carries chart deps, core does not
-* `config.allow-plugins["magicsunday/webtrees-module-installer-plugin"]` — 2.1 enables the installer-plugin (legacy module-wiring path); 2.2 disables it (charts wire via VendorModuleService instead)
+* `config.allow-plugins["magicsunday/webtrees-module-installer-plugin"]`: 2.1 enables the installer-plugin (legacy module-wiring path), and 2.2 disables it (modules wire via VendorModuleService instead)
 * `extra.patches` — 2.2 carries the VendorModuleService and the family member entries; 2.1 does not
 
 Every other key (authors, license, type, sort-packages, preferred-install, …)
@@ -50,7 +50,7 @@ Each invariant is enforced by a `ci-*-lockstep` Make target.
 
 | Invariant | Lockstep target |
 | --- | --- |
-| Manifests agree on every key outside the documented-divergence set; per-version `core`/`full` pairs carry identical `extra.patches` blocks | `ci-composer-patches-lockstep` |
+| Manifests agree on every key outside the documented-divergence set, and per-version `core`/`full` pairs carry identical `extra.patches` and `config.allow-plugins` blocks | `ci-composer-patches-lockstep` |
 | Every patch referenced from any manifest applies cleanly against the matching webtrees version in `dev/versions.json` | `ci-patches-apply-lockstep` |
 
 ## Patch lifecycle

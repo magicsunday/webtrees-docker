@@ -189,9 +189,8 @@ Run `make help` for the full list.
 
 `make install`, `make composer-install` and `make composer-update` apply the
 webtrees patches that `app/composer.json` lists. They stop when a patch fails,
-for example because a newer webtrees release already contains the change. Update
-your checkout then and run `make install`. It takes the patches and the
-manifest from `setup/` again and replaces `app/composer.json`.
+for example because a newer webtrees release already contains the change. Follow
+[Updating an older instance](#updating-an-older-instance) then.
 
 ### `make ci-test`
 
@@ -273,6 +272,89 @@ Modules that ship shared PHP via `magicsunday/webtrees-module-base` use
 their own `make link-base` target (defined in the module repo) to swap
 the vendored copy for a sibling working tree. That workflow is
 documented in the respective module repository.
+
+### Requiring a module with Composer
+
+An instance that was set up with an older checkout has to follow
+[Updating an older instance](#updating-an-older-instance) first.
+
+Composer replaces the webtrees package in
+`app/vendor/fisharebest/webtrees` when its version or its list of patches
+changes, and sometimes without either. These files lie inside the package:
+
+- `data/` with `config.ini.php` and, for SQLite, the database. A
+  `composer require` that installs at once can delete it. The make target
+  below puts it aside while Composer runs.
+- The language files. Without them webtrees answers a request in any
+  language other than American English with an error.
+  `make update-languages` downloads them again.
+- Modules that you copied to `modules_v4` by hand. Nothing brings them
+  back, so keep a copy outside of `app/vendor/`.
+
+Let Composer only resolve the module. Open a shell in the buildbox with
+`make bash`, run this command there and leave the shell again:
+
+```bash
+composer require --working-dir app --no-install --no-plugins <vendor/module>
+```
+
+Then install the module with the make target on the host:
+
+```bash
+make composer-install
+make update-languages
+docker compose restart phpfpm nginx
+```
+
+webtrees 2.2 loads the module from `app/vendor/`. For webtrees 2.1 an
+installer plugin, which the module has to require, moves it to
+`modules_v4`. For that line also note:
+
+- webtrees does not see the module while `compose.modules.yaml` is part of
+  `COMPOSE_FILE`, because that overlay puts `modules/` in the place of
+  `modules_v4`. Remove the overlay from `.env`, run `make up` and copy the
+  modules that you still need from `modules/` to `modules_v4`.
+- The module can be missing after a run that replaced webtrees. Run
+  `make composer-install` again to bring it back.
+
+If the module needs newer versions of packages that are already
+installed, add `--with-all-dependencies` to the `composer require`
+command. This option can update webtrees itself within its line.
+
+webtrees requires some packages in a version with a security advisory, and
+Composer refuses such a package unless `app/composer.json` lists the
+advisory under `policy`. The manifests in `setup/` carry this list.
+`composer audit` reports the packages as ignored, and they stay affected
+until a webtrees release requires a fixed version. If Composer refuses a
+package that webtrees does not hold back, update that package and add no
+exception.
+
+#### Updating an older instance
+
+These steps replace `app/composer.json` and `app/patches` with the current
+files of `setup/`. Repeat them when a patch fails or when Composer refuses a
+package that webtrees requires, because `setup/` can have changed since.
+
+1. Update your checkout and run `make build`.
+2. Move everything except `README.md` from
+   `app/vendor/fisharebest/webtrees/modules_v4` to a directory outside of
+   `app/vendor/`.
+3. Keep a copy of `app/composer.json`, and of your own files in
+   `app/patches`.
+4. Copy `setup/composer-core-<major.minor>.json` of your webtrees line to
+   `app/composer.json`. Delete `app/patches` if it exists and copy `setup/patches`
+   to `app/patches`.
+5. Add your own entries from the copy again, for example `repositories` or a
+   patch of your own. Leave out everything that came from an older
+   `setup/`.
+6. Run `make composer-update` and then `make composer-install`. Both runs are
+   needed, because the patches can be missing after the first one. The
+   update can also raise webtrees within its line.
+7. Require your modules again as described above.
+8. Move the modules that you do not require with Composer back to
+   `modules_v4`.
+9. Run `make update-languages`, `make up` and
+   `docker compose restart phpfpm nginx`.
 
 ## Where to Make Changes
 

@@ -5,8 +5,8 @@
 #   * `description`                           — core vs full differ
 #   * `require["fisharebest/webtrees"]`       — `~2.1.0` vs `~2.2.0`
 #   * `require["magicsunday/webtrees-*"]`     — full carries chart deps, core does not
-#   * `config.allow-plugins[*]`               — version-line-specific (2.1 enables the
-#                                               installer-plugin, 2.2 disables it)
+#   * `config.allow-plugins["magicsunday/webtrees-module-installer-plugin"]`
+#                                             — 2.1 enables it, 2.2 disables it
 #   * `extra.patches`                         — 2.2 carries the VendorModuleService entry
 #
 # Everything else (authors, license, type, sort-packages, preferred-install, …)
@@ -59,18 +59,20 @@ for f in "${manifests[@]}"; do
     fi
 done
 
-# Within each version line: core and full MUST carry identical
-# extra.patches blocks (a patch added to one but not the other is the
-# original drift class this check was added for).
+# Within each version line: core and full MUST carry identical blocks for the
+# patches and for the plugins. Without a decision in the core manifest Composer
+# asks about the installer plugin once a required module brings it along.
 for version in 2.1 2.2; do
-    core_patches=$(ci_run_jq_stdin -S -c '.extra.patches // {}' < "setup/composer-core-${version}.json")
-    full_patches=$(ci_run_jq_stdin -S -c '.extra.patches // {}' < "setup/composer-full-${version}.json")
-    if [ "$core_patches" != "$full_patches" ]; then
-        echo "::error::setup/composer-core-${version}.json and setup/composer-full-${version}.json carry divergent extra.patches blocks" >&2
-        echo "  core: $core_patches" >&2
-        echo "  full: $full_patches" >&2
-        exit 1
-    fi
+    for key in 'extra.patches' 'config["allow-plugins"]'; do
+        core_block=$(ci_run_jq_stdin -S -c ".${key} // {}" < "setup/composer-core-${version}.json")
+        full_block=$(ci_run_jq_stdin -S -c ".${key} // {}" < "setup/composer-full-${version}.json")
+        if [ "$core_block" != "$full_block" ]; then
+            echo "::error::setup/composer-core-${version}.json and setup/composer-full-${version}.json carry divergent ${key} blocks" >&2
+            echo "  core: $core_block" >&2
+            echo "  full: $full_block" >&2
+            exit 1
+        fi
+    done
 done
 
-echo "  setup/ composer manifests agree on shared keys; per-version core/full pairs carry identical patches"
+echo "  setup/ composer manifests agree on shared keys, and per-version core/full pairs carry identical patches and plugins"
