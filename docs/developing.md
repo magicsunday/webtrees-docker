@@ -187,6 +187,12 @@ Buildbox + application:
 
 Run `make help` for the full list.
 
+`make install`, `make composer-install` and `make composer-update` apply the
+webtrees patches that `app/composer.json` lists. They stop when a patch fails,
+for example because a newer webtrees release already contains the change. Update
+your checkout then and run `make install`. It takes the patches and the
+manifest from `setup/` again and replaces `app/composer.json`.
+
 ### `make ci-test`
 
 `make ci-test` is the local way to run the checks that the `ci-test`

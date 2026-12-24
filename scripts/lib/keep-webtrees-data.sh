@@ -34,11 +34,18 @@ run_composer_keeping_data() {
         return 1
     fi
 
+    # Without the program Composer installs webtrees unpatched, and every later
+    # run replaces the package again, together with the modules inside it.
+    if ! command -v patch >/dev/null; then
+        printf 'The program patch is missing in the buildbox, run "make build" first\n' >&2
+        return 1
+    fi
+
     if [[ -d "${data_dir}" ]]; then
         mv "${data_dir}" "${parked}"
     fi
 
-    composer "$@" || status=$?
+    COMPOSER_EXIT_ON_PATCH_FAILURE=1 composer "$@" || status=$?
 
     restore_webtrees_data
 

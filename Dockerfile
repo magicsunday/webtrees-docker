@@ -492,6 +492,7 @@ RUN apk add --no-cache \
         nodejs \
         npm \
         openssh-client \
+        patch \
         shadow \
         sudo \
         zip
