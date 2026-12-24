@@ -1221,19 +1221,30 @@ stub timeout "shift; exec '$real_timeout' 1 \"\$@\""
 stub setfacl ''
 # shellcheck disable=SC2016  # expansions belong to the generated git stub
 stub git '[ "$1" != "${GIT_HANGS:-}" ] || exec sleep 20
-[ "$1" != clone ] || mkdir -p webtrees-languages/resources/lang/de
+[ "$1" != clone ] || mkdir -p "${@: -1}/resources/lang/de"
 [ "$1" != checkout ] || touch resources/lang/de/messages.po'
-languages_run="rm -rf '$install_sandbox/$install_data/../resources' && cd '$install_sandbox' && APP_DIR=\"\$PWD/app\" LOCAL_GROUP_NAME=staff"
+mkdir "$install_sandbox/tmp" "$install_sandbox/webtrees-languages"
+touch "$install_sandbox/webtrees-languages/kept"
+languages_run="rm -rf '$install_sandbox/$install_data/../resources' && cd '$install_sandbox' && TMPDIR=\"\$PWD/tmp\" APP_DIR=./app LOCAL_GROUP_NAME=staff"
+languages_left="test -f '$install_sandbox/webtrees-languages/kept' && test -z \"\$(ls -A '$install_sandbox/tmp')\""
 
 run_test \
     "update-languages.sh: the language files arrive in the package" \
     "$languages_run ./scripts/build/update-languages.sh && test -f app/vendor/fisharebest/webtrees/resources/lang/de/messages.po" \
+    0
+run_test \
+    "update-languages.sh: a directory webtrees-languages stays, the checkout goes" \
+    "$languages_left" \
     0
 for git_step in clone checkout; do
     run_test \
         "update-languages.sh: a git $git_step that hangs ends the run" \
         "$languages_run GIT_HANGS=$git_step ./scripts/build/update-languages.sh" \
         1 "git $git_step failed or took longer than"
+    run_test \
+        "update-languages.sh: a failed git $git_step leaves no checkout behind" \
+        "$languages_left" \
+        0
 done
 
 # ──────────────────────────────────────────────────────────────────────
