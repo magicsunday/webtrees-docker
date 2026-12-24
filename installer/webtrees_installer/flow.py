@@ -1527,8 +1527,9 @@ def _import_demo_tree(*, work_dir: Path, gedcom_path: Path) -> bool:
                 "The command may still be running in the phpfpm container."
             ) from exc
         if result.returncode != 0:
-            # webtrees 2.2.6 leaves refusing a second create to the database.
-            # A release whose command finds the tree prints its own error.
+            # The command prints its own error for a tree that it can see. It
+            # does not see a private tree, and webtrees 2.2.6 does not look, so
+            # the database refuses the second create then.
             if step is create_step and (
                 "Integrity constraint violation" in result.stderr
                 or 'A tree with the name "demo" already exists.' in result.stdout
