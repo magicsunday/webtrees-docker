@@ -4,8 +4,7 @@
 # this is a no-op so the cron loop converges without spamming
 # duplicates on retried runs.
 #
-# Shared across the four `check-{alpine,mariadb,nginx,php}.yml`
-# pollers. The variation per workflow is only title + body
+# Shared across the polling workflows. The variation per workflow is only title + body
 # template; the issue-existence check and the gh CLI invocation
 # are identical and benefit from being in one shellcheck-covered
 # script.

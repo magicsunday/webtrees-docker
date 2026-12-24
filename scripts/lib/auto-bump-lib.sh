@@ -24,8 +24,9 @@
 # normally (GH-166/167, GH-171 §2). Because PRs are authored by the
 # token owner's user account (not the github-actions app), the open-PR
 # guard scopes on the branch PREFIX ALONE — an author filter would never
-# match the cron's own PRs. The `auto-bump/<family>-` prefix is
-# cron-exclusive by convention.
+# match the cron's own PRs. The `auto-bump/` prefix is
+# cron-exclusive by convention, and the guard leaves out forks, where
+# anybody can use it.
 #
 # CONTROL FLOW: the guards call `exit` directly (0 = skip cleanly, 1 =
 # hard failure for notify-on-failure). Because the callers `source` this
@@ -72,21 +73,22 @@ auto_bump_signed_commit() {
             '. + [{path: $path, contents: $contents}]' <<<"$additions")
     done <<<"$staged"
 
-    jq -n \
+    # The contents come over standard input, because one argument of a
+    # command has a size limit.
+    jq \
         --arg repo "$GITHUB_REPOSITORY" \
         --arg branch "$branch" \
         --arg headline "$headline" \
         --arg signoff "$AUTO_BUMP_SIGNOFF" \
-        --arg oid "$base_oid" \
-        --argjson additions "$additions" '{
+        --arg oid "$base_oid" '{
             query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
             variables: {input: {
                 branch: {repositoryNameWithOwner: $repo, branchName: $branch},
                 message: {headline: $headline, body: ("Signed-off-by: " + $signoff)},
-                fileChanges: {additions: $additions},
+                fileChanges: {additions: .},
                 expectedHeadOid: $oid
             }}
-        }' | gh api graphql --input - >/dev/null || {
+        }' <<<"$additions" | gh api graphql --input - >/dev/null || {
         echo "::error::createCommitOnBranch failed for $branch" >&2
         exit 1
     }
@@ -102,10 +104,12 @@ auto_bump_push_remote() {
     printf 'https://x-access-token:%s@github.com/%s.git\n' "$GH_TOKEN" "$GITHUB_REPOSITORY"
 }
 
-# Refuses to open a second auto-bump PR while a prior one in the same
-# branch-prefix family is still open. Both would edit the same catalog
-# file, so the second to merge would hit a content conflict and stall
-# auto-merge. Deferring is safe: once the open PR merges, the next cron
+# Refuses to open a second auto-bump PR while another one is open, also one
+# of the other cron. Each bump publishes the images of its own branch. A
+# build from a branch without the change of the open PR would publish the
+# older state again and move the rolling tags back. Both workflows share a
+# concurrency group, so no bump starts while the other one is on its way to
+# its PR. Deferring is safe. Once the open PR merges, the next cron
 # re-detects any newer state against the updated baseline and re-bumps.
 #
 # `--limit 1000` overrides gh's default 30 so a stale auto-bump PR cannot
@@ -124,22 +128,17 @@ auto_bump_push_remote() {
 # duplicate tracking issue per day. Surfacing-repeatedly beats the
 # pre-GH-171 never-surfacing, but the notifier-side dedup is a separate
 # (all-crons) concern tracked in GH-174.
-#
-# Args:
-#   $1  branch prefix to match (e.g. "auto-bump/php-digests")
-#   $2  human label for the diagnostics (e.g. "php-digest auto-bump")
 auto_bump_open_pr_guard() {
-    local prefix=$1 label=$2
     local stale_hours="${AUTO_BUMP_STALE_HOURS:-72}"
 
     local open_prs
     open_prs=$(gh pr list --state open --limit 1000 \
-        --json number,headRefName,title,createdAt --jq '
+        --json number,headRefName,title,createdAt,isCrossRepository --jq '
         [ .[]
-          | select(.headRefName | startswith("'"$prefix"'"))
+          | select((.headRefName | startswith("auto-bump/")) and (.isCrossRepository | not))
           | "\(.number)\t\(.createdAt)\t\(.headRefName) — \(.title)"
         ] | .[]') || {
-        echo "::error::gh pr list failed when probing for open ${label} PRs" >&2
+        echo "::error::gh pr list failed when probing for open auto-bump PRs" >&2
         exit 1
     }
 
@@ -149,7 +148,7 @@ auto_bump_open_pr_guard() {
     now=$(date -u +%s)
     stale_cutoff=$((now - stale_hours * 3600))
 
-    echo "::notice::an open ${label} PR already exists — skipping to avoid a conflicting second PR:"
+    echo "::notice::an open auto-bump PR already exists, skipping to avoid a conflicting second PR:"
     local stuck="" number created rest created_epoch
     while IFS=$'\t' read -r number created rest; do
         [ -n "$number" ] || continue
@@ -167,12 +166,46 @@ auto_bump_open_pr_guard() {
     done <<< "$open_prs"
 
     if [ -n "$stuck" ]; then
-        echo "::error::open ${label} PR(s) ${stuck% } are older than ${stale_hours}h — auto-merge appears stuck. Failing so notify-on-failure fires; investigate and merge or close the blocking PR(s)." >&2
+        echo "::error::open auto-bump PR(s) ${stuck% } are older than ${stale_hours}h, auto-merge appears stuck. Failing so notify-on-failure fires. Investigate and merge or close the blocking PR(s)." >&2
         exit 1
     fi
 
     echo "::notice::merge or close the listed PR and the next cron iteration will resume"
     exit 0
+}
+
+# Skips the run when its checkout is not the tip of `main`. A run that waited
+# in the queue or was started again keeps its first commit, and a build from
+# there can publish an older release than `main` names. Call it after the
+# open-PR guard, otherwise a PR that merges between the two stays unseen.
+auto_bump_current_main_guard() {
+    local main
+    main=$(git ls-remote origin refs/heads/main | cut -f1) || main=""
+    if [ -z "$main" ]; then
+        echo "::error::git ls-remote failed for main" >&2
+        exit 1
+    fi
+    if [ "$main" != "$(git rev-parse HEAD)" ]; then
+        echo "::notice::main has moved since this run was created, skipping. Start a new run or wait for the next daily one."
+        exit 0
+    fi
+}
+
+# Opens the PR of a pushed bump branch and prints its URL. A failed call
+# deletes the branch, so that the next cron starts again.
+#
+# Args:
+#   $1  branch name
+#   $2  tokenised push remote (from auto_bump_push_remote)
+#   $3  title
+#   $4  body
+auto_bump_create_pr() {
+    local branch=$1 push_remote=$2 title=$3 body=$4
+    gh pr create --title "$title" --body "$body" --base main --head "$branch" && return
+    echo "::error::gh pr create failed for $branch, deleting the branch so that the next cron starts again" >&2
+    git push "$push_remote" --delete "$branch" >&2 \
+        || echo "::warning::failed to delete orphan branch $branch, delete it by hand" >&2
+    exit 1
 }
 
 # Idempotency guard for the content-/version-addressed bump branch. If

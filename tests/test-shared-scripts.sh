@@ -7,9 +7,8 @@
 #
 # Coverage focus: every defensive branch that the four extracted
 # scripts carry comments for. A regression that removes the `||
-# true` after grep, the `// empty` jq guard, the
-# `[ -n "$canonical_php" ] || exit 1` check, or the
-# ALLOW_MISSING_PIN downgrade should fail at least one test here.
+# true` after grep, the `// empty` jq guard or the ALLOW_MISSING_PIN
+# downgrade should fail at least one test here.
 
 set -o errexit -o nounset -o pipefail
 
@@ -279,25 +278,26 @@ run_test \
 # ──────────────────────────────────────────────────────────────────────
 # scripts/workflow/batch-bump-webtrees-versions.sh
 #
-# Covers the env guards and the build dispatch with its auto-merge gate.
-# The orphan-branch guard is tested on scripts/lib/auto-bump-lib.sh. The
-# branch cleanup after a failed `gh pr create` has no test.
+# Covers the env guards, the order of build, pull request and auto-merge and
+# the failures of these steps. The guards of scripts/lib/auto-bump-lib.sh
+# have their own tests below. tests/lockstep/webtrees-bump.sh covers the
+# files that the bump changes.
 # ──────────────────────────────────────────────────────────────────────
 
-# Missing NEW_VERSIONS bails out
+# Missing NEW_VERSION bails out
 reset_stubs
 run_test \
-    "batch-bump-webtrees-versions: missing NEW_VERSIONS → bail with :? guard" \
-    "unset NEW_VERSIONS; GH_TOKEN=stub ./scripts/workflow/batch-bump-webtrees-versions.sh" \
-    1 "NEW_VERSIONS"
+    "batch-bump-webtrees-versions: missing NEW_VERSION → bail with :? guard" \
+    "unset NEW_VERSION; GH_TOKEN=stub ./scripts/workflow/batch-bump-webtrees-versions.sh" \
+    1 "NEW_VERSION"
 
-# Missing GH_TOKEN bails out (NEW_VERSIONS must be set first or the
+# Missing GH_TOKEN bails out (NEW_VERSION must be set first or the
 # earlier :? guard fires; explicit unset of GH_TOKEN inside the
 # subshell)
 reset_stubs
 run_test \
     "batch-bump-webtrees-versions: missing GH_TOKEN → bail with :? guard" \
-    "(unset GH_TOKEN; NEW_VERSIONS=2.2.7 ./scripts/workflow/batch-bump-webtrees-versions.sh)" \
+    "(unset GH_TOKEN; NEW_VERSION=2.2.7 ./scripts/workflow/batch-bump-webtrees-versions.sh)" \
     1 "GH_TOKEN"
 
 # Missing AUTO_BUMP_SIGNOFF bails out, so a bump pull request that the DCO
@@ -305,91 +305,192 @@ run_test \
 reset_stubs
 run_test \
     "batch-bump-webtrees-versions: missing AUTO_BUMP_SIGNOFF → bail with :? guard" \
-    "(unset AUTO_BUMP_SIGNOFF; NEW_VERSIONS=2.2.7 GH_TOKEN=stub GITHUB_REPOSITORY=o/r ./scripts/workflow/batch-bump-webtrees-versions.sh)" \
+    "(unset AUTO_BUMP_SIGNOFF; NEW_VERSION=2.2.7 GH_TOKEN=stub GITHUB_REPOSITORY=o/r ./scripts/workflow/batch-bump-webtrees-versions.sh)" \
     1 "AUTO_BUMP_SIGNOFF"
 
-# NEW_VERSIONS of pure whitespace falls through the array-builder
-# (every line is empty → continue) and hits the empty-array
-# early-exit. Stub git + gh so the script reaches the guard without
-# trying real network I/O. The guard prints `No new versions to
-# batch` and exit 0.
-reset_stubs
-stub git ':'
-stub gh 'echo "[]"'
-run_test \
-    "batch-bump-webtrees-versions: whitespace-only NEW_VERSIONS → exit 0 cleanly" \
-    "NEW_VERSIONS=$'\n\n' GH_TOKEN=stub GITHUB_REPOSITORY=o/r ./scripts/workflow/batch-bump-webtrees-versions.sh" \
-    0 "No new versions to batch"
-
 # A git stub that fakes "branch does not exist on origin" (ls-remote
-# exit 2) and "staged changes present" (diff --cached --quiet exit 1)
+# exit 2, or BRANCH_RC), "main has not moved" and "staged changes
+# present" (diff --cached --quiet exit 1)
 # so the happy paths flow through to the signed commit and the push
 # without touching a real repo. Single-quoted: $1/$* are the stub's own
 # runtime args.
 # shellcheck disable=SC2016
 git_happy_stub='echo "git $*" >> "${STUB_LOG:-/dev/null}"
 case "$1" in
-  ls-remote) exit 2 ;;
+  ls-remote) [ "$2" != --exit-code ] || exit "${BRANCH_RC:-2}"; echo "${MAIN_OID-abc123}	refs/heads/main" ;;
   rev-parse) echo abc123 ;;
   diff) if [ "${3:-}" = "--name-only" ]; then echo "${STUB_STAGED:-dev/php_digests.lock}"; exit 0; fi; exit 1 ;;
   push) echo "git-push $*"; exit 0 ;;
   *) exit 0 ;;
 esac'
 
-# The bump runs in a throwaway copy, because the script rewrites
-# dev/versions.json and README.md in its working directory.
+# The bump runs in a throwaway copy, because the script rewrites files in its
+# working directory.
 batch_dir=$(mktemp -d /tmp/wt-batch-bump.XXXXXX)
 trap 'rm -rf "$stub_dir" "$probe_dir" "$batch_dir"' EXIT
 
 batch_setup() {
-    mkdir -p "$batch_dir/dev" "$batch_dir/scripts/workflow"
+    reset_stubs
+    mkdir -p "$batch_dir/dev" "$batch_dir/scripts/workflow" "$batch_dir/templates/portainer"
     cp -R "$repo_root/scripts/lib" "$batch_dir/scripts/"
     cp "$repo_root/scripts/rewrite-readme-badges.py" "$batch_dir/scripts/"
-    cp "$repo_root/scripts/workflow/batch-bump-webtrees-versions.sh" "$batch_dir/scripts/workflow/"
+    cp "$repo_root/scripts/workflow/batch-bump-webtrees-versions.sh" \
+        "$repo_root/scripts/workflow/file-bump-issue.sh" "$batch_dir/scripts/workflow/"
     cp "$repo_root/README.md" "$batch_dir/"
-    printf '{"supported": {"2.2": ["8.4", "8.5"]}}\n' > "$batch_dir/dev/php-versions.json"
-    printf '[\n    {"webtrees": "2.2.6", "php": "8.5", "tags": ["latest", "2.2", "2"]},\n    {"webtrees": "2.2.6", "php": "8.4", "tags": []}\n]\n' \
+    # Its output comes from foreign packages, so it must not see the token.
+    # shellcheck disable=SC2016
+    printf '#!/bin/sh\n[ -z "${GH_TOKEN:-}" ]\n' > "$batch_dir/scripts/render-portainer-templates.sh"
+    chmod +x "$batch_dir/scripts/render-portainer-templates.sh"
+    printf 'WEBTREES_VERSION=2.2.6\n' > "$batch_dir/.env.dist"
+    printf 'ARG WEBTREES_VERSION=2.2.6\n' > "$batch_dir/Dockerfile"
+    printf '[\n    {"webtrees": "2.2.6", "php": "8.5", "tags": ["latest", "2.2", "2"]},\n    {"webtrees": "2.1.27", "php": "8.4", "tags": ["2.1"]}\n]\n' \
         > "$batch_dir/dev/versions.json"
     : > "$batch_dir/gh.log"
     stub git "$git_happy_stub"
     # shellcheck disable=SC2016
+    stub sleep 'echo "sleep $*" >> "$STUB_LOG"'
+    # The answers go through the filter of the call, and a failed call prints
+    # its error body, as gh does. The run has no conclusion at the first
+    # query. RUN_RESULT is the one after it, null is a run that never ends.
+    # shellcheck disable=SC2016
     stub gh 'echo "gh $*" >> "$STUB_LOG"
-case "$1 $2" in
-  "workflow run") exit "${DISPATCH_RC:-0}" ;;
-  "pr merge") exit "${MERGE_RC:-0}" ;;
-  "pr create") echo https://example.invalid/pr/1 ;;
-  "issue list") echo "[]" ;;
-  "api graphql") cat >/dev/null ;;
+case "$*" in
+  "api graphql"*) cat >/dev/null ;;
+  "api --method POST --header X-GitHub-Api-Version: 2026-03-10 repos/o/r/actions/workflows/build.yml/dispatches "*)
+      [ "${DISPATCH_RC:-0}" = 0 ] || { echo "{\"message\":\"Not Found\"}"; exit 1; }
+      jq -rn "{workflow_run_id: 77} | ${@: -1}" ;;
+  "api repos/o/r/actions/runs/77 "*)
+      result=null
+      if [ "$(grep -c "/actions/runs/77 " "$STUB_LOG")" -gt 1 ]; then
+          result=${RUN_RESULT-\"success\"}
+      elif [ "${FIRST_QUERY_RC:-0}" != 0 ]; then
+          echo "{\"message\":\"Not Found\"}"; exit 1
+      fi
+      jq -rn "{status: \"queued\", conclusion: $result} | ${@: -1}" ;;
+  "pr create"*) [ "${CREATE_RC:-0}" = 0 ] || exit 1; echo https://example.invalid/pr/1 ;;
+  "pr merge"*) exit "${MERGE_RC:-0}" ;;
+  "pr list --head"*) echo 1 ;;
+  "pr list"*) printf "%s" "${OPEN_PR:-}" ;;
+  "issue list"*) [ "${ISSUE_RC:-0}" = 0 ] || exit 1; echo 0 ;;
+  "issue create"*) cat >> "$STUB_LOG" ;;
 esac'
 }
 
-batch_run="cd $batch_dir && STUB_LOG=$batch_dir/gh.log STUB_STAGED=dev/versions.json NEW_VERSIONS=\$'2.2.7\n2.2.8' GH_TOKEN=stub GITHUB_REPOSITORY=o/r ./scripts/workflow/batch-bump-webtrees-versions.sh"
+batch_run="cd $batch_dir && STUB_LOG=$batch_dir/gh.log STUB_STAGED=dev/versions.json NEW_VERSION=2.2.8 GH_TOKEN=stub GITHUB_REPOSITORY=o/r ./scripts/workflow/batch-bump-webtrees-versions.sh"
+# Names the calls that change something on GitHub, in their order.
+batch_calls="sed -n -E 's/^gh api graphql.*/commit/p; s/^gh api .*dispatches --raw-field (ref=[^ ]*).*/build \1/p; s/^gh (pr create|pr merge|issue create).*/\1/p; s/^(git push).* (--delete .*)/\1 \2/p' $batch_dir/gh.log | tr '\n' '|'"
 
-# One run has to build every row. Each run publishes the installer with the
-# whole catalog, so a run restricted to one version of the batch would name
-# images of the other versions that no run has published yet.
-reset_stubs
+# The CI of the pull request pulls the images, so the build comes first.
 batch_setup
 run_test \
-    "batch-bump-webtrees-versions: several versions → one unrestricted build, then auto-merge" \
-    "($batch_run) >/dev/null && printf 'calls:' && grep -E '^gh (workflow run|pr merge)' $batch_dir/gh.log | tr '\n' '|'" \
-    0 "calls:gh workflow run build.yml --ref auto-bump/webtrees-2.2.8|gh pr merge --auto --squash https://example.invalid/pr/1|"
+    "batch-bump-webtrees-versions: build, then pull request, auto-merge and issue" \
+    "($batch_run) >/dev/null && printf 'calls:' && $batch_calls" \
+    0 "calls:commit|build ref=auto-bump/webtrees-2.2.8|pr create|pr merge|issue create|"
 run_test \
-    "batch-bump-webtrees-versions: dispatched build → pull request and issues say so" \
-    "grep -cE 'Build workflow (was )?dispatched against' $batch_dir/gh.log" \
+    "batch-bump-webtrees-versions: asks again until the run has a conclusion" \
+    "grep -cE '^(gh api repos/o/r/actions/runs/77 |sleep )' $batch_dir/gh.log" \
     0 "3"
+run_test \
+    "batch-bump-webtrees-versions: the release replaces the one with latest, other lines stay" \
+    "jq -c 'map([.webtrees, .tags])' $batch_dir/dev/versions.json" \
+    0 '[["2.2.8",["latest","2.2","2"]],["2.1.27",["2.1"]]]'
+run_test \
+    "batch-bump-webtrees-versions: pull request and issue name the run" \
+    "grep -cF 'published by this run: https://github.com/o/r/actions/runs/77.' $batch_dir/gh.log" \
+    0 "2"
 
-reset_stubs
+batch_setup
+run_test \
+    "batch-bump-webtrees-versions: a failed query does not end the wait" \
+    "export FIRST_QUERY_RC=1; $batch_run" \
+    0
+
+# Without the images the change must not reach main. The pull request is open
+# for the repair, and the texts name the command that starts the build.
+for failure in 'RUN_RESULT=\"failure\"|failure' "RUN_RESULT=null|timeout" "DISPATCH_RC=1|not started"; do
+    batch_setup
+    run_test \
+        "batch-bump-webtrees-versions: build result '${failure#*|}' → ::error:: + exit 1" \
+        "export ${failure%|*}; $batch_run" \
+        1 "::error::build.yml for auto-bump/webtrees-2.2.8 ended with '${failure#*|}'"
+    run_test \
+        "batch-bump-webtrees-versions: build result '${failure#*|}' → pull request without auto-merge" \
+        "printf 'calls:' && $batch_calls" \
+        0 "|pr create|issue create|"
+    run_test \
+        "batch-bump-webtrees-versions: build result '${failure#*|}' → the texts name the build command" \
+        "grep -cF 'gh workflow run build.yml --ref auto-bump/webtrees-2.2.8\`' $batch_dir/gh.log" \
+        0 "2"
+done
+
 batch_setup
 run_test \
     "batch-bump-webtrees-versions: failed auto-merge → ::error:: + exit 1" \
     "export MERGE_RC=1; $batch_run" \
     1 "::error::gh pr merge --auto failed"
-
 run_test \
-    "batch-bump-webtrees-versions: release of another shape → ::error:: + exit 1" \
-    "NEW_VERSIONS=2.2.7-beta.1 GH_TOKEN=stub GITHUB_REPOSITORY=o/r ./scripts/workflow/batch-bump-webtrees-versions.sh" \
-    1 "::error::upstream release '2.2.7-beta.1' does not match X.Y.Z"
+    "batch-bump-webtrees-versions: failed auto-merge → the issue is filed" \
+    "$batch_calls" \
+    0 "|issue create|"
+
+batch_setup
+run_test \
+    "batch-bump-webtrees-versions: failed gh pr create → ::error:: + exit 1" \
+    "export CREATE_RC=1; $batch_run" \
+    1 "::error::gh pr create failed"
+run_test \
+    "batch-bump-webtrees-versions: failed gh pr create → deletes the branch" \
+    "$batch_calls" \
+    0 "git push --delete auto-bump/webtrees-2.2.8|"
+
+batch_setup
+run_test \
+    "batch-bump-webtrees-versions: failed tracking issue → exit 1" \
+    "export ISSUE_RC=1; $batch_run" \
+    1 "::error::gh issue list failed"
+run_test \
+    "batch-bump-webtrees-versions: failed tracking issue → auto-merge stays on" \
+    "$batch_calls" \
+    0 "|pr merge|"
+
+for skip in "BRANCH_RC=0|preserve PR history" "MAIN_OID=def456|main has moved"; do
+    batch_setup
+    run_test \
+        "batch-bump-webtrees-versions: ${skip#*|} → exit 0" \
+        "export ${skip%|*}; $batch_run" \
+        0 "${skip#*|}"
+    run_test \
+        "batch-bump-webtrees-versions: ${skip#*|} → no commit and no build" \
+        "printf 'calls:%s.' \"\$($batch_calls)\"" \
+        0 "calls:."
+done
+
+batch_setup
+run_test \
+    "batch-bump-webtrees-versions: open auto-bump PR → no commit and no build" \
+    "export OPEN_PR=\$'42\t2999-01-01T00:00:00Z\tauto-bump/php-digests-abc\n'; ($batch_run) && printf 'calls:%s.' \"\$($batch_calls)\"" \
+    0 "calls:."
+
+for release in v2.2.7 2.2.7-beta.1; do
+    batch_setup
+    run_test \
+        "batch-bump-webtrees-versions: release $release of another shape → ::error:: + exit 1" \
+        "${batch_run/NEW_VERSION=2.2.8/NEW_VERSION=$release}" \
+        1 "::error::upstream release '$release' does not match X.Y.Z"
+done
+
+batch_setup
+run_test \
+    "batch-bump-webtrees-versions: release of a new line → ::error:: + exit 1" \
+    "${batch_run/NEW_VERSION=2.2.8/NEW_VERSION=2.3.0}" \
+    1 "::error::webtrees 2.3.0 starts a new line"
+
+# Without the common group a digest bump could start its build between the
+# build of a release and its pull request.
+run_test \
+    "check-versions.yml and check-php.yml share a concurrency group" \
+    "grep -hxF '    group: auto-bump' .github/workflows/check-versions.yml .github/workflows/check-php.yml | wc -l" \
+    0 "2"
 
 # The installer catalog points at the other images. Its manifest moves the
 # `latest` tag, so it must not run before those images are published.
@@ -397,23 +498,6 @@ run_test \
     "build.yml: installer manifest waits for the images its catalog names" \
     "awk '/^    manifest-installer:/ { job = 1 } job && /^        needs:/ { print; exit }' .github/workflows/build.yml" \
     0 "manifest-php, manifest-php-full, manifest-nginx]"
-
-# Without a build the catalog row must not reach main, and the pull request
-# and both tracking issues name the command that starts the build.
-reset_stubs
-batch_setup
-run_test \
-    "batch-bump-webtrees-versions: failed dispatch → ::error:: + exit 1" \
-    "export DISPATCH_RC=1; $batch_run" \
-    1 "::error::build.yml dispatch failed"
-run_test \
-    "batch-bump-webtrees-versions: failed dispatch → no auto-merge" \
-    "grep -c '^gh pr merge' $batch_dir/gh.log" \
-    1 "0"
-run_test \
-    "batch-bump-webtrees-versions: failed dispatch → pull request and issues name the build command" \
-    "grep -cF 'gh workflow run build.yml --ref auto-bump/webtrees-2.2.8\`' $batch_dir/gh.log" \
-    0 "3"
 
 # ──────────────────────────────────────────────────────────────────────
 # scripts/lib/pull-or-fail.sh: docker pull wrapper. Failure-path tests
@@ -564,9 +648,7 @@ run_test \
 # preserve PR history (closed-not-merged = maintainer rejection).
 reset_stubs
 land_setup
-# ls-remote --exit-code succeeds (branch exists); everything else no-op.
-# shellcheck disable=SC2016
-stub git 'case "$1" in ls-remote) exit 0 ;; *) exit 0 ;; esac'
+stub git "export BRANCH_RC=0; $git_happy_stub"
 # shellcheck disable=SC2016
 stub gh 'if [ "$1" = "pr" ] && [ "$2" = "list" ]; then
   for a in "$@"; do [ "$a" = "--state" ] && state=1; done
@@ -578,6 +660,17 @@ run_test \
     "land-php-digest-bump: branch exists with PR history → skip (exit 0)" \
     "cd $land_dir && GH_TOKEN=stub GITHUB_REPOSITORY=o/r ./scripts/workflow/land-php-digest-bump.sh" \
     0 "preserve PR history"
+
+# A run on an older main would build the images of an older catalog.
+reset_stubs
+land_setup
+stub git "$git_happy_stub"
+# shellcheck disable=SC2016
+stub gh 'case "$1 $2" in "pr list") echo "" ;; *) echo "SHOULD-NOT-CALL $*" ;; esac'
+run_test \
+    "land-php-digest-bump: main has moved → skip without a push" \
+    "cd $land_dir && export MAIN_OID=def456 && out=\$(GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=true ./scripts/workflow/land-php-digest-bump.sh 2>&1) && ! grep -qE 'SHOULD-NOT-CALL|git-push' <<<\"\$out\" && printf '%s' \"\$out\"" \
+    0 "main has moved"
 
 # git ls-remote failing with a real error (network/auth, exit != 0/2)
 # must bail loud, NOT be mistaken for "branch absent" and proceed.
@@ -973,7 +1066,28 @@ reset_stubs
 stub gh 'echo ""'
 run_test \
     "auto-bump-lib: open-PR guard no match → proceed (exit 0)" \
-    "source ./scripts/lib/auto-bump-lib.sh; auto_bump_open_pr_guard auto-bump/php-digests label && echo PROCEED" \
+    "source ./scripts/lib/auto-bump-lib.sh; auto_bump_open_pr_guard && echo PROCEED" \
+    0 "PROCEED"
+
+# Open-PR guard: sees the PR of either cron and no other. The stub runs the
+# filter of the guard on a list, as gh does.
+reset_stubs
+# shellcheck disable=SC2016
+stub gh 'while [ "$1" != "--jq" ]; do shift; done
+printf "%s" "$PR_LIST" | jq -r "$2"'
+for head in auto-bump/webtrees-2.2.8 auto-bump/php-digests-abc; do
+    run_test \
+        "auto-bump-lib: open-PR guard sees $head" \
+        "export PR_LIST='[{\"number\":42,\"createdAt\":\"2999-01-01T00:00:00Z\",\"headRefName\":\"$head\",\"title\":\"t\"}]'; source ./scripts/lib/auto-bump-lib.sh; auto_bump_open_pr_guard" \
+        0 "skipping"
+done
+run_test \
+    "auto-bump-lib: open-PR guard ignores forks" \
+    "export PR_LIST='[{\"number\":42,\"createdAt\":\"2999-01-01T00:00:00Z\",\"headRefName\":\"auto-bump/x\",\"title\":\"t\",\"isCrossRepository\":true}]'; source ./scripts/lib/auto-bump-lib.sh; auto_bump_open_pr_guard && echo PROCEED" \
+    0 "PROCEED"
+run_test \
+    "auto-bump-lib: open-PR guard ignores other branches" \
+    "export PR_LIST='[{\"number\":42,\"createdAt\":\"2999-01-01T00:00:00Z\",\"headRefName\":\"GH-1\",\"title\":\"t\"}]'; source ./scripts/lib/auto-bump-lib.sh; auto_bump_open_pr_guard && echo PROCEED" \
     0 "PROCEED"
 
 # Open-PR guard: gh pr list failure → ::error:: + exit 1.
@@ -981,7 +1095,7 @@ reset_stubs
 stub gh 'exit 1'
 run_test \
     "auto-bump-lib: open-PR guard gh failure → ::error:: + exit 1" \
-    "source ./scripts/lib/auto-bump-lib.sh; auto_bump_open_pr_guard auto-bump/php-digests label" \
+    "source ./scripts/lib/auto-bump-lib.sh; auto_bump_open_pr_guard" \
     1 "::error::gh pr list failed"
 
 # Open-PR guard: a FRESH open PR (created an hour ago) → normal skip
@@ -991,7 +1105,7 @@ reset_stubs
 stub gh 'printf "43\t%s\tauto-bump/php-digests-xyz — fresh\n" "$(date -u -d @$(( $(date +%s) - 3600 )) +%Y-%m-%dT%H:%M:%SZ)"'
 run_test \
     "auto-bump-lib: open-PR guard fresh PR → skip (exit 0)" \
-    "source ./scripts/lib/auto-bump-lib.sh; auto_bump_open_pr_guard auto-bump/php-digests label" \
+    "source ./scripts/lib/auto-bump-lib.sh; auto_bump_open_pr_guard" \
     0 "skipping"
 
 # Open-PR guard stuck valve: a stale open PR (older than the 72h default)
@@ -1001,7 +1115,7 @@ reset_stubs
 stub gh 'printf "42\t2020-01-01T00:00:00Z\tauto-bump/php-digests-abc — stale\n"'
 run_test \
     "auto-bump-lib: open-PR guard stale PR → ::error:: stuck + exit 1" \
-    "source ./scripts/lib/auto-bump-lib.sh; auto_bump_open_pr_guard auto-bump/php-digests label" \
+    "source ./scripts/lib/auto-bump-lib.sh; auto_bump_open_pr_guard" \
     1 "auto-merge appears stuck"
 
 # Open-PR guard stuck valve is configurable: a 2020 PR is NOT stale when
@@ -1011,8 +1125,17 @@ reset_stubs
 stub gh 'printf "42\t2020-01-01T00:00:00Z\tauto-bump/php-digests-abc — old-but-tolerated\n"'
 run_test \
     "auto-bump-lib: open-PR guard AUTO_BUMP_STALE_HOURS override tolerates age" \
-    "source ./scripts/lib/auto-bump-lib.sh; AUTO_BUMP_STALE_HOURS=10000000 auto_bump_open_pr_guard auto-bump/php-digests label" \
+    "source ./scripts/lib/auto-bump-lib.sh; AUTO_BUMP_STALE_HOURS=10000000 auto_bump_open_pr_guard" \
     0 "skipping"
+
+# Current-main guard: an unreadable main is an error and not "moved".
+reset_stubs
+# shellcheck disable=SC2016
+stub git 'case "$1" in ls-remote) exit 128 ;; *) echo abc123 ;; esac'
+run_test \
+    "auto-bump-lib: current-main guard ls-remote error → ::error:: + exit 1" \
+    "source ./scripts/lib/auto-bump-lib.sh; auto_bump_current_main_guard" \
+    1 "::error::git ls-remote failed for main"
 
 # Orphan-delete failure must exit 1 (not silently proceed) so a
 # half-cleaned branch surfaces via notify-on-failure. ls-remote=0 + no PR
@@ -1053,7 +1176,7 @@ reset_stubs
 stub gh 'printf "44\tnot-a-real-date\tauto-bump/php-digests-zzz — malformed ts\n"'
 run_test \
     "auto-bump-lib: malformed createdAt degrades to fresh (exit 0)" \
-    "source ./scripts/lib/auto-bump-lib.sh; auto_bump_open_pr_guard auto-bump/php-digests label" \
+    "source ./scripts/lib/auto-bump-lib.sh; auto_bump_open_pr_guard" \
     0 "skipping"
 
 # ──────────────────────────────────────────────────────────────────────

@@ -7,14 +7,11 @@
 #   {"supported": {"2.1": ["8.3","8.4"], "2.2": ["8.3","8.4","8.5"]}}
 #
 # Branches that drop PHP support (e.g. webtrees 2.1.x not supporting
-# PHP 8.5) keep an honest catalog. Three lockstep checks plus the
-# auto-bump cron all walk this map; the helpers below remove the
-# regex / union-extraction / shape-gate duplication that the
-# migration would otherwise scatter across the consumers.
+# PHP 8.5) keep an honest catalog. Several lockstep checks walk this map
+# through the helpers below.
 #
-# DEPENDENCY: two of the three helpers (ci_validate_php_supported_shape
-# and ci_php_supported_union) call into ci_run_jq from images.env, so
-# consumers MUST source images.env first.
+# DEPENDENCY: the helpers call ci_run_jq from images.env, so consumers
+# MUST source images.env first.
 #
 # Usage in a script:
 #   # shellcheck source=scripts/lib/images.env
@@ -45,17 +42,6 @@ readonly CI_MINOR_RE='^[1-9][0-9]*\.[0-9]+$'
 # (e.g. .env.dist's single PHP_VERSION pin, dev/php_digests.lock's
 # per-PHP-minor entries).
 readonly CI_PHP_SUPPORTED_UNION_JQ='[(.supported // {}) | to_entries[] | .value[]] | unique'
-
-# Strips the patch suffix from a fully-qualified webtrees patch
-# version (e.g. "2.1.27" -> "2.1"). The sed expression rewrites only
-# when the input matches `^X.Y...`; non-matching input flows through
-# unchanged (sed's default behaviour). The downstream consumer is
-# expected to validate the result against CI_MINOR_RE or the
-# `.supported | has($wt)` lookup so a non-conforming input surfaces
-# as a key-not-found error rather than a silent corruption.
-ci_wt_minor_strip_patch() {
-    printf '%s' "$1" | sed -E "s/^([1-9][0-9]*\\.[0-9]+).*/\\1/"
-}
 
 # Validates the shape of dev/php-versions.json `.supported`:
 #   * `.supported` is a non-null object (top-level type gate)

@@ -1,25 +1,26 @@
 #!/usr/bin/env bash
-# Atomic auto-bump for the daily upstream-webtrees-release cron.
+# Moves the images to the newest upstream release of webtrees.
 #
 # Invoked by `.github/workflows/check-versions.yml` when the find step
-# emits at least one new upstream release in `$NEW_VERSIONS`. The
-# script bumps `dev/versions.json` (one row per (new webtrees version
-# × supported PHP minor)), rewrites README badges so the
-# membership-strict `ci-readme-badge-lockstep` stays green, opens a
-# single PR per cron iteration covering every new version, dispatches
-# one build of the whole catalog, enables auto-merge (gated on that
-# dispatch), refreshes the PR body with actual post-PR state, and files
-# one tracking issue per new version.
+# emits a new upstream release in `$NEW_VERSION`. The catalog holds one
+# release per webtrees line, so the new release replaces the one that
+# carries the `latest` tag. The script changes the files that the lockstep
+# checks tie to this release, pushes the change as one commit, builds and
+# publishes the images from that branch and opens the pull request after
+# the build. The CI of the pull request pulls the new images, so it cannot
+# pass before they are published. Auto-merge is enabled only after a
+# successful build.
 #
 # Required env vars:
-#   NEW_VERSIONS   Newline-separated list of upstream-release tag
-#                  names (e.g. `2.2.6\n2.2.7`) emitted by the find
-#                  step. Routed through an env binding rather than
-#                  `${{ … }}` interpolation so a hostile upstream
-#                  tag cannot break out of the shell context at
-#                  workflow-launch time.
+#   NEW_VERSION    Tag name of the newest upstream release. Routed
+#                  through an env binding rather than `${{ … }}`
+#                  interpolation so a hostile upstream tag cannot
+#                  break out of the shell context at workflow-launch
+#                  time.
 #   GH_TOKEN       Inherited from the workflow step; required by
 #                  every gh CLI call.
+#   GITHUB_REPOSITORY
+#                  Default GitHub Actions env var.
 #   AUTO_BUMP_SIGNOFF
 #                  Name and commit address of the token owner, as
 #                  `Name <address>`. The bump commit is authored by
@@ -27,352 +28,121 @@
 #                  check.
 #
 # Exit codes:
-#   0  Bump succeeded (PR opened + merged-via-auto-merge OR no-op
-#      branch already exists with PR history).
-#   1  Hard failure (catalog malformed, gh CLI broken, push rejected,
-#      or post-PR step failed in a way that needs human triage).
-#      notify-on-failure picks up the alarm.
-#
-# The logic lives in a script and not inline in the workflow, so that the
-# lint covers it and tests/test-shared-scripts.sh can run it.
+#   0  The pull request is open with auto-merge, or there is nothing to do.
+#   1  Hard failure. After a failed build the pull request is open without
+#      auto-merge. notify-on-failure picks up the alarm.
 
 set -euo pipefail
 
-: "${NEW_VERSIONS:?NEW_VERSIONS env var is required}"
+: "${NEW_VERSION:?NEW_VERSION env var is required}"
 : "${GH_TOKEN:?GH_TOKEN env var is required}"
-# GITHUB_REPOSITORY is a default GitHub Actions env var; the shared
-# push-remote helper reads it.
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY env var is required}"
 : "${AUTO_BUMP_SIGNOFF:?AUTO_BUMP_SIGNOFF env var is required}"
 
 # shellcheck source=scripts/lib/auto-bump-lib.sh
 source "$(dirname "$0")/../lib/auto-bump-lib.sh"
 
+newest=$NEW_VERSION
+if [[ ! "$newest" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "::error::upstream release '$newest' does not match X.Y.Z" >&2
+    exit 1
+fi
+
+current=$(jq -r '.[] | select(.tags | index("latest")) | .webtrees' dev/versions.json)
+[ -n "$current" ] || { echo "::error::no row in dev/versions.json carries 'latest'" >&2; exit 1; }
+
+# A new line needs its own manifests in setup/, its supported PHP minors and a
+# decision about the rolling tags, so it is a change by hand.
+if [ "${newest%.*}" != "${current%.*}" ]; then
+    echo "::error::webtrees $newest starts a new line, but the 'latest' tag lives on $current. Add the new line by hand, see docs/maintenance.md." >&2
+    exit 1
+fi
+
+branch="auto-bump/webtrees-${newest}"
 push_remote=$(auto_bump_push_remote)
 
-# Collect the new versions into an array. The find step's `new`
-# output is newline-separated; preserve the natural `sort -V` order
-# (oldest → newest) so the rolling-tag bundle ends up on the NEWEST
-# version of the batch.
-declare -a versions=()
-while IFS= read -r v; do
-    [ -z "$v" ] && continue
-    # The build runs without a version input, so its check of that input
-    # does not see these versions.
-    if [[ ! "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-        echo "::error::upstream release '$v' does not match X.Y.Z" >&2
-        exit 1
-    fi
-    versions+=("$v")
-done <<< "$NEW_VERSIONS"
+auto_bump_open_pr_guard
+auto_bump_current_main_guard
+auto_bump_orphan_branch_guard "$branch" "$push_remote"
 
-if [ ${#versions[@]} -eq 0 ]; then
-    echo "No new versions to batch — exiting cleanly"
-    exit 0
-fi
-
-newest=${versions[${#versions[@]}-1]}
-batch_branch="auto-bump/webtrees-${newest}"
-
-# Cross-cron split-batch guard: if ANY prior auto-bump PR in the
-# `auto-bump/webtrees-` prefix family is still open, refuse to open a
-# second one. Without this, a day-1 PR for {2.2.7} left open over a long
-# weekend would collide with a day-2 batch covering {2.2.7, 2.2.8}: both
-# PRs would add a 2.2.7 row to dev/versions.json, the second to merge
-# would hit a content conflict, and the tracking-issue thread for 2.2.7
-# would silently link to the wrong PR. The shared guard also fails loud
-# if a matching open PR has wedged past AUTO_BUMP_STALE_HOURS so a stuck
-# auto-merge surfaces instead of silently skipping every cron iteration.
-auto_bump_open_pr_guard "auto-bump/webtrees-" "webtrees auto-bump"
-
-# Skip the entire batch if the newest-version's branch already has ANY
-# PR (open, closed, or merged): a prior cron's idempotency win, an
-# already-shipped merge, or a maintainer's closed-not-merged rejection
-# that must not be revived. Only a true orphan (branch exists but
-# `gh pr create` never landed a PR) is deleted + recreated. The shared
-# guard captures the ls-remote exit code explicitly so a transient
-# network/auth failure bails loud rather than being mistaken for
-# "branch absent" (the GH-166 hardening, previously only in the
-# php-digest lander — GH-171 §1).
-auto_bump_orphan_branch_guard "$batch_branch" "$push_remote"
-
-# Snapshot the rolling-tag bundle and the PHP slot that currently
-# carries `latest` BEFORE mutating the file. The NEWEST row inherits
-# the bundle; the previous holder and every intermediate new row
-# lose it. If no row carries `latest` something is off with
-# versions.json — bail loud rather than silently shipping a release
-# without rolling tags.
-rolling=$(jq -c '[.[] | select(.tags | index("latest")) | .tags[]] | unique' dev/versions.json)
-canonical_php=$(jq -r '.[] | select(.tags | index("latest")) | .php' dev/versions.json)
-[ -n "$canonical_php" ] || { echo "::error::no row in dev/versions.json carries 'latest'"; exit 1; }
-canonical_webtrees=$(jq -r '.[] | select(.tags | index("latest")) | .webtrees' dev/versions.json)
-[ -n "$canonical_webtrees" ] || { echo "::error::no row in dev/versions.json carries 'latest' (webtrees field)"; exit 1; }
-
-# The supported PHP minors are the single source of truth at
-# `dev/php-versions.json`, modelled as a per-webtrees-minor map so
-# branches that drop PHP support (e.g. webtrees 2.1.x not supporting
-# PHP 8.5) keep an honest catalog. ci-php-versions-lockstep enforces
-# that every existing webtrees row's PHP set equals
-# `.supported[<wt-minor>]`, so the fan-out below extends that
-# invariant to every new webtrees version with no hardcoded literal.
-#
-# Schema-shape validation routed through the same helper the
-# lockstep checks use, so the cron pre-flight and the local lockstep
-# agree on failure modes.
-# shellcheck source=scripts/lib/images.env
-source "$(dirname "$0")/../lib/images.env"
-# shellcheck source=scripts/lib/php-versions-lib.sh
-source "$(dirname "$0")/../lib/php-versions-lib.sh"
-ci_validate_php_supported_shape "$(pwd)"
-php_support_map=$(jq -c '.supported' dev/php-versions.json)
-
-# Every new webtrees version must have a corresponding key in
-# `.supported` — without it, the fan-out below would produce zero
-# rows for that version and the next cron would re-detect it as
-# "new" indefinitely. Pre-validate so notify-on-failure carries an
-# actionable message.
-for version in "${versions[@]}"; do
-    wt_minor=$(ci_wt_minor_strip_patch "$version")
-    has_key=$(jq -r --arg wt "$wt_minor" '.supported | has($wt)' dev/php-versions.json)
-    if [ "$has_key" != "true" ]; then
-        echo "::error::dev/php-versions.json \`.supported\` has no entry for webtrees minor '$wt_minor' (derived from new version '$version'). Add \`.supported[\"$wt_minor\"]\` before letting the cron bump this branch." >&2
-        exit 1
-    fi
-done
-
-# Cross-minor rolling-tag relocation guard.
-#
-# The fan-out below re-attaches the rolling-tag bundle (latest, major,
-# minor) at `($ver == $newest and . == $php)`. If the newest version's
-# minor differs from the prior latest row's minor, the bundle's minor
-# tag would migrate from one webtrees branch onto another — e.g.
-# bumping 2.1.28 while latest lives on 2.2.6 would tag the new 2.1.28
-# image as `2.2`, silently mis-routing a `docker pull image:2.2` to
-# the wrong branch. The PHP-membership proxy used in earlier iterations
-# only caught this when the two branches' supported PHP sets were
-# disjoint at canonical_php; an upstream PHP back-port to 2.1 would
-# silently let the proxy pass while still mis-routing the minor tag.
-# Direct minor-equality is the correct invariant.
-newest_minor=$(ci_wt_minor_strip_patch "$newest")
-canonical_minor=$(ci_wt_minor_strip_patch "$canonical_webtrees")
-if [ "$newest_minor" != "$canonical_minor" ]; then
-    echo "::error::cron cannot bump webtrees minor '$newest_minor' while the rolling 'latest' tag lives on minor '$canonical_minor' (row $canonical_webtrees). Relocating the rolling 'latest'/'$canonical_minor'/major tags across webtrees minors automatically would mis-route the minor tag to the new branch. Wait for the cron to detect the next release on the '$canonical_minor' branch, OR open a manual bump PR that moves 'latest' onto the new branch first." >&2
-    exit 1
-fi
-
-# Sanity: with same-minor confirmed, the canonical PHP must still be
-# a member of `.supported[<newest-minor>]`. Same-minor + supported-PHP
-# drift can only happen if `.supported[<newest-minor>]` was hand-edited
-# AFTER the cron started reading versions.json — i.e. main drifted
-# between lockstep-green and the cron's execution window. Fail loud
-# with a distinct diagnostic so the operator can tell intra-minor PHP
-# drift from cross-minor relocation.
-canonical_in_set=$(jq -r --arg wt "$newest_minor" --arg p "$canonical_php" '.supported[$wt] | index($p) != null' dev/php-versions.json)
-if [ "$canonical_in_set" != "true" ]; then
-    echo "::error::canonical PHP '$canonical_php' (from the prior 'latest' row $canonical_webtrees) is no longer in dev/php-versions.json \`.supported[\"$newest_minor\"]\`. dev/php-versions.json appears to have drifted between the lockstep-green commit and this cron invocation. Re-run \`make ci-php-versions-lockstep\` on main to confirm the drift, then re-run the cron." >&2
-    exit 1
-fi
-
-# Build the new versions.json from the existing one plus one row per
-# (new webtrees version × supported PHP minor for that version's
-# branch). The newest version's row at canonical_php carries the
-# rolling tag bundle; older intermediate versions in the batch open
-# their slots empty.
-versions_json=$(printf '%s\n' "${versions[@]}" | jq -R . | jq -sc .)
-new_rows=$(jq -c \
-    --arg newest "$newest" \
-    --arg php "$canonical_php" \
-    --argjson rolling "$rolling" \
-    --argjson support_map "$php_support_map" \
-    --argjson new_versions "$versions_json" '
-    (map(.tags -= $rolling)
-     + ($new_versions | map(. as $ver
-        | ($ver | capture("^(?<m>[1-9][0-9]*\\.[0-9]+)") | .m) as $wt_minor
-        | $support_map[$wt_minor]
-        | map({webtrees: $ver, php: ., tags: (if ($ver == $newest and . == $php) then $rolling else [] end)})) | add)
-    )
-    | [.[] | select(.tags | index("latest"))] + [.[] | select(.tags | index("latest") | not)]
-    | .[]
-' dev/versions.json \
-    | sed -e 's/":"/": "/g' -e 's/":\[/": [/g' -e 's/,"/, "/g')
-
-{
-    printf '[\n'
-    n=$(printf '%s\n' "$new_rows" | grep -c '')
-    i=0
-    while IFS= read -r row; do
-        i=$((i + 1))
-        if [ "$i" -lt "$n" ]; then
-            printf '    %s,\n' "$row"
-        else
-            printf '    %s\n' "$row"
-        fi
-    done <<< "$new_rows"
-    printf ']\n'
-} > dev/versions.json.new
-mv dev/versions.json.new dev/versions.json
-
-# Rewrite README badges in the same iteration so the auto-bump PR
-# carries BOTH dev/versions.json AND README.md atomically.
-# ci-readme-badge-lockstep is membership-strict and runs on every
-# pull_request via ci-test.yml; a catalog-only commit would fail the
-# lockstep and block its own auto-merge. The rewriter is idempotent
-# — a no-op against an already-canonical README produces an empty
-# diff that `git add` simply skips.
+# The files that the lockstep checks tie to the release.
+# tests/lockstep/webtrees-bump.sh runs the checks on the result.
+current_re=${current//./\\.}
+sed -i "s/\"webtrees\": \"${current_re}\"/\"webtrees\": \"${newest}\"/" dev/versions.json
+sed -i -E "s/^(# Default: |WEBTREES_VERSION=)${current_re}\$/\1${newest}/" .env.dist
+sed -i -E "s/^(ARG WEBTREES_VERSION=)${current_re}\$/\1${newest}/" Dockerfile
 python3 scripts/rewrite-readme-badges.py
+# The render runs packages from PyPI and evaluates the files that they write,
+# so it does not get the token.
+env -u GH_TOKEN ./scripts/render-portainer-templates.sh
 
-# PR title surfaces the count + newest version so the reviewer can
-# scan the action at a glance. Body avoids forward-claiming dispatch
-# + auto-merge state — both depend on later step outcomes that may
-# fail. An unconditional "auto-merge is enabled" claim contradicts
-# the gate below when a dispatch failure leaves auto-merge OFF,
-# misleading reviewers into waiting on a stuck PR. The body is
-# refreshed via `gh pr edit` after the dispatch + auto-merge gates
-# decide so the human-visible state matches reality.
-if [ ${#versions[@]} -eq 1 ]; then
-    pr_title="Bump dev/versions.json for webtrees ${newest}"
-    pr_body="Auto-detected new upstream release \`${newest}\`. The rolling \`latest\`/major/minor tags move to the new row on PHP ${canonical_php}; older rows keep only their version-pinned slot. README badges have been rewritten in the same commit to keep ci-readme-badge-lockstep green. Dispatch + auto-merge status will be updated in this body after the workflow's post-PR steps run."
-else
-    pr_title="Bump dev/versions.json for ${#versions[@]} webtrees releases (newest: ${newest})"
-    # shellcheck disable=SC2016
-    # Backticks are literal markdown code-span syntax, not shell
-    # command substitution; the single-quoted format string is
-    # intentional.
-    versions_list=$(printf -- '- `%s`\n' "${versions[@]}")
-    pr_body=$(printf '%s\n\n%s\n\n%s' \
-        "Auto-detected ${#versions[@]} new upstream releases in the same cron window:" \
-        "$versions_list" \
-        "All rows opened in one commit. The rolling \`latest\`/major/minor tags move to the newest version \`${newest}\` on PHP ${canonical_php}; intermediate new versions open their PHP slots empty. README badges have been rewritten in the same commit to keep ci-readme-badge-lockstep green. Dispatch + auto-merge status will be updated in this body after the workflow's post-PR steps run.")
-fi
+title="Move the images to webtrees ${newest}"
+git checkout -b "$branch"
+git add dev/versions.json .env.dist Dockerfile README.md templates/portainer
+auto_bump_signed_commit "$branch" "$push_remote" "$title"
 
-git checkout -b "$batch_branch"
-git add dev/versions.json README.md
-# Guard against an empty change: if a maintainer had hand-edited
-# `main` so that the jq fan-out + the rewriter both produce
-# byte-identical output (rare but possible after manual
-# reconciliation), nothing is staged and there is no change to land.
-# Detect that case explicitly and exit 0 before the helper pushes a
-# branch. There is nothing to bump and notify-on-failure should NOT
-# fire.
-if git diff --cached --quiet; then
-    echo "::notice::dev/versions.json + README.md already canonical for ${newest}; nothing to commit"
-    exit 0
-fi
-auto_bump_signed_commit "$batch_branch" "$push_remote" "$pr_title"
-
-# If `gh pr create` fails after the push lands, the branch is
-# orphaned on the remote. Delete the branch so the next cron
-# iteration's idempotency check recreates everything cleanly —
-# without this, the batch stays stuck until a maintainer manually
-# `git push origin --delete`s it.
-if ! pr_url=$(gh pr create \
-    --title "$pr_title" \
-    --body "$pr_body" \
-    --base main \
-    --head "$batch_branch"); then
-    echo "::error::gh pr create failed for $batch_branch; deleting orphan branch for self-healing next cron"
-    git push "$push_remote" --delete "$batch_branch" || \
-        echo "::warning::failed to delete orphan branch $batch_branch; manual cleanup required"
-    exit 1
-fi
-
-# Dispatch the build BEFORE enabling auto-merge. A fast CI-pass plus the
-# repo-level `delete branch on merge` could otherwise remove the branch
-# before the run has captured its `--ref` SHA.
-#
-# One run builds the whole catalog. Each run publishes the installer with
-# that catalog, so a run restricted to one version of the batch would name
-# images of the other versions that no run has published yet.
-build_command="gh workflow run build.yml --ref ${batch_branch}"
-dispatch_failed=""
-if ! gh workflow run build.yml --ref "$batch_branch"; then
-    dispatch_failed=1
-    echo "::warning::build.yml dispatch failed, exit non-zero at end"
-fi
-
-# Only enable auto-merge if the dispatch landed. Otherwise a
-# versions.json row would claim a version for which no image was ever
-# built. The next cron sees the version as "already in max_known" and
-# never re-dispatches, leaving a permanent registry hole. Leaving
-# auto-merge OFF keeps the PR open for human triage instead.
-auto_merge_failure=""
-if [ -z "$dispatch_failed" ]; then
-    if ! gh pr merge --auto --squash "$pr_url"; then
-        auto_merge_failure="$pr_url"
-        echo "::warning::auto-merge could not be enabled on $pr_url; will surface as failure at end so notify-on-failure fires"
-    fi
-else
-    echo "::warning::skipping gh pr merge --auto for $pr_url because the build dispatch failed. The PR stays open for human triage"
-fi
-
-# Refresh the PR body with the actual post-PR state so the
-# human-readable description matches the workflow's downstream
-# decisions. Reviewers reading the PR get the truth without digging
-# through workflow logs. The tracking issues carry the dispatch state
-# too, so neither text promises a run that never started.
-if [ -n "$dispatch_failed" ]; then
-    dispatch_status="- ❌ Build dispatch FAILED. Start it manually: \`${build_command}\`"
-    issue_dispatch_line="**Build workflow dispatch FAILED.** Start it manually: \`${build_command}\`."
-else
-    dispatch_status="- ✅ Build workflow dispatched against \`${batch_branch}\`."
-    issue_dispatch_line="Build workflow was dispatched against \`${batch_branch}\`. Track the run in the Actions tab."
-fi
-if [ -n "$auto_merge_failure" ]; then
-    merge_status="- ❌ \`gh pr merge --auto\` failed; merge this PR manually after CI is green."
-elif [ -n "$dispatch_failed" ]; then
-    merge_status="- ⚠️ Auto-merge SKIPPED because the build dispatch failed. Human triage required before merging."
-else
-    merge_status="- ✅ Auto-merge (squash) enabled; a green CI will flip this PR in."
-fi
-updated_body=$(printf '%s\n\n## Workflow status\n%s\n%s\n' \
-    "$pr_body" \
-    "$dispatch_status" \
-    "$merge_status")
-# A failed refresh is a warning and not an error, because the body is
-# cosmetic. A failed dispatch or auto-merge still ends the script with
-# exit 1 below.
-gh pr edit "$pr_url" --body "$updated_body" || \
-    echo "::warning::failed to refresh PR body on $pr_url; the tracking issues still carry the dispatch state"
-
-# File one tracking issue per new version, all pointing at the
-# shared PR. Skip versions whose issue already exists (re-run after
-# a transient failure). Failures are collected and reported at the
-# end. A transient `gh issue create` 5xx on one version must NOT
-# short-circuit the remaining issue creations, or later versions
-# silently lose their tracking thread.
-issue_failures=""
-covers_list=$(printf '%s, ' "${versions[@]}" | sed 's/, $//')
-for version in "${versions[@]}"; do
-    issue_title="Webtrees ${version} released — bump dev/versions.json"
-    # Pipe `gh` JSON output through a standalone `jq` invocation so
-    # the title can be passed via `--arg` (parsed JSON string), not
-    # concatenated into the jq source. `gh` does not forward
-    # arbitrary jq flags to its embedded `--jq` engine; only its
-    # own `--jq` flag is supported, and that flag accepts only a
-    # filter string. The external-jq pipe sidesteps that limitation
-    # so an upstream release tag containing `"` or `\` cannot break
-    # the jq filter parse.
-    if ! existing=$(gh issue list --state all --search "$issue_title in:title" --json title \
-            | jq --arg t "$issue_title" '[.[] | select(.title == $t)] | length'); then
-        issue_failures="${issue_failures}${version} "
-        echo "::warning::gh issue list failed for '$issue_title'; loop continues, exit non-zero at end"
-        continue
-    fi
-    if [ "$existing" = "0" ]; then
-        if ! gh issue create \
-            --title "$issue_title" \
-            --body "Upstream released webtrees \`${version}\`. Batched auto-bump PR (covers ${covers_list}): ${pr_url}. ${issue_dispatch_line}"; then
-            issue_failures="${issue_failures}${version} "
-            echo "::warning::gh issue create failed for $version; loop continues, exit non-zero at end"
+# Prints the conclusion of a workflow run once it has one. A failed query
+# counts as a run without a conclusion, so a short outage of the API does not
+# end the wait.
+wait_for_run() {
+    local conclusion attempt
+    for ((attempt = 0; attempt < 90; attempt++)); do
+        conclusion=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$1" --jq '.conclusion // ""') || conclusion=""
+        if [ -n "$conclusion" ]; then
+            printf '%s' "$conclusion"
+            return
         fi
-    else
-        echo "Issue for $version already exists — skipping"
-    fi
-done
+        sleep 30
+    done
+    printf 'timeout'
+}
 
-if [ -n "$dispatch_failed" ] || [ -n "$issue_failures" ] || [ -n "$auto_merge_failure" ]; then
-    [ -n "$dispatch_failed" ] && echo "::error::build.yml dispatch failed. Start it manually: ${build_command}"
-    [ -n "$issue_failures" ] && echo "::error::gh issue list/create failed for: ${issue_failures% }"
-    [ -n "$auto_merge_failure" ] && echo "::error::gh pr merge --auto failed for: ${auto_merge_failure}"
-    exit 1
+# The run builds the whole catalog, because it also publishes the installer,
+# whose catalog names the images of every row. With this API version a
+# dispatch answers with the id of the run.
+run_id=$(gh api --method POST --header 'X-GitHub-Api-Version: 2026-03-10' \
+    "repos/${GITHUB_REPOSITORY}/actions/workflows/build.yml/dispatches" \
+    --raw-field "ref=${branch}" --jq .workflow_run_id) || run_id=""
+if [ -n "$run_id" ]; then
+    build_result=$(wait_for_run "$run_id")
+    build_run="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${run_id}"
+else
+    build_result="not started"
+    build_run="none"
 fi
+
+repair="fix the cause on this branch, start \`gh workflow run build.yml --ref ${branch}\`, wait for it, run the failed checks of this pull request again and merge it."
+case "$build_result" in
+    success)
+        build_status="The images are published by this run: ${build_run}. The pull request merges by itself when the CI is green."
+        ;;
+    timeout)
+        build_status="The image build ${build_run} had not ended when the wait was over, so auto-merge is off. When it ends with success, run the failed checks of this pull request again and merge it. Otherwise ${repair}"
+        ;;
+    *)
+        build_status="The image build did not succeed (result: ${build_result}, run: ${build_run}), so auto-merge is off. To finish this, ${repair}"
+        ;;
+esac
+pr_body="Upstream released webtrees \`${newest}\`. It replaces \`${current}\` in the files that the lockstep checks tie to the release.
+
+${build_status}
+
+The build moves the rolling tags, for example \`latest\`, before the merge. Do not start a build for another branch while this pull request is open, because it moves them back."
+
+pr_url=$(auto_bump_create_pr "$branch" "$push_remote" "$title" "$pr_body")
+
+# Collect the failures, so that one failed step does not swallow the next.
+status=0
+if [ "$build_result" != "success" ]; then
+    echo "::error::build.yml for $branch ended with '${build_result}', auto-merge stays off for $pr_url" >&2
+    status=1
+elif ! gh pr merge --auto --squash "$pr_url"; then
+    echo "::error::gh pr merge --auto failed for $pr_url, merge it by hand when the CI is green" >&2
+    status=1
+fi
+
+TITLE="$title" \
+    BODY="Upstream released webtrees \`${newest}\`. Pull request: ${pr_url}. ${build_status}" \
+    "$(dirname "$0")/file-bump-issue.sh" || status=1
+
+exit "$status"

@@ -84,7 +84,7 @@ restore_worktree
 # ci-readme-badge-lockstep — check-versions.yml renderer dropped README sync
 # ──────────────────────────────────────────────────────────────────────
 echo "Setting up: simulate check-versions.yml renderer adding a webtrees row but skipping README"
-# The cron-driven auto-bump appends new versions.json rows + opens a PR
+# The cron-driven auto-bump changes versions.json rows + opens a PR
 # with auto-merge enabled. If a future renderer regression skipped the
 # README badge rewrite step in check-versions.yml, the PR would silently
 # block on lockstep failure. This test pins that the recipe DOES catch

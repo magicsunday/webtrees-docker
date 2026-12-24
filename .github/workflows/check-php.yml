@@ -28,10 +28,11 @@ permissions:
 # the daily cron in the orphan-branch-delete window of
 # land-php-digest-bump.sh: two simultaneous runs on the same
 # content-hash branch could observe the same pre-`gh pr create` window
-# and one would force-delete the other's freshly pushed branch. Mirrors
-# check-versions.yml.
+# and one would force-delete the other's freshly pushed branch. The
+# group is shared with check-versions.yml. Its job ends after the pull
+# request is open, so the open-PR guard sees that request.
 concurrency:
-    group: check-php
+    group: auto-bump
     cancel-in-progress: false
 
 jobs:
