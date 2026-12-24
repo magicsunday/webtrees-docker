@@ -33,6 +33,8 @@ fi
 # pipes stdin through a fifo, so `-it` would die with 'the input device is
 # not a TTY' and the wizard's non-interactive mode (--non-interactive) is
 # what the user is expected to combine with the curl one-liner.
+# The flags are expanded with a guard at the call, because bash 3.2 of macOS
+# treats an empty array as unset.
 tty_flags=()
 if [[ -t 0 && -t 1 ]]; then
     tty_flags=(-it)
@@ -350,7 +352,7 @@ installer_args=(
 # environment so a `readonly WEBTREES_HELPER_IMAGE=` in shell init does
 # not abort the launcher (mirrors the HOST_LAN_IP guard above).
 helper_image="${WEBTREES_HELPER_IMAGE:-$INSTALLER_IMAGE}"
-exec docker run --rm --pull=always "${tty_flags[@]}" \
+exec docker run --rm --pull=always ${tty_flags[@]+"${tty_flags[@]}"} \
     -e WORK_DIR="$PWD" \
     -e COMPOSE_PROJECT_NAME \
     -e HOST_LAN_IP \
