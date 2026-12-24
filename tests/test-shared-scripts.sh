@@ -1093,11 +1093,12 @@ run_test \
 # directory, as happens when the patch list of the manifest changed. It
 # recreates the package unless COMPOSER_GONE is set, fails with COMPOSER_RC and
 # takes COMPOSER_SLEEP seconds first. A run that would only skip a failing patch
-# is logged as such.
+# is logged as such. The dry run only ends with COMPOSER_LOCK_RC.
 # The stub body expands when it runs.
 # shellcheck disable=SC2016
 install_stub='package=app/vendor/fisharebest/webtrees
 echo "$*" >> "${COMPOSER_LOG:-/dev/null}"
+case "$*" in *--dry-run*) echo "composer checked $(cat "$3/composer.json" "$3/composer.lock")"; exit "${COMPOSER_LOCK_RC:-0}" ;; esac
 [ -n "${COMPOSER_EXIT_ON_PATCH_FAILURE:-}" ] || echo "skips patches" >> "${COMPOSER_LOG:-/dev/null}"
 sleep "${COMPOSER_SLEEP:-0}"
 rm -rf "$package"
@@ -1176,6 +1177,33 @@ run_test \
     "install-application.sh: a leftover from an interrupted run keeps composer from running" \
     "cd '$install_sandbox' && test ! -e composer.log" \
     0
+
+# The patch plugin removes the package before Composer refuses the lock file, so
+# the script has to find out first.
+seed_locked_install() {
+    seed_install_data
+    echo "new manifest" > "$install_sandbox/setup/composer-core-2.2.json"
+    echo "old manifest" > "$install_sandbox/app/composer.json"
+    echo "old lock" > "$install_sandbox/app/composer.lock"
+    rm -f "$install_sandbox/composer.log"
+}
+run_test \
+    "install-application.sh: a lock file that the new manifest refuses stops it" \
+    "seed_locked_install && cd '$install_sandbox' && COMPOSER_LOG=composer.log COMPOSER_LOCK_RC=4 ./scripts/build/install-application.sh" \
+    1 'Follow "Updating an older instance"'
+run_test \
+    "install-application.sh: a refused lock file leaves the manifest and the package alone" \
+    "cd '$install_sandbox' && test \"\$(cat app/composer.json)\" = 'old manifest' && test -e $install_data/cache/stale && test \"\$(wc -l < composer.log)\" -eq 1 && grep -q -- '--no-plugins' composer.log" \
+    0
+run_test \
+    "install-application.sh: Composer checks the lock file against the new manifest" \
+    "seed_locked_install && cd '$install_sandbox' && COMPOSER_LOCK_RC=4 ./scripts/build/install-application.sh 2>&1 | tr '\n' ' '" \
+    1 "composer checked new manifest old lock"
+run_test \
+    "install-application.sh: a lock file that fits the new manifest is installed" \
+    "seed_locked_install && cd '$install_sandbox' && COMPOSER_LOG=composer.log ./scripts/build/install-application.sh && test \"\$(cat app/composer.json)\" = 'new manifest' && grep -qxF 'install -d $install_sandbox/app --no-ansi --no-interaction' composer.log" \
+    0
+rm "$install_sandbox/app/composer.lock"
 
 for composer_script in composer-install.sh composer-update.sh; do
     composer_subcommand=${composer_script#composer-}

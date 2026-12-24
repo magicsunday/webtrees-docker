@@ -13,7 +13,7 @@ instead of synthesised at build time.
 | `composer-core-<major.minor>.json` | Composer manifest for the core `php` image variant of that webtrees line — webtrees only, no bundled charts. | `Dockerfile` (`webtrees-build` stage), `install-application.sh` |
 | `composer-full-<major.minor>.json` | Composer manifest for the `php-full` variant of that webtrees line — webtrees plus the version-matched Magic-Sunday fan / pedigree / descendants charts. | `Dockerfile` (`webtrees-build-full` stage) |
 | `patches/disable-upgrade-prompt.patch` | Forces `UpgradeService::isUpgradeAvailable()` to return false. Referenced from every manifest (applies to every webtrees line). | `extra.patches` in all composer manifests |
-| `patches/validate-census-class.patch` | Backport of the webtrees check that lets the Census Assistant create only the census classes it offers. Referenced only from `composer-*-2.1.json`, webtrees 2.2 contains the check. | `extra.patches` in `composer-{core,full}-2.1.json` |
+| `patches/validate-census-class.patch` | Backport of the webtrees check that lets the Census Assistant create only the census classes it offers. Referenced only from `composer-*-2.1.json`, webtrees 2.2.7 and later contain the check. | `extra.patches` in `composer-{core,full}-2.1.json` |
 | `patches/skip-empty-response-compression.patch` | Leaves an empty response uncompressed, because a compressed 204 response is a protocol error over HTTP/2. Referenced from every manifest (applies to every webtrees line). | `extra.patches` in all composer manifests |
 | `patches/add-vendor-module-service.patch` | Adds `app/Services/Composer/VendorModuleService.php` and a `vendorModules()` hook in `ModuleService`. Bridges Composer's `InstalledVersions` API to webtrees' module registry. Referenced only from `composer-*-2.2.json` — webtrees 2.1.x lacks the `ModuleService` shape this patch's context anchors expect. | `extra.patches` in `composer-{core,full}-2.2.json` |
 | `patches/skip-cached-family-members.patch` | Backport of the webtrees change that loads only the members of a family that are not in the request cache yet. Referenced only from `composer-*-2.2.json`, the 2.1 line does not get it. | `extra.patches` in `composer-{core,full}-2.2.json` |
@@ -36,7 +36,7 @@ The lockstep allows the manifests to differ on these keys, and only
 these keys:
 
 * `name`, `description` — core vs full
-* `require["fisharebest/webtrees"]` — `~2.1.0` vs `~2.2.0`
+* `require["fisharebest/webtrees"]` — `~2.1.0` vs `~2.2.7`, the first 2.2 release that contains the census check
 * `require["magicsunday/webtrees-*"]` — full carries chart deps, core does not
 * `config.allow-plugins["magicsunday/webtrees-module-installer-plugin"]`: 2.1 enables the installer-plugin (legacy module-wiring path), and 2.2 disables it (modules wire via VendorModuleService instead)
 * `extra.patches`: only 2.2 carries the VendorModuleService and the family member entries, and only 2.1 carries the census class entry
@@ -96,7 +96,8 @@ paragraph carries enough rationale that a reviewer can decide whether
 the patch should still exist without reading the diff. Sentinel strings
 the Dockerfile post-apply grep verifies (e.g. `Upgrade-lock: bundled
 image is immutable`) MUST be absent from the unpatched file, so the grep
-proves that the patch was applied.
+proves that the patch was applied. The census string is an exception on the
+2.2 line, where the release contains it.
 
 ### Adding a new patch
 

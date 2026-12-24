@@ -73,7 +73,7 @@
         }
     },
     "require": {
-        "fisharebest/webtrees": "~2.2.0",
+        "fisharebest/webtrees": "~2.2.7",
         "cweagans/composer-patches": "^1.7"
     },
     "extra": {

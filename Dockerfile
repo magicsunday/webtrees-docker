@@ -139,10 +139,13 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
  # Verify each patch actually applied, by a string that the patch adds.
  # COMPOSER_EXIT_ON_PATCH_FAILURE has stopped the build before when a patch
  # fails, so the guards catch a patch that the manifest does not reference.
+ # A 2.2 release brings the census check itself, so there that guard only
+ # rejects a release without the check.
  && grep -q "Upgrade-lock: bundled image is immutable" \
         vendor/fisharebest/webtrees/app/Services/UpgradeService.php \
- && grep -q "Invalid census" \
+ && { grep -q "Invalid census" \
         vendor/fisharebest/webtrees/app/Module/CensusAssistantModule.php \
+        || { echo "webtrees ${WEBTREES_VERSION} lacks the census check, the 2.2 line needs 2.2.7 or later (WEBTREES_VERSION in .env)" >&2; exit 1; }; } \
  && grep -q "An empty body would become a non-empty stream" \
         vendor/fisharebest/webtrees/app/Http/Middleware/CompressResponse.php \
  # The patches add-vendor-module-service.patch and skip-cached-family-members.patch
@@ -268,8 +271,9 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
  # 2.2.x-only).
  && grep -q "Upgrade-lock: bundled image is immutable" \
         vendor/fisharebest/webtrees/app/Services/UpgradeService.php \
- && grep -q "Invalid census" \
+ && { grep -q "Invalid census" \
         vendor/fisharebest/webtrees/app/Module/CensusAssistantModule.php \
+        || { echo "webtrees ${WEBTREES_VERSION} lacks the census check, the 2.2 line needs 2.2.7 or later (WEBTREES_VERSION in .env)" >&2; exit 1; }; } \
  && grep -q "An empty body would become a non-empty stream" \
         vendor/fisharebest/webtrees/app/Http/Middleware/CompressResponse.php \
  && case "${WEBTREES_VERSION}" in \

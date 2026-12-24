@@ -19,14 +19,37 @@ readonly REQUIRED_DIRS=(
     "data/cache"
 )
 
+# Stops while app/ is still untouched when Composer refuses the lock file of an
+# earlier install. The patch plugin removes the webtrees package before the real
+# run gets to that check.
+check_lock_file() {
+    local manifest=$1
+    local lock="${APP_DIR}/composer.lock"
+    local probe output status=0
+
+    if [[ ! -f "${lock}" ]]; then
+        return 0
+    fi
+
+    probe=$(mktemp -d)
+    cp "${manifest}" "${probe}/composer.json"
+    cp "${lock}" "${probe}/composer.lock"
+    output=$(composer install -d "${probe}" --dry-run --no-plugins --no-ansi --no-interaction 2>&1) || status=$?
+    rm -rf "${probe}"
+
+    if [[ "${status}" -ne 0 ]]; then
+        printf '%s\n' "${output}" >&2
+        log_error "Composer cannot install ${lock} with ${manifest##*/}. Nothing was changed. Follow \"Updating an older instance\" in docs/developing.md."
+        exit 1
+    fi
+}
+
 # File operations
 copy_application_files() {
     if [[ ! -d "${APP_DIR}" ]]; then
         log_error "Application directory does not exist"
         exit 1
     fi
-
-    cp -R "${APP_DIR}"/../setup/public/* "${APP_DIR}"/public
 
     # Pick the composer manifest matching the env's WEBTREES_VERSION
     # major.minor — same shape as the Dockerfile (webtrees-build /
@@ -38,6 +61,9 @@ copy_application_files() {
         log_error "no composer manifest for WEBTREES_VERSION=${WEBTREES_VERSION} (expected ${manifest})"
         exit 1
     fi
+    check_lock_file "${manifest}"
+
+    cp -R "${APP_DIR}"/../setup/public/* "${APP_DIR}"/public
     cp -R "${manifest}" "${APP_DIR}/composer.json"
 
     # Patches consumed by cweagans/composer-patches must sit next to

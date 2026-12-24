@@ -189,7 +189,9 @@ Run `make help` for the full list.
 
 `make install`, `make composer-install` and `make composer-update` apply the
 webtrees patches that `app/composer.json` lists. They stop when a patch fails,
-for example because a newer webtrees release already contains the change. Follow
+for example because a newer webtrees release already contains the change.
+`make install` also stops when `app/composer.lock` holds a webtrees release that
+the manifest no longer accepts. Follow
 [Updating an older instance](#updating-an-older-instance) then.
 
 ### `make ci-test`
@@ -332,10 +334,12 @@ exception.
 #### Updating an older instance
 
 These steps replace `app/composer.json` and `app/patches` with the current
-files of `setup/`. Repeat them when a patch fails or when Composer refuses a
-package that webtrees requires, because `setup/` can have changed since.
+files of `setup/`. Repeat them when a patch fails, when `make install` refuses
+`app/composer.lock` or when Composer refuses a package that webtrees requires,
+because `setup/` can have changed since.
 
-1. Update your checkout and run `make build`.
+1. Update your checkout. If your `.env` sets `WEBTREES_VERSION`, set it to the
+   release of your webtrees line in `dev/versions.json`. Then run `make build`.
 2. Move everything except `README.md` from
    `app/vendor/fisharebest/webtrees/modules_v4` to a directory outside of
    `app/vendor/`.

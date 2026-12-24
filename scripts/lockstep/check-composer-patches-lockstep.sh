@@ -3,11 +3,11 @@
 # agree on every key OUTSIDE the documented divergence set:
 #   * `name`                                  — core vs full differ
 #   * `description`                           — core vs full differ
-#   * `require["fisharebest/webtrees"]`       — `~2.1.0` vs `~2.2.0`
+#   * `require["fisharebest/webtrees"]`       — `~2.1.0` vs `~2.2.7`
 #   * `require["magicsunday/webtrees-*"]`     — full carries chart deps, core does not
 #   * `config.allow-plugins["magicsunday/webtrees-module-installer-plugin"]`
 #                                             — 2.1 enables it, 2.2 disables it
-#   * `extra.patches`                         — 2.2 carries the VendorModuleService entry
+#   * `extra.patches`                         — 2.1 and 2.2 need different patches
 #
 # Everything else (authors, license, type, sort-packages, preferred-install, …)
 # MUST match byte-for-byte across all four manifests. Invoked by
