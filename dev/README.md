@@ -1,9 +1,10 @@
 # `dev/` — canonical pin metadata
 
 Single source of truth for every image pin the build pipeline consumes.
-The four polling workflows (`.github/workflows/check-*.yml`) write to
-these files; the build workflow (`build.yml`) and the lockstep checks in
-`scripts/lockstep/` read from them.
+The polling workflows `check-versions.yml` and `check-php.yml` open pull
+requests that change `versions.json` and `php_digests.lock`. The build
+workflow (`build.yml`) and the lockstep checks in `scripts/lockstep/`
+read these files.
 
 ## Files
 
@@ -12,7 +13,7 @@ these files; the build workflow (`build.yml`) and the lockstep checks in
 | `versions.json` | webtrees × PHP catalog (the build matrix). | `[{webtrees: "X.Y.Z", php: "A.B", tags: [...]}, …]` |
 | `nginx-version.json` | nginx image pin (own tag track). | `{nginx_base: "X.Y", config_revision: N, tag: "X.Y-rN"}` |
 | `installer-version.json` | installer release pin. | `{version: "X.Y.Z"}` |
-| `php-versions.json` | supported PHP minors (SoT). | `{supported: ["A.B", ...]}` |
+| `php-versions.json` | supported PHP minors per webtrees line (SoT). | `{supported: {"X.Y": ["A.B", ...], ...}}` |
 | `php_digests.lock` | multi-arch manifest digest snapshot per PHP minor (for rebuild triggers + Dockerfile FROM digest-pin). | `<minor>=sha256:<64-hex>` per line, sorted, one per `.supported` entry. |
 
 ## Cross-file invariants
@@ -48,13 +49,7 @@ which live outside `dev/`.)
 
 ## Adding a new PHP minor
 
-1. Add the minor to `php-versions.json .supported`.
-2. Add a row per tracked webtrees version to `versions.json`.
-3. Run `make ci-test` — `ci-php-versions-lockstep` confirms (1) and (2)
-   agree; the next `check-php.yml` cron tick seeds the matching entry
-   in `php_digests.lock`. Until then, `ci-php-digests-lockstep` will
-   fail; run the workflow manually (or wait one cron tick) to populate
-   the digest snapshot.
+See [Bumping a PHP minor](../docs/maintenance.md#bumping-a-php-minor).
 
 ## Bumping nginx
 
