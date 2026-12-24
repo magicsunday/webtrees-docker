@@ -37,23 +37,24 @@ run_git() {
     fi
 }
 
-# Language files management
-download_languages() {
+# Language files management. The subshell removes the checkout when it ends, also
+# after a failed step.
+download_languages() (
     log_success "Downloading language files"
 
-    rm -rf webtrees-languages
+    checkout=$(mktemp -d)
+    trap 'rm -rf -- "${checkout}"' EXIT
 
     run_git clone --quiet --no-checkout --depth=1 --filter=tree:0 \
-        "${WEBTREES_REPO}" webtrees-languages
+        "${WEBTREES_REPO}" "${checkout}"
 
-    cd webtrees-languages || exit 1
+    pushd "${checkout}" > /dev/null
     git sparse-checkout set --no-cone /resources/lang
     run_git checkout --quiet --no-progress
-    cd - > /dev/null || exit 1
+    popd > /dev/null
 
-    cp -Rf webtrees-languages/resources/lang/* "${WEBTREES_BASE}/resources/lang"
-    rm -rf webtrees-languages
-}
+    cp -Rf "${checkout}"/resources/lang/* "${WEBTREES_BASE}/resources/lang"
+)
 
 # Permission management
 setup_language_directory_permissions() {
