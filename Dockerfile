@@ -1,7 +1,7 @@
 ARG PHP_VERSION=8.3
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
-ARG WEBTREES_VERSION=2.2.6
+ARG WEBTREES_VERSION=2.2.7
 # Optional digest suffix appended to the upstream php:<minor>-fpm-alpine
 # base reference; empty = pull by rolling tag. CI passes the value from
 # dev/php_digests.lock as `@sha256:…` (the leading `@` lets the FROM line
@@ -61,7 +61,7 @@ SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 
 # Re-declare with a default so an empty --build-arg from compose does not
 # collapse the JSON values when composer reads them.
-ARG WEBTREES_VERSION=2.2.6
+ARG WEBTREES_VERSION=2.2.7
 
 WORKDIR /build
 
@@ -139,10 +139,13 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
  # Verify each patch actually applied, by a string that the patch adds.
  # COMPOSER_EXIT_ON_PATCH_FAILURE has stopped the build before when a patch
  # fails, so the guards catch a patch that the manifest does not reference.
+ # A 2.2 release brings the census check itself, so there that guard only
+ # rejects a release without the check.
  && grep -q "Upgrade-lock: bundled image is immutable" \
         vendor/fisharebest/webtrees/app/Services/UpgradeService.php \
- && grep -q "Invalid census" \
+ && { grep -q "Invalid census" \
         vendor/fisharebest/webtrees/app/Module/CensusAssistantModule.php \
+        || { echo "webtrees ${WEBTREES_VERSION} lacks the census check, the 2.2 line needs 2.2.7 or later (WEBTREES_VERSION in .env)" >&2; exit 1; }; } \
  && grep -q "An empty body would become a non-empty stream" \
         vendor/fisharebest/webtrees/app/Http/Middleware/CompressResponse.php \
  # The patches add-vendor-module-service.patch and skip-cached-family-members.patch
@@ -217,7 +220,7 @@ FROM composer:2 AS webtrees-build-full
 # pipefail — same rationale as webtrees-build above.
 SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 
-ARG WEBTREES_VERSION=2.2.6
+ARG WEBTREES_VERSION=2.2.7
 
 WORKDIR /build
 
@@ -268,8 +271,9 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
  # 2.2.x-only).
  && grep -q "Upgrade-lock: bundled image is immutable" \
         vendor/fisharebest/webtrees/app/Services/UpgradeService.php \
- && grep -q "Invalid census" \
+ && { grep -q "Invalid census" \
         vendor/fisharebest/webtrees/app/Module/CensusAssistantModule.php \
+        || { echo "webtrees ${WEBTREES_VERSION} lacks the census check, the 2.2 line needs 2.2.7 or later (WEBTREES_VERSION in .env)" >&2; exit 1; }; } \
  && grep -q "An empty body would become a non-empty stream" \
         vendor/fisharebest/webtrees/app/Http/Middleware/CompressResponse.php \
  && case "${WEBTREES_VERSION}" in \
@@ -407,7 +411,7 @@ FROM php-base AS php-build
 ARG PHP_VERSION=8.3
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
-ARG WEBTREES_VERSION=2.2.6
+ARG WEBTREES_VERSION=2.2.7
 
 LABEL org.opencontainers.image.title="Webtrees PHP-FPM" \
       org.opencontainers.image.description="PHP-FPM runtime with bundled webtrees ${WEBTREES_VERSION}." \
@@ -436,7 +440,7 @@ FROM php-base AS php-build-full
 ARG PHP_VERSION=8.3
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
-ARG WEBTREES_VERSION=2.2.6
+ARG WEBTREES_VERSION=2.2.7
 
 LABEL org.opencontainers.image.title="Webtrees PHP-FPM (Magic-Sunday-Edition)" \
       org.opencontainers.image.description="PHP-FPM runtime with bundled webtrees ${WEBTREES_VERSION} + Magic-Sunday charts (fan, pedigree, descendants)." \
@@ -466,7 +470,7 @@ FROM php-build AS build-box
 ARG PHP_VERSION=8.3
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
-ARG WEBTREES_VERSION=2.2.6
+ARG WEBTREES_VERSION=2.2.7
 ARG DOCKER_SERVER=ghcr.io/magicsunday
 
 ENV COMPOSER_ALLOW_SUPERUSER=1

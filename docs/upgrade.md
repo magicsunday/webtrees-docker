@@ -50,7 +50,7 @@ Two parallel image tracks are published:
 
 Pin a specific PHP minor with a fully-qualified tag — e.g.
 `ghcr.io/magicsunday/webtrees-php:2.1.27-php8.4` or
-`ghcr.io/magicsunday/webtrees-php:2.2.6-php8.5`. The line aliases
+`ghcr.io/magicsunday/webtrees-php:2.2.7-php8.5`. The line aliases
 (`latest`, `2`, `2.1`, `2.2`) follow the rolling top PHP entry of their
 line; pin a numeric tag if you need build determinism.
 

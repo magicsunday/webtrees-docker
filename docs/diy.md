@@ -33,7 +33,7 @@ All four stack images live on GHCR (the tooling image `webtrees-docker-module-ba
 | `ghcr.io/magicsunday/webtrees-installer` | The wizard itself. Not used by a DIY stack — listed for completeness. |
 
 Tag shape: `<webtrees-version>-php<php-version>` for the two php
-images (e.g. `2.2.6-php8.3`), plain semver for nginx
+images (e.g. `2.2.7-php8.3`), plain semver for nginx
 (e.g. `1.30-r1`), `latest` available on all four. The full matrix
 lives in [`dev/versions.json`](../dev/versions.json); the
 versioned-tag set is the same one the wizard pins.
@@ -249,13 +249,13 @@ services:
             start_period: 10s
 
     phpfpm:
-        image: ghcr.io/magicsunday/webtrees-php:2.2.6-php8.3
+        image: ghcr.io/magicsunday/webtrees-php:2.2.7-php8.3
         depends_on:
             db:
                 condition: service_healthy
         restart: unless-stopped
         environment:
-            WEBTREES_VERSION: "2.2.6"
+            WEBTREES_VERSION: "2.2.7"
             WEBTREES_AUTO_SEED: "true"
             MARIADB_HOST: db
             MARIADB_USER: webtrees
