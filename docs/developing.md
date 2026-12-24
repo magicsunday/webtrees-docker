@@ -213,7 +213,7 @@ published earlier contains. The job runs on the default branch, on its schedule
 and by hand, but not on a pull request. Run one cell locally with:
 
 ```bash
-./scripts/workflow/audit-bundled-packages.sh core 2.2.6 8.5
+./scripts/workflow/audit-bundled-packages.sh core 2.2.7 8.5
 ```
 
 Each manifest of `setup/` ignores the advisories of the packages that webtrees

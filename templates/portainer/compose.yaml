@@ -49,7 +49,7 @@ services:
             start_period: 10s
 
     phpfpm:
-        image: ghcr.io/magicsunday/webtrees-php-full:2.2.6-php8.5
+        image: ghcr.io/magicsunday/webtrees-php-full:2.2.7-php8.5
         depends_on:
             db:
                 condition: service_healthy
@@ -57,7 +57,7 @@ services:
         environment:
             ENVIRONMENT: production
             ENFORCE_HTTPS: "${ENFORCE_HTTPS:-FALSE}"
-            WEBTREES_VERSION: "2.2.6"
+            WEBTREES_VERSION: "2.2.7"
             WEBTREES_AUTO_SEED: "true"
             MARIADB_HOST: db
             MARIADB_USER: webtrees
