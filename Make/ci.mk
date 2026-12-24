@@ -276,10 +276,11 @@ ci-launchers-tests: .logo ## Behaviour tests for the root operator launchers (in
 	# required-var validation, the composer-* APP_DIR guard, the upgrade
 	# launcher's refusal to touch Docker or fetch an installer, and
 	# switch's env_value parsing (CRLF / quotes / export-prefix) +
-	# edition persistence. A regression in any of these, such as
-	# dropping the escape, re-hard-coding `--edition full` or letting the
-	# upgrade launcher reach Docker, fails a test here instead of
-	# silently mis-serving operators.
+	# edition persistence, and the start of install under the bash of
+	# macOS. A regression in any of these, such as dropping the escape,
+	# re-hard-coding `--edition full` or letting the upgrade launcher
+	# reach Docker, fails a test here instead of silently mis-serving
+	# operators.
 	./tests/test-launchers.sh
 
 ci-hadolint: .logo ## Lints the Dockerfiles.

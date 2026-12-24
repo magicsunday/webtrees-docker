@@ -42,6 +42,10 @@ CI_IMAGE_HADOLINT := hadolint/hadolint:v2.16.1@sha256:e34c5043282e5d76212d5aff8e
 # shebang-scan in ci-shellcheck.
 CI_IMAGE_SHELLCHK := koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149
 
+# The bash version of macOS, for the launcher tests. It stays on this
+# version as long as macOS ships it.
+CI_IMAGE_BASH_MACOS := bash:3.2.57@sha256:cf0cad9724a4ef6abc3a94e83bb3b7622770ed3063f4a4827339c0ab62d2b643
+
 # =============================================================================
 # CI run wrappers — full `docker run` invocations consumers expand verbatim.
 # =============================================================================
