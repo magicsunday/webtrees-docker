@@ -77,6 +77,11 @@ browser testing without losing your dev DB creds. The switch keeps
 behind Traefik, the self-host stack redirects to HTTPS. Set it to `FALSE`
 before the switch to open that stack directly in the browser.
 
+The self-host stack has its own data in Docker volumes, see
+[Switching modes](upgrade.md#switching-modes). It replaces `compose.yaml`
+and `Makefile` of the clone, so commit your own changes to these files
+first. `./switch dev` puts the committed files back.
+
 ### Iterating on entrypoint or nginx config
 
 The compose dev overlay bind-mounts `rootfs/etc/nginx/` and

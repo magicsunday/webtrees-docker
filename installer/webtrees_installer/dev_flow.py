@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -34,7 +35,7 @@ from webtrees_installer._cli_resolve import resolve_enforce_https
 from webtrees_installer._docker import DOCKER_LONG_TIMEOUT_S
 from webtrees_installer._io import atomic_write, read_env_file
 from webtrees_installer._term import Term
-from webtrees_installer.prereq import check_prerequisites, confirm_overwrite
+from webtrees_installer.prereq import PrereqError, check_prerequisites, confirm_overwrite
 from webtrees_installer.prompts import PromptError, ask_secret, ask_text, ask_yesno
 from webtrees_installer.versions import Catalog, load_catalog
 
@@ -198,6 +199,25 @@ def render_dev_env(
         )
     target_dir.mkdir(parents=True, exist_ok=True)
     atomic_write(target_dir / ".env", rendered)
+
+
+def _refuse_standalone_compose(work_dir: Path) -> None:
+    """Refuse a compose.yaml that the standalone mode rendered.
+
+    The overlays of the dev mode belong to the committed file. Only the
+    rendered one has an ``init`` service.
+    """
+    try:
+        compose = (work_dir / "compose.yaml").read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        return
+    if re.search(r"^    init:", compose, re.MULTILINE):
+        raise PrereqError(
+            "compose.yaml belongs to a standalone installation, and dev mode needs "
+            "the file of the repository. Run ./switch dev, which stops the "
+            "stack and puts the file back. A clone that is not up to date needs "
+            "the switch launcher of the main branch, see docs/upgrade.md."
+        )
 
 
 def _validate(args: DevArgs) -> None:
@@ -432,6 +452,7 @@ def run_dev(
         )
 
     check_prerequisites(work_dir=work_dir)
+    _refuse_standalone_compose(work_dir)
 
     if not confirm_overwrite(
         work_dir=work_dir,

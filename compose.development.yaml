@@ -1,8 +1,13 @@
 # Development-specific volume configuration
 # These settings override the base configuration to use local directories for development
+#
+# The standalone mode names its volumes <project>_app, <project>_media and
+# <project>_database. With the same names here, one mode would run on the data
+# of the other. No project name holds a dot.
 volumes:
     # Application files volume - maps to the local ./app directory
     app:
+        name: ${COMPOSE_PROJECT_NAME}.dev_app
         driver: local
         driver_opts:
             type: none
@@ -17,6 +22,7 @@ volumes:
     # Falling back to ${PWD} keeps the direct-host workflow (running
     # compose from a shell, not through the wizard) intact.
     media:
+        name: ${COMPOSE_PROJECT_NAME}.dev_media
         driver: local
         driver_opts:
             type: none
@@ -24,6 +30,7 @@ volumes:
             o: bind
     # Database files volume - maps to local ./persistent/database directory
     database:
+        name: ${COMPOSE_PROJECT_NAME}.dev_database
         driver: local
         driver_opts:
             type: none

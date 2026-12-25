@@ -33,8 +33,8 @@ curl -fsSL https://raw.githubusercontent.com/magicsunday/webtrees-docker/main/sw
 If you cloned the repo you can also run `./switch dev` / `./switch
 standalone` directly from the checkout. The launcher reads the
 existing `.env`, stops the current stack, and re-runs the wizard with
-the target mode — preserving the port, admin settings, and database
-credentials you used before.
+the target mode. It keeps the port, the edition and the credentials of the
+dev database.
 
 When the switch does not finish, for example because an image cannot be
 pulled, the launcher stops the containers of the new mode and puts `.env`,
@@ -43,8 +43,27 @@ stack again. It prints the command for that and the one that repeats the
 switch. Containers that are setting up their data for the first time finish
 that before they stop, which can take a few minutes.
 
+Each mode has its own data, and a switch copies nothing. The standalone
+mode keeps its data in the Docker volumes `<project>_app`,
+`<project>_media`, `<project>_database` and `<project>_secrets`. The dev
+mode works on the folders `./app` and `./persistent`. A switch back finds
+the data of that mode again. The launcher keeps the `.env` of the dev mode
+as `.env.dev` and takes the database credentials and the port of phpMyAdmin
+from it. Copy other values that you had changed there, for example
+`MEDIA_DIR` or the settings of an external database, back by hand.
+
+A standalone installation that an older launcher started in a clone can run
+on the folders `./app` and `./persistent` as well. `./switch dev` says so. Copy
+these folders before you work in the dev mode if you need the data of the
+installation, because the next switch to the standalone mode starts with empty
+volumes.
+
 Switching INTO dev mode requires a git clone of this repo in the
-current directory; the wizard refuses otherwise.
+current directory. The `switch` launcher refuses otherwise. It puts the
+committed `compose.yaml` and `Makefile` back in place of the ones that the
+standalone mode wrote. Changes that you made to the written files are lost.
+If the clone is already in dev mode but still has the written files, `./switch
+dev` only stops the stack and puts the committed files back.
 
 ## Choosing a webtrees line
 

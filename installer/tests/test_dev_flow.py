@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import re
+import shutil
 from datetime import datetime
 from io import StringIO
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
+import yaml
 
 from webtrees_installer.dev_flow import (
     DevArgs,
@@ -16,7 +19,10 @@ from webtrees_installer.dev_flow import (
     build_compose_chain,
     collect_dev_inputs,
     render_dev_env,
+    run_dev,
 )
+from webtrees_installer.prereq import PrereqError
+from webtrees_installer.render import RenderInput, render_files
 from webtrees_installer.versions import Catalog, PhpEntry
 
 
@@ -948,3 +954,65 @@ def test_collect_dev_inputs_defaults_edition_to_full_when_absent() -> None:
         stdin=stdin, stdout=StringIO(),
     )
     assert args.edition == "full"
+
+
+@pytest.mark.parametrize("proxy_mode", ["standalone", "traefik"])
+def test_run_dev_refuses_the_compose_file_of_the_standalone_mode(
+    tmp_path: Path, silence_dev_runtime: MagicMock, catalog: Catalog,
+    validated_repo_root: Path, proxy_mode: str,
+) -> None:
+    """The dev mode does not start on rendered files, and switch recognizes them."""
+    render_files(
+        input_model=RenderInput(
+            edition="full",
+            proxy_mode=proxy_mode,
+            app_port=28080 if proxy_mode == "standalone" else None,
+            domain=None if proxy_mode == "standalone" else "webtrees.example.org",
+            admin_bootstrap=False,
+            admin_user=None,
+            admin_email=None,
+            catalog=catalog,
+            generated_at=datetime(2026, 5, 12, 12, 0, 0),
+        ),
+        target_dir=tmp_path,
+    )
+    env_before = (tmp_path / ".env").read_text()
+
+    with pytest.raises(PrereqError, match=r"Run \./switch dev"):
+        run_dev(_args(work_dir=tmp_path), stdin=StringIO(), stdout=StringIO())
+
+    assert (tmp_path / ".env").read_text() == env_before
+    silence_dev_runtime.assert_not_called()
+
+    pattern = re.search(
+        r"grep -qE '(.+)' \"\$file\"", (validated_repo_root / "switch").read_text()
+    )
+    assert pattern
+    for name in ("compose.yaml", "Makefile"):
+        assert re.search(pattern[1], (tmp_path / name).read_text(), re.MULTILINE), name
+        assert not re.search(
+            pattern[1], (validated_repo_root / name).read_text(), re.MULTILINE
+        ), name
+
+
+def test_run_dev_accepts_the_committed_compose_file(
+    tmp_path: Path, silence_dev_runtime: MagicMock, validated_repo_root: Path,
+) -> None:
+    """The compose.yaml of the repository is the one that the dev mode needs."""
+    shutil.copy(validated_repo_root / "compose.yaml", tmp_path)
+
+    assert run_dev(_args(work_dir=tmp_path), stdin=StringIO(), stdout=StringIO()) == 0
+
+
+def test_dev_volumes_have_names_that_no_standalone_volume_can_have(
+    validated_repo_root: Path,
+) -> None:
+    """A shared name would let one mode run on the data of the other one."""
+    base = yaml.safe_load((validated_repo_root / "compose.yaml").read_text())["volumes"]
+    dev = yaml.safe_load(
+        (validated_repo_root / "compose.development.yaml").read_text()
+    )["volumes"]
+
+    assert {key: volume["name"] for key, volume in dev.items()} == {
+        key: "${COMPOSE_PROJECT_NAME}.dev_" + key for key in base
+    }
