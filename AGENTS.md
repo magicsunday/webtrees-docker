@@ -24,7 +24,7 @@ conventions, audit-loop discipline) live in
 | `installer/webtrees_installer/templates/*.j2` | Jinja2 sources for the rendered `compose.yaml` / `.env` |
 | `installer/tests/` | pytest suite |
 | `installer/Dockerfile` | Wizard image — separate build, shipped as `installer:<tag>` |
-| `Dockerfile` | Multi-stage build for `php` / `php-full` / `nginx` / `module-base` (stages: `php-extension-installer`, `php-source`, `php-release`, `webtrees-build`, `webtrees-build-full`, `php-base`, `php-build`, `php-build-full`, `build-box`, `node-source`, `module-base`, `nginx-build`). `module-base` is the tooling image for the Make targets of the webtrees modules (Node, gettext, make, git, Composer, PHP CLI), it carries no webtrees |
+| `Dockerfile` | Multi-stage build for `php` / `php-full` / `nginx` / `module-base` (stages: `php-extension-installer`, `php-source`, `php-release`, `webtrees-build`, `webtrees-build-full`, `php-base`, `php-build`, `php-build-full`, `node-source`, `build-box`, `module-base`, `nginx-build`). `module-base` is the tooling image for the Make targets of the webtrees modules (Node, gettext, make, git, Composer, PHP CLI), it carries no webtrees |
 | `rootfs/` | Files baked into the runtime images at build time |
 | `compose.yaml` + `compose.*.yaml` | Base + override chain; the wizard picks subsets per mode |
 | `setup/` | Composer manifests (version-scoped `composer-core-<major.minor>.json` / `composer-full-<major.minor>.json`, selected by `WEBTREES_VERSION`) + patch files |
@@ -42,7 +42,7 @@ conventions, audit-loop discipline) live in
 | `docs/customizing.md` | Self-hoster customising + backup |
 | `docs/env-vars.md` | Env-var inventory + collision audit (every name → consumer + default) |
 | `docs/portainer.md` | Portainer one-click stack walkthrough |
-| `docs/maintenance.md` | Operator procedures for base-image bumps (nginx / MariaDB / Alpine / PHP); pairs with `make bump-{nginx,mariadb}` |
+| `docs/maintenance.md` | Operator procedures for image and tool bumps (nginx / MariaDB / Alpine / PHP / extension installer / Node); pairs with `make bump-{nginx,mariadb}` |
 | `templates/portainer/` | Release-time pre-rendered `compose.yaml` + `.env.example` for Portainer's Web-URL import path |
 | `scripts/render-portainer-templates.sh` | Maintainer helper that re-renders `templates/portainer/` from the installer's Jinja sources; invoke via `make portainer-templates` at release time |
 
