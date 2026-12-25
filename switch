@@ -18,6 +18,8 @@ if ! command -v docker >/dev/null 2>&1; then
     exit 1
 fi
 
+given_name=${COMPOSE_PROJECT_NAME:-}
+
 # Mirror docker compose v2's project-name normalisation: honour
 # COMPOSE_PROJECT_NAME if set, else lowercase the cwd basename and
 # strip every char that isn't [a-z0-9_-], then leading underscores and
@@ -36,6 +38,10 @@ if [ -z "$COMPOSE_PROJECT_NAME" ]; then
     exit 1
 fi
 export COMPOSE_PROJECT_NAME
+
+# Only a name that the caller set belongs in the printed commands. The
+# compose.yaml of the dev mode can name another project than the folder does.
+name_prefix=${given_name:+COMPOSE_PROJECT_NAME=$COMPOSE_PROJECT_NAME }
 
 target="${1:-}"
 if [ -z "$target" ]; then
@@ -135,6 +141,88 @@ case "$edition" in
     *) edition=full ;;
 esac
 
+# The installer replaces some of these files before its long steps run. A
+# switch that does not finish puts them back, so that the old stack can start
+# again and a second call sees the mode that is really installed.
+mode_files=(.env compose.yaml Makefile)
+# The copies lie beside the files, so that putting them back is a rename and
+# works on a full disk too.
+kept_files=$(mktemp -d ./.env.switch.XXXXXX)
+# finish_switch removes a file without a copy, so it must not run before all
+# copies exist.
+trap 'rm -rf "$kept_files"' EXIT
+for file in "${mode_files[@]}"; do
+    if [ -f "$file" ]; then
+        cp -p "$file" "$kept_files/$file"
+    fi
+done
+
+finished=""
+
+# The launcher writes the ID of the installer container into this file.
+INSTALLER_CIDFILE="$kept_files/installer"
+export INSTALLER_CIDFILE
+
+run_installer() {
+    ./install "$@"
+    finished=1
+}
+
+finish_switch() {
+    local file health lost="" running=""
+    if [ -n "$finished" ]; then
+        rm -rf "$kept_files"
+        return
+    fi
+
+    # ./install can end before its container does, for example when the terminal
+    # closes. That container would write the files of the new mode again.
+    if [ -f "$INSTALLER_CIDFILE" ]; then
+        docker kill "$(cat "$INSTALLER_CIDFILE")" >/dev/null 2>&1 || true
+    fi
+    # A closed pipe ends only the subshell and not the clean-up.
+    (echo "Stopping the containers of the $target mode. This can take a few minutes." >&2) || true
+    # A container that is killed while it fills its volume for the first time
+    # leaves a volume that no later start repairs.
+    for _ in {1..60}; do
+        health=$(docker compose ps --format '{{.Health}}' 2>/dev/null) || true
+        [[ "$health" == *starting* ]] || break
+        sleep 2 || true
+    done
+    # Containers of the new mode would keep running without their files. The
+    # option also covers the container of a docker compose run. The output is
+    # dropped, because writing to a closed pipe would end the command.
+    docker compose down --remove-orphans --timeout 120 >/dev/null 2>&1 || running=1
+    for file in "${mode_files[@]}"; do
+        if [ -f "$kept_files/$file" ]; then
+            mv -f "$kept_files/$file" "$file" || lost=1
+        else
+            rm -f "$file" || lost=1
+        fi
+    done
+    if [ -n "$running" ]; then
+        echo "The containers could not be stopped, see docker ps." >&2
+    fi
+    if [ -n "$lost" ]; then
+        echo "The switch to $target mode did not finish, and not all files of the $current mode could be put back. The missing ones are in $kept_files." >&2
+        return
+    fi
+    rm -rf "$kept_files"
+    {
+        echo ""
+        echo "The switch to $target mode did not finish. The files of the $current mode are back in place."
+        echo "Start the $current stack again:"
+        echo "    ${name_prefix}docker compose up -d"
+        echo "Or solve the problem above and repeat the switch:"
+        echo "    ${name_prefix}./switch $target"
+    } >&2
+}
+trap finish_switch EXIT
+# Only the exit code of a step tells whether it finished. A signal that ends the
+# launcher at once would put the files back while the installer still writes.
+# The action is not empty, because the installer would inherit an ignored signal.
+trap : HUP INT TERM
+
 if [ -f compose.yaml ]; then
     echo "→ Stopping existing $current stack..."
     docker compose down
@@ -167,15 +255,16 @@ echo "→ Switching $current → $target..."
 if [ "$target" = "standalone" ]; then
     # Standalone mode — bundled image, no admin pre-set (use webtrees own
     # setup wizard on first visit). Port + edition preserved.
-    exec ./install --non-interactive --no-admin --force \
+    run_installer --non-interactive --no-admin --force \
         --edition "$edition" --proxy standalone --port "$port"
+    exit
 fi
 
 # Dev mode — pass through every dev-flow flag so the new .env carries
 # the same creds and ports as the old one. --edition is persisted-only
 # in dev (the dev stack builds from source); it rides along so a later
 # `./switch standalone` restores the operator's edition.
-exec ./install --mode dev --non-interactive --force \
+run_installer --mode dev --non-interactive --force \
     --edition "$edition" --proxy standalone --port "$port" --pma-port "$pma_port" \
     --dev-domain "$dev_domain" \
     --mariadb-root-password "$mariadb_root" \
