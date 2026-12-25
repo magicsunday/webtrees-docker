@@ -19,7 +19,7 @@ install (the wizard rejects combinations that would collide):
 |---|---|
 | `--use-external-db` | Connect phpfpm to an existing MariaDB / MySQL on another host. Bundled `db` service is dropped. |
 | `--db-data-path` / `--media-path` | Bind-mount MariaDB's data dir and/or webtrees' media dir to host paths. Useful when the data is on a specific filesystem or needs to be visible to other tools. |
-| `--reuse-volumes <project>` | Re-attach to another compose project's `<project>_database` + `<project>_media` named volumes via `external: true`. Useful when re-installing into a sibling directory while preserving the tree. |
+| `--reuse-volumes <project>` | Re-attach to another compose project's `<project>_database`, `<project>_media` and `<project>_secrets` named volumes via `external: true`. Useful when re-installing into a sibling directory while preserving the tree. |
 
 ## External database
 
@@ -111,6 +111,18 @@ password, so the external server can log refused logins of that user.
 After the setup it uses the connection and TLS settings of
 `config.ini.php`, as webtrees does.
 
+A server can lock an account or ban a host after refused logins, for example
+with `max_password_errors` in MariaDB or with a tool that reads its log. The
+health check runs all the time, so it triggers such a lock:
+
+- Before the setup, exempt the user `webtrees-healthcheck` or the address of
+  your Docker host from a ban rule.
+- When you change the password of the webtrees account on the server, change
+  it in `config.ini.php` as well. Until then every check is a refused login.
+  If the server locked the account, correct the file first and then unlock
+  the account, in MariaDB with
+  `ALTER USER 'webtrees'@'<host>' ACCOUNT UNLOCK`.
+
 ### Failure modes
 
 | Symptom | Likely cause | Fix |
@@ -166,9 +178,9 @@ into. `--media-path` works with both modes.
 
 ## Reuse named volumes from an existing project
 
-Re-attach to an existing compose project's `<project>_database` and
-`<project>_media` named volumes. Useful when re-installing webtrees
-in a sibling directory without losing the tree.
+Re-attach to an existing compose project's `<project>_database`,
+`<project>_media` and `<project>_secrets` named volumes. Useful when
+re-installing webtrees in a sibling directory without losing the tree.
 
 ```bash
 ./install \
@@ -176,10 +188,10 @@ in a sibling directory without losing the tree.
     --reuse-volumes wt_old
 ```
 
-The wizard verifies both target volumes exist via `docker volume
-inspect` before rendering — `--reuse-volumes wt_old` requires
-`wt_old_database` AND `wt_old_media` to be present. Confirm with
-`docker volume ls | grep wt_old_`.
+The wizard verifies via `docker volume inspect` before rendering that the
+target volumes exist. `--reuse-volumes wt_old` requires `wt_old_database`,
+`wt_old_media` and `wt_old_secrets`, which holds the passwords of the
+database. Confirm with `docker volume ls | grep wt_old_`.
 
 `--reuse-volumes` is mutually exclusive with the other two patterns
 (`--use-external-db`, `--db-data-path`, `--media-path`). Operators

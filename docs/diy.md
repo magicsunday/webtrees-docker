@@ -57,7 +57,7 @@ them explicitly).
 | `MARIADB_HOST` | no (default `db`) | Hostname of the MariaDB / MySQL server (compose service name for bundled, FQDN/IP for external). The default matches the bundled-DB service name; set it when your stack deviates. |
 | `MARIADB_USER` | no (default `webtrees`) | DB user webtrees connects as. |
 | `MARIADB_DATABASE` | no (default `webtrees`) | Database name. The image does NOT run `CREATE DATABASE` — pre-create it. |
-| `MARIADB_PASSWORD_FILE` | yes | Path inside the container to a file containing the password. One trailing newline is tolerated; embedded newlines are preserved. Use this in preference to `MARIADB_PASSWORD` so the secret never enters the process environment. |
+| `MARIADB_PASSWORD_FILE` | yes | Path inside the container to a file containing the password. Trailing newlines are removed, embedded newlines are kept. Use this in preference to `MARIADB_PASSWORD`, so that the password stands neither in the compose file nor in the output of `docker inspect`. |
 | `MARIADB_PORT` | no (default `3306`) | Override for non-standard ports. |
 | `ENFORCE_HTTPS` | no (default `FALSE`) | When `TRUE`, webtrees emits 301 redirects from http to https. Trust gate via `X-Forwarded-Proto: https` from a trusted proxy. |
 | `ENVIRONMENT` | no (default `production`) | Sets webtrees' debug behaviour. Use `development` only behind firewalls. |
@@ -76,7 +76,7 @@ error when either is requested.
 |---|---|---|
 | `WT_ADMIN_USER` | optional | Username for the first admin account. Setting this also enables the headless config.ini.php + schema-migration chain. Without it the browser wizard writes the configuration and sets up the DB schema. |
 | `WT_ADMIN_EMAIL` | optional | Email for the first admin account. |
-| `WT_ADMIN_PASSWORD_FILE` | optional | Path inside the container to a file containing the admin password. One trailing newline is tolerated. |
+| `WT_ADMIN_PASSWORD_FILE` | optional | Path inside the container to a file containing the admin password. Trailing newlines are removed. |
 
 Optional SMTP — covered in full in `env-vars.md` under the `WT_SMTP_*`
 prefix. Set `WT_SMTP_HOST` to activate; the entrypoint writes the
@@ -211,9 +211,9 @@ What the `phpfpm` entrypoint actually does on each boot, in order
 
 Do not wipe the `app:` volume to force a fresh seed. It also holds
 `data/` with `config.ini.php` and, for a SQLite installation, the
-database. The marker file controls the seed state machine, and
-deleting only the marker puts the entrypoint into an ambiguous
-state.
+database. The marker file `.webtrees-bundled-version` controls the seed.
+Without it the entrypoint leaves a volume that already holds webtrees as it
+is, but no longer knows which version the volume carries.
 
 ## Minimal hand-written compose example
 
