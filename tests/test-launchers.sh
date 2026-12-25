@@ -300,7 +300,7 @@ unfinished_switch_dir() {
     : > "$wd/Dockerfile"
     echo 4 > "$wd/install-rc"
     # shellcheck disable=SC2016  # expansions belong to the generated docker stub
-    stub_into "$wd/stub" docker 'echo "docker $* with $(head -n 1 compose.yaml)" >> docker.log'
+    stub_into "$wd/stub" docker '[ "$2" = ps ] || echo "docker $* with $(head -n 1 compose.yaml)" >> docker.log'
     # shellcheck disable=SC2016  # expansions belong to the generated install stub
     stub_into "$wd" install '
         echo "install $*"
@@ -409,7 +409,7 @@ check_absent "switch: no installer run while the old stack may run" 0 0 "install
 wd=$(unfinished_switch_dir development)
 out=$(run_switch "$wd" standalone) && rc=0 || rc=$?
 check_docker_calls "switch: a failed installer leaves no containers of the new mode" \
-    $'docker compose down with old compose\ndocker compose down --remove-orphans with new compose'
+    $'docker compose down with old compose\ndocker compose down --remove-orphans --timeout 120 with new compose'
 
 # The container of the installer can outlive ./install and would write the new
 # files again, so it stops first.
@@ -418,18 +418,44 @@ wd=$(unfinished_switch_dir development)
 stub_into "$wd" install 'echo "new compose" > compose.yaml; echo 4711 > "$INSTALLER_CIDFILE"; exit 1'
 # The kill fails when the container has already ended.
 # shellcheck disable=SC2016  # expansions belong to the generated docker stub
-stub_into "$wd/stub" docker 'echo "docker $* with $(head -n 1 compose.yaml)" >> docker.log; [ "$1" != kill ]'
+stub_into "$wd/stub" docker '[ "$2" = ps ] || echo "docker $* with $(head -n 1 compose.yaml)" >> docker.log; [ "$1" != kill ]'
 out=$(run_switch "$wd" standalone) && rc=0 || rc=$?
 check_docker_calls "switch: a failed switch stops the installer before the containers" \
-    $'docker compose down with old compose\ndocker kill 4711 with new compose\ndocker compose down --remove-orphans with new compose'
+    $'docker compose down with old compose\ndocker kill 4711 with new compose\ndocker compose down --remove-orphans --timeout 120 with new compose'
+
+# A container that fills its volume for the first time finishes that before it
+# is stopped.
+wd=$(unfinished_switch_dir development)
+# shellcheck disable=SC2016  # expansions belong to the generated docker stub
+stub_into "$wd/stub" docker '
+    echo "docker $2" >> docker.log
+    if [ "$2" = ps ]; then
+        if [ "$(grep -c ps docker.log)" -lt 3 ]; then printf "healthy\nstarting\n"; else printf "healthy\nunhealthy\n"; fi
+    fi'
+# shellcheck disable=SC2016  # expansions belong to the generated sleep stub
+stub_into "$wd/stub" sleep 'echo "sleep $*" >> docker.log'
+out=$(run_switch "$wd" standalone) && rc=0 || rc=$?
+check_docker_calls "switch: containers finish their first start before they stop" \
+    $'docker down\ndocker ps\nsleep 2\ndocker ps\nsleep 2\ndocker ps\ndocker down'
+
+# A container that never becomes ready must not hold the clean-up.
+wd=$(unfinished_switch_dir development)
+# shellcheck disable=SC2016  # expansions belong to the generated docker stub
+stub_into "$wd/stub" docker 'if [ "$2" = ps ]; then echo starting; else echo "docker $2" >> docker.log; fi'
+stub_into "$wd/stub" sleep ':'
+out=$(run_switch "$wd" standalone) && rc=0 || rc=$?
+check_docker_calls "switch: a container that stays in its start is stopped" $'docker down\ndocker down'
 
 # The reader ends while the installer runs, as tee does at Ctrl+C.
 wd=$(unfinished_switch_dir development)
 stub_into "$wd" install 'echo "new compose" > compose.yaml; echo installer; sleep 1; exit 4'
 # shellcheck disable=SC2016  # expansions belong to the generated docker stub
-stub_into "$wd/stub" docker 'if grep -q new compose.yaml; then echo stopping; fi; echo "$*" >> docker.log'
+stub_into "$wd/stub" docker 'if grep -q new compose.yaml; then echo stopping >&2; echo stopping; fi; [ "$2" = ps ] || echo "$*" >> docker.log'
 run_switch "$wd" standalone | sed -n '/^installer$/q' || true
-check_docker_calls "switch: a closed pipe does not keep containers of the new mode" $'compose down\ncompose down --remove-orphans'
+check_docker_calls "switch: a closed pipe does not keep containers of the new mode" $'compose down\ncompose down --remove-orphans --timeout 120'
+out=$(cat "$wd/.env" "$wd/compose.yaml")
+check "switch: a closed pipe leaves the old files" 0 0 "ENVIRONMENT=development" "old compose"
+check_no_copies "switch: a closed pipe leaves no copies" "$wd"
 
 # When only the launcher gets a signal, the exit code of the installer decides
 # which files are right.

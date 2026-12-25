@@ -40,7 +40,8 @@ When the switch does not finish, for example because an image cannot be
 pulled, the launcher stops the containers of the new mode and puts `.env`,
 `compose.yaml` and `Makefile` of the old mode back. It does not start the old
 stack again. It prints the command for that and the one that repeats the
-switch.
+switch. Containers that are setting up their data for the first time finish
+that before they stop, which can take a few minutes.
 
 Switching INTO dev mode requires a git clone of this repo in the
 current directory; the wizard refuses otherwise.

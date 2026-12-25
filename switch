@@ -169,7 +169,7 @@ run_installer() {
 }
 
 finish_switch() {
-    local file lost="" running=""
+    local file health lost="" running=""
     if [ -n "$finished" ]; then
         rm -rf "$kept_files"
         return
@@ -180,10 +180,19 @@ finish_switch() {
     if [ -f "$INSTALLER_CIDFILE" ]; then
         docker kill "$(cat "$INSTALLER_CIDFILE")" >/dev/null 2>&1 || true
     fi
+    # A closed pipe ends only the subshell and not the clean-up.
+    (echo "Stopping the containers of the $target mode. This can take a few minutes." >&2) || true
+    # A container that is killed while it fills its volume for the first time
+    # leaves a volume that no later start repairs.
+    for _ in {1..60}; do
+        health=$(docker compose ps --format '{{.Health}}' 2>/dev/null) || true
+        [[ "$health" == *starting* ]] || break
+        sleep 2 || true
+    done
     # Containers of the new mode would keep running without their files. The
     # option also covers the container of a docker compose run. The output is
     # dropped, because writing to a closed pipe would end the command.
-    docker compose down --remove-orphans >/dev/null 2>&1 || running=1
+    docker compose down --remove-orphans --timeout 120 >/dev/null 2>&1 || running=1
     for file in "${mode_files[@]}"; do
         if [ -f "$kept_files/$file" ]; then
             mv -f "$kept_files/$file" "$file" || lost=1
