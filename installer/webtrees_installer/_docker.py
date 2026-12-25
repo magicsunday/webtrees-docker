@@ -14,7 +14,8 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-# Docker answers these commands at once unless the service hangs.
+# Docker answers most of these commands at once unless the service hangs. The
+# seeding of the admin password can also pull its helper image in this time.
 DOCKER_COMMAND_TIMEOUT_S = 30.0
 
 # For commands that pull, build or install. The limit only has to end a hanging

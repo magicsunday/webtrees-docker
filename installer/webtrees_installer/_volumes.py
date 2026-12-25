@@ -367,7 +367,8 @@ def _write_admin_password_secret(*, work_dir: Path, password: str) -> None:
             check=True,
         )
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
-        # The creation changed nothing, so there is nothing to roll back.
+        # Nothing was written yet, so there is nothing to roll back. After a
+        # timeout an empty volume can stay behind, which the next run fills.
         raise PrereqError(
             f"failed to create secrets volume {volume}: {_extract_subprocess_detail(exc)}"
         ) from exc
@@ -402,10 +403,9 @@ def _write_admin_password_secret(*, work_dir: Path, password: str) -> None:
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
         message = f"failed to pre-seed admin password into {volume}: {_extract_subprocess_detail(exc)}"
         if existed:
-            # The volume also holds the passwords of the existing database.
             raise PrereqError(
                 f"{message}\nThe volume {volume} existed before this run and was kept, "
-                "so the database passwords in it are still there."
+                "because it can hold the passwords of an existing database."
             ) from exc
         # The rollback is best effort. Its own failure must not hide the
         # original error.
