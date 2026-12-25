@@ -17,10 +17,10 @@ ARG PHP_DIGEST_REF=""
 # `ARG NGINX_BASE` past its FROM to use the value in LABEL etc. — see
 # scoping rules in BuildKit docs.
 ARG NGINX_BASE=1.30
-# Node major of the module base image. It has to equal the Node of the CI checks of the
-# modules (the `node-image` input of the shared i18n and bundle-freshness workflows),
-# because the committed bundles are compared byte for byte.
-ARG NODE_VERSION=24
+# Node major of the module base image. It has to equal the `node-version` of the JavaScript
+# checks in the module workflows, so that a bundle is built on the major that its code is
+# tested on.
+ARG NODE_VERSION=26
 
 # Share one verified release asset between production and module tooling.
 FROM scratch AS php-extension-installer
@@ -552,18 +552,20 @@ FROM node:${NODE_VERSION}-alpine AS node-source
 FROM php:${PHP_VERSION}-cli-alpine AS module-base
 
 ARG PHP_VERSION=8.3
-ARG NODE_VERSION=24
+ARG NODE_VERSION
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
 
 COPY --from=node-source /usr/local/bin/node /usr/local/bin/node
 COPY --from=node-source /usr/local/lib/node_modules /usr/local/lib/node_modules
 
-# libstdc++ is needed by the Node binary and python3 by the catalogue check of the shared i18n
-# workflow. ncurses provides tput for the colours, util-linux-misc provides column and coreutils
+# libatomic and libstdc++ are needed by the Node binary and python3 by the catalogue check of the
+# shared i18n workflow. ncurses provides tput for the colours, util-linux-misc provides column and coreutils
 # provides the cat with the squeeze option for the help listing of the module Make files.
 # The extensions gd, intl and zip are installed below, because Composer needs them to resolve
 # the module dependencies.
+# The version calls stop the build when Node misses a library, because no later step starts it.
+# npm leaves a cache of root behind that another user of the image cannot write to.
 # DL3018 (pin apk versions) intentionally suppressed. This image tracks a rolling Alpine base,
 # the same reasoning as in the buildbox stage.
 # hadolint ignore=DL3018
@@ -574,6 +576,7 @@ RUN apk add --no-cache \
         gettext \
         git \
         jq \
+        libatomic \
         libstdc++ \
         make \
         ncurses \
@@ -582,7 +585,10 @@ RUN apk add --no-cache \
         util-linux-misc \
         zip && \
     ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
-    ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
+    ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx && \
+    node --version && \
+    npm --version && \
+    rm -rf /tmp/node-compile-cache
 
 COPY --from=php-extension-installer /install-php-extensions /usr/local/bin/install-php-extensions
 RUN chmod +x /usr/local/bin/install-php-extensions && \

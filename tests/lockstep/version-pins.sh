@@ -488,6 +488,15 @@ assert_lockstep_fails \
     "CI image pins drifted"
 restore_worktree
 
+# The Node pin carries no digest, so only the comparison of the files covers it.
+echo "Setting up: the Node major differs between the two pin files"
+sed -i -E '/^CI_IMAGE_NODE=/s/node:[0-9]+/node:1/' "$worktree/scripts/lib/images.env"
+assert_lockstep_fails \
+    "ci-images-lockstep: Node drift between the pin files flagged" \
+    "ci-images-lockstep" \
+    "CI image pins drifted"
+restore_worktree
+
 echo "Setting up: the jq pin loses its digest in both files"
 sed -i -E '/^CI_IMAGE_JQ/s/@sha256:[0-9a-f]+//' "${image_pins[@]}"
 assert_lockstep_fails \
