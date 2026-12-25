@@ -13,14 +13,16 @@ import pytest
 import yaml
 
 from webtrees_installer.cli import build_parser
+from webtrees_installer._byod_validate import _probe_db_data_path
 from webtrees_installer._docker import DOCKER_LONG_TIMEOUT_S
+from webtrees_installer._volumes import (
+    _list_surviving_volumes as real_list_surviving_volumes,
+    _wipe_volumes as real_wipe_volumes,
+)
 from webtrees_installer.flow import (
     StandaloneArgs,
-    _list_surviving_volumes as real_list_surviving_volumes,
     _print_banner,
-    _probe_db_data_path,
     _resolve_port,
-    _wipe_volumes as real_wipe_volumes,
     run_standalone,
 )
 from webtrees_installer.prompts import PromptError
@@ -54,7 +56,7 @@ def silence_prereq_and_docker(tmp_path_factory, monkeypatch) -> None:
     with patch("webtrees_installer.flow.check_prerequisites"), \
          patch("webtrees_installer.flow.load_catalog", return_value=_TEST_CATALOG), \
          patch("webtrees_installer.flow._write_admin_password_secret"), \
-         patch("webtrees_installer.flow._list_surviving_volumes", return_value=[]):
+         patch("webtrees_installer._volumes._list_surviving_volumes", return_value=[]):
         yield
 
 
@@ -261,9 +263,9 @@ def test_run_standalone_warns_on_surviving_volumes_non_interactive(
     args = _args(work_dir=tmp_path)
     out = StringIO()
     with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
-         patch("webtrees_installer.flow._list_surviving_volumes",
+         patch("webtrees_installer._volumes._list_surviving_volumes",
                return_value=["myproj_database", "myproj_secrets"]), \
-         patch("webtrees_installer.flow._wipe_volumes") as wipe:
+         patch("webtrees_installer._volumes._wipe_volumes") as wipe:
         run_standalone(args, stdin=StringIO(), stdout=out)
 
     body = out.getvalue()
@@ -288,9 +290,9 @@ def test_run_standalone_offers_wipe_interactively_and_keeps_on_no(
     stdin = StringIO("")
     out = StringIO()
     with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
-         patch("webtrees_installer.flow._list_surviving_volumes",
+         patch("webtrees_installer._volumes._list_surviving_volumes",
                return_value=["myproj_database"]), \
-         patch("webtrees_installer.flow._wipe_volumes") as wipe:
+         patch("webtrees_installer._volumes._wipe_volumes") as wipe:
         run_standalone(args, stdin=stdin, stdout=out)
 
     body = out.getvalue()
@@ -309,9 +311,9 @@ def test_run_standalone_wipes_when_interactive_user_answers_yes(tmp_path: Path) 
     stdin = StringIO("y\n")
     out = StringIO()
     with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
-         patch("webtrees_installer.flow._list_surviving_volumes",
+         patch("webtrees_installer._volumes._list_surviving_volumes",
                return_value=["test_database", "test_secrets"]), \
-         patch("webtrees_installer.flow._wipe_volumes") as wipe:
+         patch("webtrees_installer._volumes._wipe_volumes") as wipe:
         run_standalone(args, stdin=stdin, stdout=out)
 
     wipe.assert_called_once_with(["test_database", "test_secrets"])
@@ -327,9 +329,9 @@ def test_run_standalone_non_interactive_offers_no_cleanup_when_an_app_volume_sur
     monkeypatch.setenv("COMPOSE_PROJECT_NAME", "myproj")
     out = StringIO()
     with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
-         patch("webtrees_installer.flow._list_surviving_volumes",
+         patch("webtrees_installer._volumes._list_surviving_volumes",
                return_value=["myproj_app", "myproj_database", "myproj_secrets"]), \
-         patch("webtrees_installer.flow._wipe_volumes") as wipe:
+         patch("webtrees_installer._volumes._wipe_volumes") as wipe:
         run_standalone(_args(work_dir=tmp_path), stdin=StringIO(), stdout=out)
 
     body = out.getvalue()
@@ -346,9 +348,9 @@ def test_run_standalone_interactive_asks_nothing_when_an_app_volume_survives(
     monkeypatch.setenv("COMPOSE_PROJECT_NAME", "myproj")
     out = StringIO()
     with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
-         patch("webtrees_installer.flow._list_surviving_volumes",
+         patch("webtrees_installer._volumes._list_surviving_volumes",
                return_value=["myproj_app", "myproj_database", "myproj_secrets"]), \
-         patch("webtrees_installer.flow._wipe_volumes") as wipe:
+         patch("webtrees_installer._volumes._wipe_volumes") as wipe:
         run_standalone(
             _args(work_dir=tmp_path, interactive=True, force=True),
             stdin=StringIO("y\n"), stdout=out,
@@ -370,9 +372,9 @@ def test_run_standalone_offers_no_cleanup_for_the_app_volume_of_a_sibling_projec
     monkeypatch.setenv("COMPOSE_PROJECT_NAME", "myproj")
     out = StringIO()
     with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
-         patch("webtrees_installer.flow._list_surviving_volumes",
+         patch("webtrees_installer._volumes._list_surviving_volumes",
                return_value=["myproj_archive_app", "myproj_database"]), \
-         patch("webtrees_installer.flow._wipe_volumes") as wipe:
+         patch("webtrees_installer._volumes._wipe_volumes") as wipe:
         run_standalone(_args(work_dir=tmp_path), stdin=StringIO(), stdout=out)
 
     body = out.getvalue()
@@ -388,9 +390,9 @@ def test_run_standalone_still_offers_the_wipe_when_no_app_volume_survives(
     monkeypatch.setenv("COMPOSE_PROJECT_NAME", "myproj")
     out = StringIO()
     with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
-         patch("webtrees_installer.flow._list_surviving_volumes",
+         patch("webtrees_installer._volumes._list_surviving_volumes",
                return_value=["myproj_database", "myproj_secrets"]), \
-         patch("webtrees_installer.flow._wipe_volumes") as wipe:
+         patch("webtrees_installer._volumes._wipe_volumes") as wipe:
         run_standalone(
             _args(work_dir=tmp_path, interactive=True, force=True),
             stdin=StringIO("y\n"), stdout=out,
@@ -404,8 +406,8 @@ def test_run_standalone_no_volume_prompt_when_none_survive(tmp_path: Path) -> No
     args = _args(work_dir=tmp_path, interactive=True)
     out = StringIO()
     with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
-         patch("webtrees_installer.flow._list_surviving_volumes", return_value=[]), \
-         patch("webtrees_installer.flow._wipe_volumes") as wipe:
+         patch("webtrees_installer._volumes._list_surviving_volumes", return_value=[]), \
+         patch("webtrees_installer._volumes._wipe_volumes") as wipe:
         run_standalone(args, stdin=StringIO(), stdout=out)
 
     assert "existing docker volumes" not in out.getvalue().lower()
@@ -806,7 +808,7 @@ def test_run_standalone_refuses_demo_without_admin_on_a_fresh_install(
     monkeypatch.setenv("COMPOSE_PROJECT_NAME", "work")
     args = _args(work_dir=tmp_path, demo=True, admin_bootstrap=False, no_up=False)
     with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
-         patch("webtrees_installer.flow._list_surviving_volumes", return_value=surviving), \
+         patch("webtrees_installer._volumes._list_surviving_volumes", return_value=surviving), \
          patch("webtrees_installer.flow._import_demo_tree"), \
          patch("webtrees_installer.flow.bring_up") as bring_up_mock, \
          pytest.raises(PromptError, match=(
@@ -835,8 +837,8 @@ def test_run_standalone_refuses_demo_without_admin_before_it_offers_a_wipe(
         work_dir=tmp_path, interactive=True, demo=True, admin_bootstrap=admin_bootstrap, no_up=False,
     )
     with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
-         patch("webtrees_installer.flow._list_surviving_volumes", return_value=["work_database"]), \
-         patch("webtrees_installer.flow._wipe_volumes") as wipe, \
+         patch("webtrees_installer._volumes._list_surviving_volumes", return_value=["work_database"]), \
+         patch("webtrees_installer._volumes._wipe_volumes") as wipe, \
          patch("webtrees_installer.flow._import_demo_tree"), \
          patch("webtrees_installer.flow.bring_up"), \
          pytest.raises(PromptError, match="--demo needs the automatic admin user"):
@@ -855,7 +857,7 @@ def test_run_standalone_names_the_missing_project_name_for_demo_without_admin(
     work_dir.mkdir()
     args = _args(work_dir=work_dir, demo=True, admin_bootstrap=False, no_up=False)
     with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
-         patch("webtrees_installer.flow._list_surviving_volumes", real_list_surviving_volumes), \
+         patch("webtrees_installer._volumes._list_surviving_volumes", real_list_surviving_volumes), \
          patch("webtrees_installer.flow._import_demo_tree"), \
          patch("webtrees_installer.flow.bring_up") as bring_up_mock, \
          pytest.raises(PrereqError, match="COMPOSE_PROJECT_NAME is not set"):
@@ -905,7 +907,7 @@ def test_run_standalone_imports_demo_without_admin_into_an_existing_app_volume(
     monkeypatch.setenv("COMPOSE_PROJECT_NAME", "work")
     args = _args(work_dir=tmp_path, demo=True, admin_bootstrap=False, no_up=False)
     with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
-         patch("webtrees_installer.flow._list_surviving_volumes", return_value=["work_app"]), \
+         patch("webtrees_installer._volumes._list_surviving_volumes", return_value=["work_app"]), \
          patch("webtrees_installer.flow.bring_up"), \
          patch("webtrees_installer.flow._import_demo_tree") as import_mock:
         assert run_standalone(args, stdin=StringIO(), stdout=StringIO()) == 0
@@ -936,7 +938,7 @@ def test_compose_project_name_lowercases_and_strips(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Normalisation matches docker compose v2's project-name rules."""
-    from webtrees_installer.flow import _compose_project_name
+    from webtrees_installer._volumes import _compose_project_name
 
     monkeypatch.delenv("COMPOSE_PROJECT_NAME", raising=False)
 
@@ -960,7 +962,7 @@ def test_compose_project_name_honours_env(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """COMPOSE_PROJECT_NAME env wins over cwd basename and still normalises."""
-    from webtrees_installer.flow import _compose_project_name
+    from webtrees_installer._volumes import _compose_project_name
 
     monkeypatch.setenv("COMPOSE_PROJECT_NAME", "Some.Custom-Name")
     assert _compose_project_name(tmp_path) == "somecustom-name"
@@ -977,7 +979,7 @@ def test_compose_project_name_preserves_symlink_basename(
     installs from /srv/webtrees -> /volume2/docker/foo: compose sees
     "webtrees", a `.resolve()`-based derivation would land on "foo".
     """
-    from webtrees_installer.flow import _compose_project_name
+    from webtrees_installer._volumes import _compose_project_name
 
     monkeypatch.delenv("COMPOSE_PROJECT_NAME", raising=False)
 
@@ -1000,7 +1002,7 @@ def test_compose_project_name_raises_when_work_dir_is_container_mount(
     volume would land in `work_secrets` while compose mounts
     `<hostdir>_secrets`. Refuse to silently mismatch.
     """
-    from webtrees_installer.flow import _compose_project_name
+    from webtrees_installer._volumes import _compose_project_name
 
     monkeypatch.delenv("COMPOSE_PROJECT_NAME", raising=False)
     with pytest.raises(PrereqError, match="COMPOSE_PROJECT_NAME is not set"):
@@ -1013,7 +1015,7 @@ def test_compose_project_name_at_work_dir_with_explicit_env(
     """The /work guard only fires when COMPOSE_PROJECT_NAME is unset —
     with the env var the helper trusts the caller.
     """
-    from webtrees_installer.flow import _compose_project_name
+    from webtrees_installer._volumes import _compose_project_name
 
     monkeypatch.setenv("COMPOSE_PROJECT_NAME", "mywebtrees")
     assert _compose_project_name(Path("/work")) == "mywebtrees"
@@ -1028,7 +1030,7 @@ def test_compose_project_name_raises_on_empty_normalisation(
     confusing error far from the root cause. Fail loud with a
     PrereqError that points at the input and the fix.
     """
-    from webtrees_installer.flow import _compose_project_name
+    from webtrees_installer._volumes import _compose_project_name
 
     monkeypatch.delenv("COMPOSE_PROJECT_NAME", raising=False)
     weird = tmp_path / "!@#$%"
@@ -1044,7 +1046,7 @@ def test_compose_project_name_raises_on_empty_env_value(
     loud — the env var has the same compose-rejected outcome as a
     matching cwd basename, so the guard fires regardless of the source.
     """
-    from webtrees_installer.flow import _compose_project_name
+    from webtrees_installer._volumes import _compose_project_name
 
     monkeypatch.setenv("COMPOSE_PROJECT_NAME", "!@#$%")
     with pytest.raises(PrereqError, match="empty after normalisation"):
@@ -1061,7 +1063,7 @@ def test_list_surviving_volumes_translates_docker_failure_to_prereq_error(
 
     Uses the module-top `real_list_surviving_volumes` alias to bypass
     the autouse fixture's `_list_surviving_volumes` mock — the alias
-    was captured before the patch swapped the attribute on the flow
+    was captured before the patch swapped the attribute on the _volumes
     module."""
     import subprocess
 
@@ -1072,7 +1074,7 @@ def test_list_surviving_volumes_translates_docker_failure_to_prereq_error(
         stderr="Cannot connect to the Docker daemon at unix:///var/run/docker.sock",
     )
     with patch(
-        "webtrees_installer.flow.subprocess.run",
+        "webtrees_installer._volumes.subprocess.run",
         side_effect=fake_failure,
     ), pytest.raises(PrereqError) as exc_info:
         real_list_surviving_volumes(tmp_path)
@@ -1091,7 +1093,7 @@ def test_list_surviving_volumes_translates_a_hanging_docker_to_prereq_error(
 
     monkeypatch.setenv("COMPOSE_PROJECT_NAME", "mywebtrees")
     with patch(
-        "webtrees_installer.flow.subprocess.run",
+        "webtrees_installer._volumes.subprocess.run",
         side_effect=subprocess.TimeoutExpired(["docker"], 30.0),
     ), pytest.raises(PrereqError, match="failed to list docker volumes.*timed out after 30s"):
         real_list_surviving_volumes(tmp_path)
@@ -1103,7 +1105,7 @@ def test_wipe_volumes_goes_on_after_a_removal_that_hangs() -> None:
     import subprocess
 
     with patch(
-        "webtrees_installer.flow.subprocess.run",
+        "webtrees_installer._volumes.subprocess.run",
         side_effect=[
             subprocess.TimeoutExpired(["docker"], DOCKER_LONG_TIMEOUT_S),
             subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr=""),
@@ -1120,7 +1122,7 @@ def test_wipe_volumes_noop_on_empty_list() -> None:
     # Real function via module-top alias; the autouse fixture does not
     # patch _wipe_volumes so the bypass is precautionary here.
     with patch(
-        "webtrees_installer.flow.subprocess.run",
+        "webtrees_installer._volumes.subprocess.run",
         side_effect=AssertionError("subprocess.run must not be called"),
     ):
         real_wipe_volumes([])
@@ -1139,7 +1141,7 @@ def test_wipe_volumes_translates_docker_failure_to_prereq_error() -> None:
         stderr="Error response from daemon: volume is in use",
     )
     with patch(
-        "webtrees_installer.flow.subprocess.run",
+        "webtrees_installer._volumes.subprocess.run",
         side_effect=fake_failure,
     ), pytest.raises(PrereqError) as exc_info:
         real_wipe_volumes(["mywebtrees_database", "mywebtrees_secrets"])
@@ -1171,7 +1173,7 @@ def test_wipe_volumes_collects_partial_failures_without_aborting() -> None:
     )
     completed = subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
     with patch(
-        "webtrees_installer.flow.subprocess.run",
+        "webtrees_installer._volumes.subprocess.run",
         side_effect=[completed, fake_failure, completed],
     ), pytest.raises(PrereqError) as exc_info:
         real_wipe_volumes(
@@ -1195,7 +1197,7 @@ def test_wipe_volumes_succeeds_silently_when_every_call_succeeds() -> None:
 
     completed = subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
     with patch(
-        "webtrees_installer.flow.subprocess.run",
+        "webtrees_installer._volumes.subprocess.run",
         side_effect=[completed, completed, completed],
     ) as run_mock:
         real_wipe_volumes(["mywebtrees_secrets", "mywebtrees_database", "mywebtrees_app"])
@@ -1213,7 +1215,7 @@ def test_list_surviving_volumes_translates_missing_docker_binary(
     monkeypatch.setenv("COMPOSE_PROJECT_NAME", "mywebtrees")
     fake_failure = FileNotFoundError(2, "No such file or directory", "docker")
     with patch(
-        "webtrees_installer.flow.subprocess.run",
+        "webtrees_installer._volumes.subprocess.run",
         side_effect=fake_failure,
     ), pytest.raises(PrereqError) as exc_info:
         real_list_surviving_volumes(tmp_path)
@@ -1228,7 +1230,7 @@ def test_wipe_volumes_translates_missing_docker_binary() -> None:
     """Same OSError bypass as the list helper — wrap must catch it."""
     fake_failure = PermissionError(13, "Permission denied", "/usr/bin/docker")
     with patch(
-        "webtrees_installer.flow.subprocess.run",
+        "webtrees_installer._volumes.subprocess.run",
         side_effect=fake_failure,
     ), pytest.raises(PrereqError) as exc_info:
         real_wipe_volumes(["mywebtrees_database"])
@@ -1253,7 +1255,7 @@ def test_list_surviving_volumes_coerces_bytes_stderr_to_utf8(
         stderr=b"Cannot connect to the Docker daemon",
     )
     with patch(
-        "webtrees_installer.flow.subprocess.run",
+        "webtrees_installer._volumes.subprocess.run",
         side_effect=fake_failure,
     ), pytest.raises(PrereqError) as exc_info:
         real_list_surviving_volumes(tmp_path)
@@ -1280,7 +1282,7 @@ def test_list_surviving_volumes_falls_back_when_subprocess_emits_no_stderr(
         returncode=1, cmd=["docker", "volume", "ls"], stderr=stderr_value,
     )
     with patch(
-        "webtrees_installer.flow.subprocess.run",
+        "webtrees_installer._volumes.subprocess.run",
         side_effect=fake_failure,
     ), pytest.raises(PrereqError) as exc_info:
         real_list_surviving_volumes(tmp_path)
@@ -1779,7 +1781,7 @@ def test_run_standalone_advises_a_repeated_import_that_keeps_the_configuration(
     )
     out = StringIO()
     with patch("webtrees_installer.flow.probe_port", return_value=PortStatus.FREE), \
-         patch("webtrees_installer.flow._list_surviving_volumes", return_value=["work_app"]), \
+         patch("webtrees_installer._volumes._list_surviving_volumes", return_value=["work_app"]), \
          patch("webtrees_installer.flow.bring_up"), \
          patch("webtrees_installer.flow._import_demo_tree", return_value=False):
         run_standalone(args, stdin=StringIO("y\n"), stdout=out)

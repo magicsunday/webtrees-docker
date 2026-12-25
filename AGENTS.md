@@ -67,7 +67,7 @@ qemu emulation; rely on CI for the full matrix.
 | Add a CLI flag | `installer/webtrees_installer/cli.py` + a test in `installer/tests/test_cli.py` |
 | Change rendered compose / env | edit the Jinja template in `installer/webtrees_installer/templates/` + extend `installer/tests/test_render.py` |
 | Touch the dev flow | `installer/webtrees_installer/dev_flow.py` + `installer/tests/test_dev_flow.py` |
-| Touch the standalone flow | `installer/webtrees_installer/flow.py` + `installer/tests/test_flow.py` |
+| Touch the standalone flow | `installer/webtrees_installer/flow.py` (order of the steps), `_byod_validate.py` (checks of the options for the database, the bind paths and reused volumes), `_volumes.py` (Docker volumes) + `installer/tests/test_flow.py` |
 | Update version matrix | `dev/versions.json` |
 
 ## Recent traps to avoid
