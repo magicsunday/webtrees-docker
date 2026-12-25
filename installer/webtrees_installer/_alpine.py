@@ -7,7 +7,7 @@ Two related concerns live here so a future bump only needs one edit:
   compose.yaml the wizard emits.
 * `get_helper_image()` / `HELPER_IMAGE_ENV_VAR` — the override hook
   for the two short-lived wizard helpers (port probe in `ports.py`,
-  admin-password seed in `flow.py`). They run inside the wizard
+  admin-password seed in `_volumes.py`). They run inside the wizard
   process and never touch the rendered compose file, so they can be
   redirected to an already-pulled image (e.g. the installer image
   itself in CI) to dodge Docker Hub's anonymous-pull quota.

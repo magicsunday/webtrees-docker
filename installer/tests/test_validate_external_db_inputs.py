@@ -1,4 +1,4 @@
-"""Tests for flow._validate_external_db_inputs.
+"""Tests for _byod_validate._validate_external_db_inputs.
 
 The validator is the install-time gate that turns operator typos into
 operator-actionable PromptErrors. Every failure mode the helper handles
@@ -12,10 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from webtrees_installer.flow import (
-    StandaloneArgs,
-    _validate_external_db_inputs,
-)
+from webtrees_installer._byod_validate import _validate_external_db_inputs
+from webtrees_installer.flow import StandaloneArgs
 from webtrees_installer.prompts import PromptError
 
 

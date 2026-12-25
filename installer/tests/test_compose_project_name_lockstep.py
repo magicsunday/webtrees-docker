@@ -13,7 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from webtrees_installer.flow import _COMPOSE_PROJECT_NAME_RE, _compose_project_name
+from webtrees_installer._byod_validate import _COMPOSE_PROJECT_NAME_RE
+from webtrees_installer._volumes import _compose_project_name
 from webtrees_installer.prereq import PrereqError
 
 _DERIVATION_BLOCK = re.compile(
