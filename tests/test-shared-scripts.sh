@@ -1330,7 +1330,7 @@ install_sandbox="$stub_dir/sandbox"
 install_data=app/vendor/fisharebest/webtrees/data
 mkdir -p "$install_sandbox/scripts/build" "$install_sandbox/scripts/lib" \
     "$install_sandbox/setup/public" "$install_sandbox/setup/patches" \
-    "$install_sandbox/app/public"
+    "$install_sandbox/app"
 cp scripts/build/install-application.sh scripts/build/composer-install.sh \
     scripts/build/composer-update.sh "$install_sandbox/scripts/build/"
 cp scripts/lib/keep-webtrees-data.sh "$install_sandbox/scripts/lib/"
@@ -1357,6 +1357,17 @@ seed_install_data() {
     touch "$install_sandbox/$install_data/media/kept" \
         "$install_sandbox/$install_data/cache/stale"
 }
+
+run_test \
+    "install-application.sh: a fresh clone gets the front controller" \
+    "cd '$install_sandbox' && ./scripts/build/install-application.sh && test -f app/public/index.php" \
+    0
+
+# An install without the folder left a file with its name.
+run_test \
+    "install-application.sh: a file in place of the public folder is replaced" \
+    "cd '$install_sandbox' && rm -rf app/public && touch app/public && ./scripts/build/install-application.sh && test -f app/public/index.php" \
+    0
 
 # A repeated install into an existing app/ must deliver a patch that was
 # added since the first run to the path the composer manifest names.

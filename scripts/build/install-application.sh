@@ -63,6 +63,10 @@ copy_application_files() {
     fi
     check_lock_file "${manifest}"
 
+    # Without the folder cp would write the front controller to a file named
+    # public, and the web server would not find it.
+    [[ -d "${APP_DIR}/public" ]] || rm -f "${APP_DIR}/public"
+    mkdir -p "${APP_DIR}/public"
     cp -R "${APP_DIR}"/../setup/public/* "${APP_DIR}"/public
     cp -R "${manifest}" "${APP_DIR}/composer.json"
 

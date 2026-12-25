@@ -72,8 +72,9 @@ x-buildbox-base: &buildbox-base
         # System timezone configuration
         - /etc/timezone:/etc/timezone:ro
         - /etc/localtime:/etc/localtime:ro
-        # Mount the project directory
-        - ./:/var/webtrees
+        # Mount the project directory. The installer runs Compose in its own
+        # container, where a relative path names no folder of the host.
+        - ${WORK_DIR:-.}:/var/webtrees
         # Mount SSH and Git configuration
         - ${HOME}/.ssh:/root/.ssh
         - ${HOME}/.gitconfig:/root/.gitconfig:ro

@@ -687,6 +687,28 @@ def test_render_dev_env_writes_work_dir_line(tmp_path: Path, catalog: Catalog) -
     assert f'WORK_DIR="{tmp_path}"' in env
 
 
+def test_render_dev_env_names_the_media_folder_of_the_host(
+    tmp_path: Path, catalog: Catalog,
+) -> None:
+    """Compose in the installer container would resolve a relative path there."""
+    args = _args(work_dir=tmp_path, host_work_dir="/srv/my tree")
+    render_dev_env(args, catalog=catalog, target_dir=tmp_path,
+                   generated_at=datetime(2026, 5, 12, 12, 0, 0))
+
+    env = (tmp_path / ".env").read_text()
+    assert 'MEDIA_DIR="/srv/my tree/persistent/media"\n' in env
+
+
+def test_buildbox_mounts_the_clone_of_the_host(validated_repo_root: Path) -> None:
+    """The installer starts the buildbox from its own container."""
+    services = yaml.safe_load(
+        (validated_repo_root / "compose.development.yaml").read_text()
+    )["services"]
+
+    for name in ("buildbox", "buildbox-root"):
+        assert "${WORK_DIR:-.}:/var/webtrees" in services[name]["volumes"]
+
+
 def test_render_dev_env_quotes_work_dir(tmp_path: Path, catalog: Catalog) -> None:
     """WORK_DIR value is wrapped in double quotes.
 
