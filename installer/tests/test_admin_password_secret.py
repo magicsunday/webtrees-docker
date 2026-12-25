@@ -8,8 +8,8 @@ helper, locking down:
 
 * the project-derived volume name,
 * the password reaches alpine via stdin (never argv, never a temp file),
-* a failing pre-seed cleans up the half-created volume and re-raises
-  as `PrereqError`,
+* a failing pre-seed removes the volume that this run created, keeps one
+  that existed before and re-raises as `PrereqError`,
 * the no-`COMPOSE_PROJECT_NAME` path still surfaces the
   helpful guidance from `_compose_project_name` instead of a
   generic Docker error.
@@ -43,9 +43,8 @@ def test_calls_docker_volume_create_with_project_scoped_name(
     ) as run:
         _write_admin_password_secret(work_dir=Path("/tmp/x"), password="hunter2")
 
-    # First call must be docker volume create against `<project>_secrets`.
-    first = run.call_args_list[0].args[0]
-    assert first == ["docker", "volume", "create", "myproj_secrets"]
+    commands = [call.args[0] for call in run.call_args_list]
+    assert ["docker", "volume", "create", "myproj_secrets"] in commands
 
 
 def test_pipes_password_via_stdin_not_argv(
@@ -59,12 +58,11 @@ def test_pipes_password_via_stdin_not_argv(
     ) as run:
         _write_admin_password_secret(work_dir=Path("/tmp/x"), password=password)
 
-    # Second call writes the secret via alpine; argv must not contain the
-    # password (would leak via `ps` / docker logs), and the input= kwarg
-    # carries it via stdin instead.
-    second = run.call_args_list[1]
-    assert password not in " ".join(second.args[0])
-    assert second.kwargs["input"] == password
+    # The argv of the helper run must not contain the password (would leak
+    # via `ps` / docker logs), the input= kwarg carries it via stdin instead.
+    seed = next(call for call in run.call_args_list if call.args[0][1] == "run")
+    assert password not in " ".join(seed.args[0])
+    assert seed.kwargs["input"] == password
 
 
 def test_pre_seed_failure_cleans_volume_and_raises_prereq_error(
@@ -72,8 +70,6 @@ def test_pre_seed_failure_cleans_volume_and_raises_prereq_error(
 ) -> None:
     monkeypatch.setenv("COMPOSE_PROJECT_NAME", "myproj")
 
-    # First call (volume create) succeeds; second (helper write) fails;
-    # third (rm -f) must run for cleanup.
     cmds_received: list[list[str]] = []
 
     def fake_run(cmd, **kwargs):
@@ -119,6 +115,100 @@ def test_pre_seed_timeout_cleans_volume_and_raises_prereq_error(
     assert any(
         cmd[:4] == ["docker", "volume", "rm", "-f"] for cmd in cmds_received
     )
+
+
+@pytest.mark.parametrize(
+    ("failure", "detail"),
+    [
+        pytest.param(
+            subprocess.CalledProcessError(125, ["docker"], stderr="pull failed"),
+            "pull failed",
+            id="helper-fails",
+        ),
+        pytest.param(
+            subprocess.TimeoutExpired(["docker"], 30.0),
+            "timed out after 30s",
+            id="helper-hangs",
+        ),
+        pytest.param(
+            FileNotFoundError(2, "No such file or directory", "docker"),
+            "No such file or directory (docker)",
+            id="no-docker",
+        ),
+    ],
+)
+def test_pre_seed_failure_keeps_a_volume_that_existed_before(
+    monkeypatch: pytest.MonkeyPatch,
+    failure: Exception,
+    detail: str,
+) -> None:
+    """The volume of an existing installation can hold its database passwords."""
+    monkeypatch.setenv("COMPOSE_PROJECT_NAME", "myproj")
+    cmds_received: list[list[str]] = []
+
+    def fake_run(cmd, **kwargs):
+        cmds_received.append(cmd)
+        if cmd[1:3] == ["volume", "ls"]:
+            return _ok("myproj_database\nmyproj_secrets\n")
+        if cmd[1] == "run":
+            raise failure
+        return _ok()
+
+    with patch("webtrees_installer._volumes.subprocess.run", side_effect=fake_run):
+        with pytest.raises(PrereqError) as exc_info:
+            _write_admin_password_secret(work_dir=Path("/tmp/x"), password="pw")
+
+    assert str(exc_info.value) == (
+        f"failed to pre-seed admin password into myproj_secrets: {detail}\n"
+        "The volume myproj_secrets existed before this run and was kept, "
+        "because it can hold the passwords of an existing database."
+    )
+    assert exc_info.value.__cause__ is failure
+
+    assert not [cmd for cmd in cmds_received if cmd[1:3] == ["volume", "rm"]]
+
+
+def test_pre_seed_failure_removes_its_volume_next_to_a_similar_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The secrets volume of a project named like this one plus a suffix does
+    not count as the volume of this project."""
+    monkeypatch.setenv("COMPOSE_PROJECT_NAME", "myproj")
+    cmds_received: list[list[str]] = []
+
+    def fake_run(cmd, **kwargs):
+        cmds_received.append(cmd)
+        if cmd[1:3] == ["volume", "ls"]:
+            return _ok("myproj_test_secrets\n")
+        if cmd[1] == "run":
+            raise subprocess.CalledProcessError(1, cmd, stderr="helper: ENOSPC")
+        return _ok()
+
+    with patch("webtrees_installer._volumes.subprocess.run", side_effect=fake_run):
+        with pytest.raises(PrereqError, match="helper: ENOSPC"):
+            _write_admin_password_secret(work_dir=Path("/tmp/x"), password="pw")
+
+    assert ["docker", "volume", "rm", "-f", "myproj_secrets"] in cmds_received
+
+
+def test_failed_volume_lookup_stops_before_any_change(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without the answer the run cannot know whether the volume is its own."""
+    monkeypatch.setenv("COMPOSE_PROJECT_NAME", "myproj")
+    cmds_received: list[list[str]] = []
+
+    def fake_run(cmd, **kwargs):
+        cmds_received.append(cmd)
+        if cmd[1:3] == ["volume", "ls"]:
+            raise subprocess.CalledProcessError(1, cmd, stderr="daemon is not running")
+        return _ok()
+
+    with patch("webtrees_installer._volumes.subprocess.run", side_effect=fake_run):
+        with pytest.raises(PrereqError, match="failed to list docker volumes.*daemon is not running"):
+            _write_admin_password_secret(work_dir=Path("/tmp/x"), password="pw")
+
+    assert [cmd[1:3] for cmd in cmds_received] == [["volume", "ls"]]
 
 
 def test_volume_create_failure_raises_prereq_error(
@@ -245,9 +335,8 @@ def test_propagates_project_name_prereq_error(
 def _docker_run_argv(run_mock: MagicMock) -> list[str]:
     """Return the argv of the first `docker run …` call in a recorded mock.
 
-    `_write_admin_password_secret` issues volume-management calls
-    (`docker volume create` and on the failure path `docker volume rm`)
-    alongside the seed itself; only the seed uses `docker run`.
+    `_write_admin_password_secret` also calls `docker volume`. Only the seed
+    uses `docker run`.
     """
     for call in run_mock.call_args_list:
         argv = call.args[0]
