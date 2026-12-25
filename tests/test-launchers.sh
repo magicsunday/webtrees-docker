@@ -381,17 +381,17 @@ check_absent "switch: a derived project name is not printed as a command" 0 0 "C
 
 # Without copies there is no way back, so the old stack keeps running.
 wd=$(unfinished_switch_dir production)
-stub_into "$wd/stub" mktemp 'exit 1'
+stub_into "$wd/stub" mktemp 'echo "mktemp failed" >&2; exit 1'
 out=$(run_switch "$wd" dev) && rc=0 || rc=$?
-check "switch: a folder that cannot be written" "$rc" 1 ""
+check "switch: a folder that cannot be written" "$rc" 1 "mktemp failed"
 out=$(ls -A "$wd")
 check_absent "switch: a folder that cannot be written keeps the old stack" 0 0 "docker.log"
 
 wd=$(unfinished_switch_dir production)
 # shellcheck disable=SC2016  # expansions belong to the generated cp stub
-stub_into "$wd/stub" cp 'if [ "$2" = compose.yaml ]; then exit 1; fi; exec /bin/cp "$@"'
+stub_into "$wd/stub" cp 'if [ "$2" = compose.yaml ]; then echo "cp failed"; exit 1; fi; exec /bin/cp "$@"'
 out=$(run_switch "$wd" dev) && rc=0 || rc=$?
-check "switch: a file that cannot be copied" "$rc" 1 ""
+check "switch: a file that cannot be copied" "$rc" 1 "cp failed"
 out=$(ls -A "$wd")
 check "switch: a file that cannot be copied stays" 0 0 "compose.yaml"
 check_absent "switch: a file that cannot be copied keeps the old stack" 0 0 "docker.log"
@@ -409,7 +409,7 @@ check_absent "switch: no installer run while the old stack may run" 0 0 "install
 wd=$(unfinished_switch_dir development)
 out=$(run_switch "$wd" standalone) && rc=0 || rc=$?
 check_docker_calls "switch: a failed installer leaves no containers of the new mode" \
-    $'docker compose down with old compose\ndocker compose down with new compose'
+    $'docker compose down with old compose\ndocker compose down --remove-orphans with new compose'
 
 # The container of the installer can outlive ./install and would write the new
 # files again, so it stops first.
@@ -421,7 +421,7 @@ stub_into "$wd" install 'echo "new compose" > compose.yaml; echo 4711 > "$INSTAL
 stub_into "$wd/stub" docker 'echo "docker $* with $(head -n 1 compose.yaml)" >> docker.log; [ "$1" != kill ]'
 out=$(run_switch "$wd" standalone) && rc=0 || rc=$?
 check_docker_calls "switch: a failed switch stops the installer before the containers" \
-    $'docker compose down with old compose\ndocker kill 4711 with new compose\ndocker compose down with new compose'
+    $'docker compose down with old compose\ndocker kill 4711 with new compose\ndocker compose down --remove-orphans with new compose'
 
 # The reader ends while the installer runs, as tee does at Ctrl+C.
 wd=$(unfinished_switch_dir development)
@@ -429,7 +429,7 @@ stub_into "$wd" install 'echo "new compose" > compose.yaml; echo installer; slee
 # shellcheck disable=SC2016  # expansions belong to the generated docker stub
 stub_into "$wd/stub" docker 'if grep -q new compose.yaml; then echo stopping; fi; echo "$*" >> docker.log'
 run_switch "$wd" standalone | sed -n '/^installer$/q' || true
-check_docker_calls "switch: a closed pipe does not keep containers of the new mode" $'compose down\ncompose down'
+check_docker_calls "switch: a closed pipe does not keep containers of the new mode" $'compose down\ncompose down --remove-orphans'
 
 # When only the launcher gets a signal, the exit code of the installer decides
 # which files are right.
@@ -494,10 +494,10 @@ out=$("${macos_bash[@]}" -t "$CI_IMAGE_BASH_MACOS" \
 check "install: started in a terminal passes the terminal flags on" "$rc" 0 \
     "docker run --rm --pull=always -it -e WORK_DIR=/webtrees"
 
-out=$("${macos_bash[@]}" -e INSTALLER_CIDFILE="/a b/installer" "$CI_IMAGE_BASH_MACOS" \
+out=$("${macos_bash[@]}" -e INSTALLER_CIDFILE=/ids/installer "$CI_IMAGE_BASH_MACOS" \
     bash -c 'PATH=/stub:$PATH exec bash /launcher' 2>&1) && rc=0 || rc=$?
 check "install: writes the ID of its container into the given file" "$rc" 0 \
-    "docker run --rm --pull=always --cidfile /a b/installer -e WORK_DIR=/webtrees"
+    "docker run --rm --pull=always --cidfile /ids/installer -e WORK_DIR=/webtrees"
 
 # ──────────────────────────────────────────────────────────────────────
 # Summary

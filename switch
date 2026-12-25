@@ -181,8 +181,9 @@ finish_switch() {
         docker kill "$(cat "$INSTALLER_CIDFILE")" >/dev/null 2>&1 || true
     fi
     # Containers of the new mode would keep running without their files. The
-    # output is dropped, because writing to a closed pipe would end the command.
-    docker compose down >/dev/null 2>&1 || running=1
+    # option also covers the container of a docker compose run. The output is
+    # dropped, because writing to a closed pipe would end the command.
+    docker compose down --remove-orphans >/dev/null 2>&1 || running=1
     for file in "${mode_files[@]}"; do
         if [ -f "$kept_files/$file" ]; then
             mv -f "$kept_files/$file" "$file" || lost=1
@@ -190,6 +191,9 @@ finish_switch() {
             rm -f "$file" || lost=1
         fi
     done
+    if [ -n "$running" ]; then
+        echo "The containers could not be stopped, see docker ps." >&2
+    fi
     if [ -n "$lost" ]; then
         echo "The switch to $target mode did not finish, and not all files of the $current mode could be put back. The missing ones are in $kept_files." >&2
         return
@@ -197,9 +201,6 @@ finish_switch() {
     rm -rf "$kept_files"
     {
         echo ""
-        if [ -n "$running" ]; then
-            echo "The containers could not be stopped, see docker ps."
-        fi
         echo "The switch to $target mode did not finish. The files of the $current mode are back in place."
         echo "Start the $current stack again:"
         echo "    ${name_prefix}docker compose up -d"
