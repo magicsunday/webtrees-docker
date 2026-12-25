@@ -292,10 +292,7 @@ of this repo:
 ```bash
 git clone https://github.com/magicsunday/webtrees-docker.git
 cd webtrees-docker
-docker run --rm -it \
-  -v "$PWD:/work" \
-  -v /var/run/docker.sock:/var/run/docker.sock \
-  ghcr.io/magicsunday/webtrees-installer:latest --mode dev
+./install --mode dev
 ```
 
 The dev flow writes a `.env` with the compose chain that bind-mounts
