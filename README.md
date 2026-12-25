@@ -146,8 +146,9 @@ happen to share `standalone` as a default but are orthogonal axes.
 - **`compose.override.yaml`** — your own additions to the stack (e.g. PHP
   limits, custom nginx snippets). See `docs/customizing.md`.
 - **Named volumes** — Docker-managed storage that survives container
-  restarts. Each volume is prefixed with your stack's project name (the
-  directory basename — `webtrees` for the canonical install path), so
+  restarts. Each volume is prefixed with your stack's project name. By
+  default that is the name of the directory in lower case and without
+  characters such as dots, `webtrees` for the canonical install path, so
   your stack has `<project>_database`, `<project>_media`,
   `<project>_app`, `<project>_secrets`.
 - **GHCR** — GitHub Container Registry — where the prebuilt webtrees
@@ -188,8 +189,7 @@ Your current directory after the wizard runs:
 ```
 
 Container data lives in Docker-managed volumes (each prefixed with your
-stack's project name — the directory basename, `webtrees` for the
-canonical install path):
+stack's project name, see above):
 
 ```text
 <project>_database   ~50 MB+   MariaDB data files

@@ -235,11 +235,11 @@ Triggered by an `alpine X.Y available` issue from `check-alpine.yml`.
 
 The canonical pin is the Python constant `ALPINE_BASE_IMAGE` in
 `installer/webtrees_installer/_alpine.py`. Mirror sites are scanned
-by `make ci-alpine-lockstep`, which reads `Dockerfile`,
-`installer/Dockerfile`, `installer/webtrees_installer/`, `Make/`, `docs/`
-and `templates/`. Search for a reference in any other place by hand. The
-list is too large for a single sed sweep, so the procedure is manual with
-the lockstep recipe as guide.
+by `make ci-alpine-lockstep`. The `find` call in
+`scripts/lockstep/check-alpine-pin.sh` names the places that it reads. Search
+for a reference in any other place by hand. The list is too large for a
+single sed sweep, so the procedure is manual with the lockstep recipe as
+guide.
 
 ### 1. Review release notes
 
@@ -263,7 +263,7 @@ sed -i 's/ALPINE_BASE_IMAGE = "alpine:[0-9.]\+"/ALPINE_BASE_IMAGE = "alpine:<new
 make ci-alpine-lockstep
 ```
 
-This lists every literal `alpine:X.Y` reference still on the old pin.
+This lists the `alpine:X.Y` versions in those places that differ from the pin.
 Sed-replace each one. Excluded by policy: `docs/superpowers/` (frozen
 historical specs) and Dockerfile variant tags (`php:8.5-fpm-alpine`,
 `nginx:1.30-alpine` — they follow their parent image's cadence).

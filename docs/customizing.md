@@ -103,6 +103,9 @@ Run the commands in the directory of your `compose.yaml` while the stack is
 running:
 
 ```bash
+# The backups hold private data, so only your own account may read them.
+umask 077
+
 # Database. The command reads the root password from the secrets volume,
 # which is mounted inside the container.
 docker compose exec -T db sh -c \
@@ -112,11 +115,8 @@ docker compose exec -T db sh -c \
 
 # Media files. The archive takes them from the volume that the phpfpm
 # container uses, whatever its name is.
-docker run --rm \
-    --volumes-from "$(docker compose ps -aq phpfpm):ro" \
-    -v "$PWD:/host" \
-    alpine:3.25 \
-    tar -C /var/www/html/data/media -czf "/host/media-$(date +%F).tar.gz" .
+docker compose exec -T phpfpm \
+    tar -C /var/www/html/data/media -czf - . > "media-$(date +%F).tar.gz"
 ```
 
 Look into both files before you rely on them:
@@ -149,28 +149,27 @@ gunzip < backup-2026-05-12.sql.gz \
         'mariadb -uroot -p"$(cat /secrets/mariadb_root_password)" \
             --one-database "$MARIADB_DATABASE"'
 
-# Media
-docker run --rm \
-    --volumes-from "$(docker compose ps -aq phpfpm)" \
-    -v "$PWD:/host" \
-    alpine:3.25 \
-    tar -C /var/www/html/data/media -xzf /host/media-2026-05-12.tar.gz
+# Media. No directory of the host is mounted, so that a link in the media
+# volume cannot lead the files of the archive to the host.
+docker compose run --rm -T --no-deps --entrypoint tar phpfpm \
+    -C /var/www/html/data/media -xzf - < media-2026-05-12.tar.gz
 
 docker compose up -d
 ```
 
 Keep `--one-database`. A dump that was made with `--all-databases` also
 contains the database accounts. Without the option its restore replaces the
-accounts of the stack, and their passwords no longer match the secrets.
+accounts of the stack. When the dump comes from a stack with other secrets,
+the passwords no longer match then.
 
 An early image could set up webtrees without its default rows, see
 [`env-vars.md`](env-vars.md#first-boot-only-semantics). The container start
 adds them once and remembers that outside of the database. After a restore of
-a backup from before that start, let it check again:
+a backup from before that start, let it check again. When the first command
+reports that the file does not exist, there is nothing to do.
 
 ```bash
-docker compose exec phpfpm sh -c \
-    'test ! -f /var/www/html/.webtrees-bootstrapped || : > /var/www/html/.webtrees-bootstrapped'
+docker compose exec phpfpm sed -i d /var/www/html/.webtrees-bootstrapped
 docker compose restart phpfpm
 ```
 
@@ -179,7 +178,7 @@ docker compose restart phpfpm
 A simple cron entry wrapping a shell script keeps things sustainable.
 Drop a `backup.sh` next to your `compose.yaml`. Start it with
 `#!/usr/bin/env bash` and `set -euo pipefail`, so that a failed dump ends the
-script with an error. Then:
+script with an error, and keep the `umask` line. Then:
 
 ```cron
 # Daily at 03:30, prune snapshots older than 14 days
