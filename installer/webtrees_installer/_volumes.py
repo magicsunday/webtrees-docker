@@ -367,6 +367,8 @@ def _write_admin_password_secret(*, work_dir: Path, password: str) -> None:
     shows in the banner is the one the bootstrap hook will use.
     """
     volume = f"{_compose_project_name(work_dir)}_secrets"
+    # Creating a volume that exists succeeds as well, so look before.
+    existed = volume in _list_surviving_volumes(work_dir)
 
     try:
         run_docker(
@@ -414,16 +416,15 @@ def _write_admin_password_secret(*, work_dir: Path, password: str) -> None:
             timeout=_DOCKER_SEED_TIMEOUT_S,
         )
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
-        # Pre-seeding into the volume failed; the volume itself was either
-        # just created or already existed but is now in an indeterminate
-        # state (the helper may have partially written the file). Drop it
-        # so the next run starts clean, then re-raise as PrereqError so the
-        # CLI surfaces a clean message instead of a Python traceback. The
-        # rollback is best-effort: if the daemon is wedged enough that the
-        # seed timed out, the rollback will likely time out too — swallow
-        # that secondary failure (and a missing docker binary / EACCES
-        # via OSError) so the operator gets the ORIGINAL error rather
-        # than a confusing exception from the cleanup path.
+        message = f"failed to pre-seed admin password into {volume}: {_extract_subprocess_detail(exc)}"
+        if existed:
+            # The volume also holds the passwords of the existing database.
+            raise PrereqError(
+                f"{message}\nThe volume {volume} existed before this run and was kept, "
+                "so the database passwords in it are still there."
+            ) from exc
+        # The rollback is best effort. Its own failure must not hide the
+        # original error.
         try:
             run_docker(
                 ["volume", "rm", "-f", volume],
@@ -432,6 +433,4 @@ def _write_admin_password_secret(*, work_dir: Path, password: str) -> None:
             )
         except (subprocess.TimeoutExpired, OSError):
             pass
-        raise PrereqError(
-            f"failed to pre-seed admin password into {volume}: {_extract_subprocess_detail(exc)}"
-        ) from exc
+        raise PrereqError(message) from exc
