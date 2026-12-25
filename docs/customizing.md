@@ -99,56 +99,99 @@ with webtrees stopped or use a consistent SQLite backup. Keep media and
 any separate database in the backup, and test the restore on a disposable
 stack before relying on it. Do not remove the app volume.
 
+Run the commands in the directory of your `compose.yaml` while the stack is
+running:
+
 ```bash
-# Database (single transaction, no table locks). The bundled `db`
-# service authenticates root from /secrets/mariadb_root_password,
-# which is mounted read-only inside the container — so the dump must
-# read the password from there rather than relying on socket auth.
+(
+# The backups hold private data, so only your own account may read them.
+umask 077
+
+# Database. The command reads the root password from the secrets volume,
+# which is mounted inside the container.
 docker compose exec -T db sh -c \
-    'mariadb-dump -uroot -p"$(cat /secrets/mariadb_root_password)" \
-        --all-databases --single-transaction --quick' \
+    'MYSQL_PWD="$(cat /secrets/mariadb_root_password)" mariadb-dump -uroot \
+        --single-transaction --quick "$MARIADB_DATABASE"' \
     | gzip > "backup-$(date +%F).sql.gz"
 
-# Media files (read-only mount, host writes the tarball).
-# Substitute "$(basename "$PWD")_media" for the volume name in any
-# other install directory — compose derives the project from the cwd.
-docker run --rm \
-    -v "$(basename "$PWD")_media:/m:ro" \
-    -v "$PWD:/host" \
-    alpine:3.25 \
-    tar -C /m -czf "/host/media-$(date +%F).tar.gz" .
+# Media files. The archive takes them from the volume that the phpfpm
+# container uses, whatever its name is.
+docker compose exec -T phpfpm \
+    tar -C /var/www/html/data/media -czf - . > "media-$(date +%F).tar.gz"
+)
 ```
 
-Verify the actual volume names in the running stack before copying data.
-A custom Compose project or volume name can differ from the directory
-basename used in the example.
+The wizard also writes a `Makefile` with `make backup` and `make restore`.
+These targets cover the database only.
+
+Look into both files before you rely on them:
+
+```bash
+gunzip < "backup-$(date +%F).sql.gz" | tail -n 1    # "-- Dump completed on ..."
+tar -tzf "media-$(date +%F).tar.gz" | head
+```
+
+A media archive that lists nothing but `./` is empty. Check a script of your
+own that names the volume `$(basename "$PWD")_media`. In a directory with
+capital letters or dots, or with a project name of your own, that is not the
+volume of the stack. Docker then creates an empty one, and the archive holds
+no files although the command reports no error. Older backups can be readable
+for other accounts of the host, `chmod 600` on the files changes that.
 
 ### Restore
 
 These examples restore bundled MariaDB and media only. They do not
-restore the app volume or a SQLite database.
+restore the app volume or a SQLite database. The stack has to exist, so
+start a new one once before you restore into it.
 
 ```bash
-# Database (same secret-file dance as the backup direction)
+# Stop webtrees, so that it does not see a half-imported database. The
+# database has to keep running.
+docker compose stop nginx phpfpm
+
+# Database
 gunzip < backup-2026-05-12.sql.gz \
     | docker compose exec -T db sh -c \
-        'mariadb -uroot -p"$(cat /secrets/mariadb_root_password)"'
+        'MYSQL_PWD="$(cat /secrets/mariadb_root_password)" mariadb -uroot \
+            --one-database "$MARIADB_DATABASE"'
 
-# Media
-docker run --rm \
-    -v "$(basename "$PWD")_media:/m" \
-    -v "$PWD:/host" \
-    alpine:3.25 \
-    sh -c "cd /m && tar -xzf /host/media-2026-05-12.tar.gz"
+# Media. The files keep the user ID that they had in the backup.
+docker compose run --rm -T --no-deps --entrypoint tar phpfpm \
+    --numeric-owner -C /var/www/html/data/media -xzf - < media-2026-05-12.tar.gz
 ```
 
-Bring the stack down before a restore (`docker compose down`) so
-webtrees does not see a half-imported database.
+Start webtrees again when no command reported an error:
+
+```bash
+docker compose up -d
+```
+
+Keep `--one-database`. A dump that was made with `--all-databases` also
+contains the database accounts. Without the option its restore replaces the
+accounts of the stack. When the dump comes from a stack with other secrets,
+the passwords no longer match then.
+
+An early image could set up webtrees without its default rows, see
+[`env-vars.md`](env-vars.md#first-boot-only-semantics). The container start
+adds them once and remembers that outside of the database. After a restore of
+a backup from before that start, let it check again. When the first command
+reports that the file does not exist, there is nothing to do.
+
+```bash
+docker compose exec phpfpm sed -i d /var/www/html/.webtrees-bootstrapped
+docker compose restart phpfpm
+```
+
+This also sets the default privacy rules for new trees back to the values of
+webtrees. If you had changed them, check them in the control panel
+afterwards.
 
 ### Scheduling
 
 A simple cron entry wrapping a shell script keeps things sustainable.
-Drop a `backup.sh` next to your `compose.yaml`, then:
+Drop a `backup.sh` next to your `compose.yaml`. Start it with
+`#!/usr/bin/env bash` and `set -euo pipefail`, so that a failed dump ends the
+script with an error, and put the commands from above below it. Then:
 
 ```cron
 # Daily at 03:30, prune snapshots older than 14 days

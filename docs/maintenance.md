@@ -44,7 +44,8 @@ once a day and look for new upstream releases:
        `gh workflow run build.yml --ref <branch>`. It publishes all
        images of `dev/versions.json` again and moves the tags of the
        line. The CI of the PR pulls the new image, so it can pass only
-       after this build.
+       after this build. Publishing starts no CI, so run the checks that
+       failed before again by hand.
     4. After the merge run `gh workflow run build.yml --ref main` here
        as well.
 
@@ -234,9 +235,11 @@ Triggered by an `alpine X.Y available` issue from `check-alpine.yml`.
 
 The canonical pin is the Python constant `ALPINE_BASE_IMAGE` in
 `installer/webtrees_installer/_alpine.py`. Mirror sites are scanned
-by `make ci-alpine-lockstep` — Dockerfile, compose.\*.yaml, docs,
-Make/scripts. The list is too large for a single sed sweep, so the
-procedure is manual with the lockstep recipe as guide.
+by `make ci-alpine-lockstep`. The `find` call in
+`scripts/lockstep/check-alpine-pin.sh` names the places that it reads. Search
+for a reference in any other place by hand. The list is too large for a
+single sed sweep, so the procedure is manual with the lockstep recipe as
+guide.
 
 ### 1. Review release notes
 
@@ -260,7 +263,7 @@ sed -i 's/ALPINE_BASE_IMAGE = "alpine:[0-9.]\+"/ALPINE_BASE_IMAGE = "alpine:<new
 make ci-alpine-lockstep
 ```
 
-This lists every literal `alpine:X.Y` reference still on the old pin.
+This lists the `alpine:X.Y` versions in those places that differ from the pin.
 Sed-replace each one. Excluded by policy: `docs/superpowers/` (frozen
 historical specs) and Dockerfile variant tags (`php:8.5-fpm-alpine`,
 `nginx:1.30-alpine` — they follow their parent image's cadence).
@@ -373,9 +376,10 @@ bump is a manual PR:
 1. Change `ARG NODE_VERSION` at the top of the `Dockerfile`, and
    `CI_IMAGE_NODE` in `Make/images.mk` and `scripts/lib/images.env`.
 2. Build the image on your machine with
-   `docker build --target module-base --build-arg PHP_VERSION=<minor> -t module-base:test .`,
+   `docker build --pull --target module-base --build-arg PHP_VERSION=<minor> -t module-base:test .`,
    where `<minor>` is the newest one in `dev/php-versions.json`. Build the
-   buildbox with `make build`.
+   buildbox with `make build`, which needs `compose.development.yaml` in the
+   `COMPOSE_FILE` of your `.env`.
 3. Run the bundle build and the language pipeline in a fresh clone of each
    module that uses the image. `npm ci` also builds the bundle. `.git` is
    read-only, because a git command on the host runs programs that the
@@ -394,8 +398,10 @@ bump is a manual PR:
 4. After the merge, start `gh workflow run build.yml --ref main`. It
    publishes all images, among them the tags of the new Node major. The
    tags of the previous major stay on their last build.
-5. Repeat step 3 with the published image, because it can hold newer
-   packages than your build.
+5. Wait for the build to finish and repeat step 3 with the published image,
+   because it can hold newer packages than your build. Put
+   `ghcr.io/magicsunday/webtrees-docker-module-base:node<N>` in the place of
+   `module-base:test` and add `--pull=always` to `docker run`.
 6. Move the modules to the new tag and its digest, and the default of
    `node-image` in the shared workflows of `magicsunday/.github` as well.
    A module can also pass a plain Node image as `node-image`. Raise its

@@ -51,8 +51,10 @@ Two parallel image tracks are published:
 Pin a specific PHP minor with a fully-qualified tag — e.g.
 `ghcr.io/magicsunday/webtrees-php:2.1.27-php8.4` or
 `ghcr.io/magicsunday/webtrees-php:2.2.7-php8.5`. The line aliases
-(`latest`, `2`, `2.1`, `2.2`) follow the rolling top PHP entry of their
-line; pin a numeric tag if you need build determinism.
+(`latest`, `2`, `2.1`, `2.2`) belong to one PHP minor of their line, the row
+that names them in [`dev/versions.json`](../dev/versions.json). It can be
+older than the newest minor in the table. Pin a numeric tag if you need build
+determinism.
 
 The 2.1 line is set up in the browser only. The headless bootstrap
 (`WT_ADMIN_USER`) and the SMTP variables (`WT_SMTP_*`) need 2.2 or

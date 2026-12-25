@@ -195,6 +195,11 @@ for example because a newer webtrees release already contains the change.
 the manifest no longer accepts. Follow
 [Updating an older instance](#updating-an-older-instance) then.
 
+`make install` replaces `app/composer.json` and `app/patches` with the files of
+`setup/`. Run it for the first installation only. Once you have required a
+module or added an entry of your own, use `make composer-install`, because
+another `make install` drops them from the manifest.
+
 ### `make ci-test`
 
 `make ci-test` is the local way to run the checks that the `ci-test`
