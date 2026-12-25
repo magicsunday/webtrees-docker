@@ -219,7 +219,7 @@ switch_dev_flags() {
     : > "$wd/compose.yaml"
     : > "$wd/Dockerfile"   # dev mode requires a webtrees-docker clone
     stub_into "$wd/stub" docker ':'
-    # The launcher calls ./install (relative); the exec'd stub prints flags.
+    # The launcher calls ./install by its relative path, the stub prints the flags.
     stub_into "$wd" install 'echo "$*"'
     (cd "$wd" && PATH="$wd/stub:$PATH" "$repo_root/switch" dev 2>&1)
 }
@@ -283,6 +283,150 @@ out=$(cd "$wd" && PATH="$wd/stub:$PATH" "$repo_root/switch" standalone 2>&1) && 
 check "switch: trailing-space ENVIRONMENT marker still detected as dev" "$rc" 0 "switched="
 check_absent "switch: trailing-space marker not misread as already-standalone" 0 0 \
     "Already in standalone mode"
+
+# ──────────────────────────────────────────────────────────────────────
+# switch: a switch that does not finish
+# ──────────────────────────────────────────────────────────────────────
+
+# Create a work dir with the files of the mode given as value of ENVIRONMENT.
+# The ./install stub replaces them like the installer and ends with the code
+# in install-rc.
+unfinished_switch_dir() {
+    local environment=$1 wd
+    wd=$(new_workdir)
+    printf 'ENVIRONMENT=%s\nAPP_PORT=28080\n' "$environment" > "$wd/.env"
+    echo "old compose" > "$wd/compose.yaml"
+    echo "old makefile" > "$wd/Makefile"
+    : > "$wd/Dockerfile"
+    echo 4 > "$wd/install-rc"
+    # shellcheck disable=SC2016  # expansions belong to the generated docker stub
+    stub_into "$wd/stub" docker 'echo "docker $* with $(head -n 1 compose.yaml)"'
+    # shellcheck disable=SC2016  # expansions belong to the generated install stub
+    stub_into "$wd" install '
+        echo "install $*"
+        case "$*" in
+            *"--mode dev"*) echo "ENVIRONMENT=development" > .env ;;
+            *) echo "APP_PORT=28080" > .env; echo "new compose" > compose.yaml; echo "new makefile" > Makefile ;;
+        esac
+        exit "$(cat install-rc)"'
+    printf '%s\n' "$wd"
+}
+
+run_switch() {
+    local wd=$1
+    shift
+    (cd "$wd" && PATH="$wd/stub:$PATH" COMPOSE_PROJECT_NAME=Family "$repo_root/switch" "$@" 2>&1)
+}
+
+# The copies hold the passwords of .env.
+check_no_copies() {
+    local name=$1 wd=$2 copies
+    copies=$(find "$wd" -name '.env.switch.*')
+    if [ -n "$copies" ]; then
+        ko "$name" "$copies"
+    else
+        ok "$name"
+    fi
+}
+
+for modes in "production dev standalone" "development standalone dev"; do
+    read -r environment target current <<<"$modes"
+    new_files=("ENVIRONMENT=development" "old compose" "old makefile")
+    if [ "$target" = standalone ]; then
+        new_files=("APP_PORT=28080" "new compose" "new makefile")
+    fi
+    wd=$(unfinished_switch_dir "$environment")
+    out=$(run_switch "$wd" "$target") && rc=0 || rc=$?
+    check "switch $target: a failed installer names the way back and the way on" "$rc" 4 \
+        "The switch to $target mode did not finish." \
+        "    COMPOSE_PROJECT_NAME=family docker compose up -d" \
+        "    COMPOSE_PROJECT_NAME=family ./switch $target"
+    out=$(cat "$wd/.env" "$wd/compose.yaml" "$wd/Makefile")
+    check "switch $target: a failed installer leaves the files of the $current mode" 0 0 \
+        "ENVIRONMENT=$environment" "old compose" "old makefile"
+    check_no_copies "switch $target: a failed switch leaves no copies" "$wd"
+
+    echo 0 > "$wd/install-rc"
+    out=$(run_switch "$wd" "$target") && rc=0 || rc=$?
+    check "switch $target: a second call after a failed one runs the installer" "$rc" 0 "install --"
+    if [ "$(grep '^docker ' <<<"$out")" = "docker compose down with old compose" ]; then
+        ok "switch $target: a finished switch only stops the old stack and keeps its volumes"
+    else
+        ko "switch $target: a finished switch only stops the old stack and keeps its volumes" "$out"
+    fi
+    check_no_copies "switch $target: a finished switch leaves no copies" "$wd"
+    check_absent "switch $target: a finished switch prints no way back" 0 0 "did not finish"
+    out=$(cat "$wd/.env" "$wd/compose.yaml" "$wd/Makefile")
+    check "switch $target: a finished switch keeps the new files" 0 0 "${new_files[@]}"
+done
+
+# Without a file beforehand there is none to put back, and an .env of the dev
+# mode that stays would make the next call end with "nothing to do".
+wd=$(unfinished_switch_dir production)
+rm "$wd/.env"
+out=$(run_switch "$wd" dev) && rc=0 || rc=$?
+check "switch: a failed installer without an .env beforehand" "$rc" 4 "did not finish"
+if [ -e "$wd/.env" ]; then
+    ko "switch: a failed installer leaves no new .env" "$(cat "$wd/.env")"
+else
+    ok "switch: a failed installer leaves no new .env"
+fi
+
+# A name that nobody set is left out, because the compose.yaml of the dev mode
+# can name another project than the folder does.
+wd=$(unfinished_switch_dir production)
+out=$(cd "$wd" && unset COMPOSE_PROJECT_NAME && PATH="$wd/stub:$PATH" "$repo_root/switch" dev 2>&1) && rc=0 || rc=$?
+check "switch: a failed switch without a project name" "$rc" 4 "    docker compose up -d" "    ./switch dev"
+check_absent "switch: a derived project name is not printed as a command" 0 0 "COMPOSE_PROJECT_NAME="
+
+# Without copies there is no way back, so the old stack keeps running.
+wd=$(unfinished_switch_dir production)
+stub_into "$wd/stub" mktemp 'exit 1'
+out=$(run_switch "$wd" dev) && rc=0 || rc=$?
+check_absent "switch: a folder that cannot be written keeps the old stack" "$rc" 1 "docker compose down"
+
+# A stack that cannot be stopped ends the switch before the installer.
+wd=$(unfinished_switch_dir production)
+stub_into "$wd/stub" docker 'exit 1'
+out=$(run_switch "$wd" dev) && rc=0 || rc=$?
+check "switch: a stack that does not stop" "$rc" 1 "did not finish"
+check_absent "switch: no installer run while the old stack may run" 0 0 "install --"
+
+# The installer can have started containers before it failed. They stop with
+# the files that describe them, and the volumes stay.
+wd=$(unfinished_switch_dir development)
+out=$(run_switch "$wd" standalone) && rc=0 || rc=$?
+if [ "$(grep '^docker ' <<<"$out")" = $'docker compose down with old compose\ndocker compose down with new compose' ]; then
+    ok "switch: a failed installer leaves no containers of the new mode"
+else
+    ko "switch: a failed installer leaves no containers of the new mode" "$out"
+fi
+
+# A signal can reach the launcher alone or the installer as well. The exit code
+# of the installer decides which files are right.
+for signal in HUP INT TERM; do
+    wd=$(unfinished_switch_dir production)
+    stub_into "$wd" install "echo ENVIRONMENT=development > .env; kill -$signal \"\$PPID\"; sleep 1; exit 4"
+    out=$(run_switch "$wd" dev) && rc=0 || rc=$?
+    check "switch: $signal and a failed installer" "$rc" 4 "did not finish"
+    out=$(cat "$wd/.env")
+    check "switch: $signal and a failed installer leave the old .env" 0 0 "ENVIRONMENT=production"
+
+    wd=$(unfinished_switch_dir production)
+    stub_into "$wd" install "echo ENVIRONMENT=development > .env; kill -$signal \"\$PPID\"; sleep 1"
+    out=$(run_switch "$wd" dev) && rc=0 || rc=$?
+    check_absent "switch: $signal and a finished installer" "$rc" 0 "did not finish"
+    out=$(cat "$wd/.env")
+    check "switch: $signal and a finished installer keep the new .env" 0 0 "ENVIRONMENT=development"
+done
+
+# A copy that cannot be put back is the only one of its kind.
+wd=$(unfinished_switch_dir production)
+stub_into "$wd/stub" mv 'exit 1'
+out=$(run_switch "$wd" dev) && rc=0 || rc=$?
+check "switch: files that cannot be put back" "$rc" 4 "The missing ones are in ./.env.switch."
+out=$(cat "$wd"/.env.switch.*/.env)
+check "switch: a copy that cannot be put back stays" 0 0 "ENVIRONMENT=production"
 
 # ──────────────────────────────────────────────────────────────────────
 # install: runs under the bash version of macOS
