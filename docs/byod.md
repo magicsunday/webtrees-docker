@@ -113,7 +113,8 @@ After the setup it uses the connection and TLS settings of
 
 A server can lock an account or ban a host after refused logins, for example
 with `max_password_errors` in MariaDB or with a tool that reads its log. The
-health check runs all the time, so its refused logins can trigger such a lock:
+health check runs all the time, so its refused logins can trigger such a
+lock. To avoid that:
 
 - Before the setup, exempt the user `webtrees-healthcheck` from a ban rule. If
   a rule knows addresses only, exempt your Docker host until the setup is done.

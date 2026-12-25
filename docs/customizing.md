@@ -103,13 +103,14 @@ Run the commands in the directory of your `compose.yaml` while the stack is
 running:
 
 ```bash
+(
 # The backups hold private data, so only your own account may read them.
 umask 077
 
 # Database. The command reads the root password from the secrets volume,
 # which is mounted inside the container.
 docker compose exec -T db sh -c \
-    'mariadb-dump -uroot -p"$(cat /secrets/mariadb_root_password)" \
+    'MYSQL_PWD="$(cat /secrets/mariadb_root_password)" mariadb-dump -uroot \
         --single-transaction --quick "$MARIADB_DATABASE"' \
     | gzip > "backup-$(date +%F).sql.gz"
 
@@ -117,7 +118,11 @@ docker compose exec -T db sh -c \
 # container uses, whatever its name is.
 docker compose exec -T phpfpm \
     tar -C /var/www/html/data/media -czf - . > "media-$(date +%F).tar.gz"
+)
 ```
+
+The wizard also writes a `Makefile` with `make backup` and `make restore`.
+These targets cover the database only.
 
 Look into both files before you rely on them:
 
@@ -130,7 +135,8 @@ A media archive that lists nothing but `./` is empty. Check a script of your
 own that names the volume `$(basename "$PWD")_media`. In a directory with
 capital letters or dots, or with a project name of your own, that is not the
 volume of the stack. Docker then creates an empty one, and the archive holds
-no files although the command reports no error.
+no files although the command reports no error. Older backups can be readable
+for other accounts of the host, `chmod 600` on the files changes that.
 
 ### Restore
 
@@ -146,14 +152,17 @@ docker compose stop nginx phpfpm
 # Database
 gunzip < backup-2026-05-12.sql.gz \
     | docker compose exec -T db sh -c \
-        'mariadb -uroot -p"$(cat /secrets/mariadb_root_password)" \
+        'MYSQL_PWD="$(cat /secrets/mariadb_root_password)" mariadb -uroot \
             --one-database "$MARIADB_DATABASE"'
 
-# Media. No directory of the host is mounted, so that a link in the media
-# volume cannot lead the files of the archive to the host.
+# Media. The files keep the user ID that they had in the backup.
 docker compose run --rm -T --no-deps --entrypoint tar phpfpm \
-    -C /var/www/html/data/media -xzf - < media-2026-05-12.tar.gz
+    --numeric-owner -C /var/www/html/data/media -xzf - < media-2026-05-12.tar.gz
+```
 
+Start webtrees again when no command reported an error:
+
+```bash
 docker compose up -d
 ```
 
@@ -173,12 +182,16 @@ docker compose exec phpfpm sed -i d /var/www/html/.webtrees-bootstrapped
 docker compose restart phpfpm
 ```
 
+This also sets the default privacy rules for new trees back to the values of
+webtrees. If you had changed them, check them in the control panel
+afterwards.
+
 ### Scheduling
 
 A simple cron entry wrapping a shell script keeps things sustainable.
 Drop a `backup.sh` next to your `compose.yaml`. Start it with
 `#!/usr/bin/env bash` and `set -euo pipefail`, so that a failed dump ends the
-script with an error, and keep the `umask` line. Then:
+script with an error, and put the commands from above below it. Then:
 
 ```cron
 # Daily at 03:30, prune snapshots older than 14 days

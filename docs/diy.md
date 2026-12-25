@@ -195,7 +195,8 @@ What the `phpfpm` entrypoint actually does on each boot, in order
    creation.
 3. **Default rows** (gated on an empty marker file
    `/var/www/html/.webtrees-bootstrapped`, which the headless
-   bootstrap of an early image left): add the default rows of
+   bootstrap of an early image left, or which you emptied after a
+   [restore](customizing.md#restore)): add the default rows of
    webtrees once. See the marker section of
    [`env-vars.md`](env-vars.md).
 4. **SMTP rows** (gated on `WT_SMTP_HOST` being set, AND on
