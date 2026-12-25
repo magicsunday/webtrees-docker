@@ -353,6 +353,7 @@ installer_args=(
 # not abort the launcher (mirrors the HOST_LAN_IP guard above).
 helper_image="${WEBTREES_HELPER_IMAGE:-$INSTALLER_IMAGE}"
 exec docker run --rm --pull=always ${tty_flags[@]+"${tty_flags[@]}"} \
+    ${INSTALLER_CIDFILE:+--cidfile "$INSTALLER_CIDFILE"} \
     -e WORK_DIR="$PWD" \
     -e COMPOSE_PROJECT_NAME \
     -e HOST_LAN_IP \

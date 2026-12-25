@@ -300,7 +300,7 @@ unfinished_switch_dir() {
     : > "$wd/Dockerfile"
     echo 4 > "$wd/install-rc"
     # shellcheck disable=SC2016  # expansions belong to the generated docker stub
-    stub_into "$wd/stub" docker 'echo "docker $* with $(head -n 1 compose.yaml)"'
+    stub_into "$wd/stub" docker 'echo "docker $* with $(head -n 1 compose.yaml)" >> docker.log'
     # shellcheck disable=SC2016  # expansions belong to the generated install stub
     stub_into "$wd" install '
         echo "install $*"
@@ -318,15 +318,20 @@ run_switch() {
     (cd "$wd" && PATH="$wd/stub:$PATH" COMPOSE_PROJECT_NAME=Family "$repo_root/switch" "$@" 2>&1)
 }
 
+check_docker_calls() {
+    local name=$1 expected=$2
+    out=$(cat "$wd/docker.log")
+    if [ "$out" = "$expected" ]; then
+        ok "$name"
+    else
+        ko "$name" "$out"
+    fi
+}
+
 # The copies hold the passwords of .env.
 check_no_copies() {
-    local name=$1 wd=$2 copies
-    copies=$(find "$wd" -name '.env.switch.*')
-    if [ -n "$copies" ]; then
-        ko "$name" "$copies"
-    else
-        ok "$name"
-    fi
+    out=$(ls -A "$2")
+    check_absent "$1" 0 0 ".env.switch."
 }
 
 for modes in "production dev standalone" "development standalone dev"; do
@@ -347,17 +352,15 @@ for modes in "production dev standalone" "development standalone dev"; do
     check_no_copies "switch $target: a failed switch leaves no copies" "$wd"
 
     echo 0 > "$wd/install-rc"
+    : > "$wd/docker.log"
     out=$(run_switch "$wd" "$target") && rc=0 || rc=$?
     check "switch $target: a second call after a failed one runs the installer" "$rc" 0 "install --"
-    if [ "$(grep '^docker ' <<<"$out")" = "docker compose down with old compose" ]; then
-        ok "switch $target: a finished switch only stops the old stack and keeps its volumes"
-    else
-        ko "switch $target: a finished switch only stops the old stack and keeps its volumes" "$out"
-    fi
-    check_no_copies "switch $target: a finished switch leaves no copies" "$wd"
     check_absent "switch $target: a finished switch prints no way back" 0 0 "did not finish"
     out=$(cat "$wd/.env" "$wd/compose.yaml" "$wd/Makefile")
     check "switch $target: a finished switch keeps the new files" 0 0 "${new_files[@]}"
+    check_docker_calls "switch $target: a finished switch only stops the old stack and keeps its volumes" \
+        "docker compose down with old compose"
+    check_no_copies "switch $target: a finished switch leaves no copies" "$wd"
 done
 
 # Without a file beforehand there is none to put back, and an .env of the dev
@@ -366,11 +369,8 @@ wd=$(unfinished_switch_dir production)
 rm "$wd/.env"
 out=$(run_switch "$wd" dev) && rc=0 || rc=$?
 check "switch: a failed installer without an .env beforehand" "$rc" 4 "did not finish"
-if [ -e "$wd/.env" ]; then
-    ko "switch: a failed installer leaves no new .env" "$(cat "$wd/.env")"
-else
-    ok "switch: a failed installer leaves no new .env"
-fi
+out=$(ls -A "$wd")
+check_absent "switch: a failed installer leaves no new .env" 0 0 ".env"
 
 # A name that nobody set is left out, because the compose.yaml of the dev mode
 # can name another project than the folder does.
@@ -383,27 +383,56 @@ check_absent "switch: a derived project name is not printed as a command" 0 0 "C
 wd=$(unfinished_switch_dir production)
 stub_into "$wd/stub" mktemp 'exit 1'
 out=$(run_switch "$wd" dev) && rc=0 || rc=$?
-check_absent "switch: a folder that cannot be written keeps the old stack" "$rc" 1 "docker compose down"
+check "switch: a folder that cannot be written" "$rc" 1 ""
+out=$(ls -A "$wd")
+check_absent "switch: a folder that cannot be written keeps the old stack" 0 0 "docker.log"
+
+wd=$(unfinished_switch_dir production)
+# shellcheck disable=SC2016  # expansions belong to the generated cp stub
+stub_into "$wd/stub" cp 'if [ "$2" = compose.yaml ]; then exit 1; fi; exec /bin/cp "$@"'
+out=$(run_switch "$wd" dev) && rc=0 || rc=$?
+check "switch: a file that cannot be copied" "$rc" 1 ""
+out=$(ls -A "$wd")
+check "switch: a file that cannot be copied stays" 0 0 "compose.yaml"
+check_absent "switch: a file that cannot be copied keeps the old stack" 0 0 "docker.log"
+check_no_copies "switch: a file that cannot be copied leaves no copies" "$wd"
 
 # A stack that cannot be stopped ends the switch before the installer.
 wd=$(unfinished_switch_dir production)
 stub_into "$wd/stub" docker 'exit 1'
 out=$(run_switch "$wd" dev) && rc=0 || rc=$?
-check "switch: a stack that does not stop" "$rc" 1 "did not finish"
+check "switch: a stack that does not stop" "$rc" 1 "did not finish" "The containers could not be stopped"
 check_absent "switch: no installer run while the old stack may run" 0 0 "install --"
 
 # The installer can have started containers before it failed. They stop with
 # the files that describe them, and the volumes stay.
 wd=$(unfinished_switch_dir development)
 out=$(run_switch "$wd" standalone) && rc=0 || rc=$?
-if [ "$(grep '^docker ' <<<"$out")" = $'docker compose down with old compose\ndocker compose down with new compose' ]; then
-    ok "switch: a failed installer leaves no containers of the new mode"
-else
-    ko "switch: a failed installer leaves no containers of the new mode" "$out"
-fi
+check_docker_calls "switch: a failed installer leaves no containers of the new mode" \
+    $'docker compose down with old compose\ndocker compose down with new compose'
 
-# A signal can reach the launcher alone or the installer as well. The exit code
-# of the installer decides which files are right.
+# The container of the installer can outlive ./install and would write the new
+# files again, so it stops first.
+wd=$(unfinished_switch_dir development)
+# shellcheck disable=SC2016  # expansions belong to the generated install stub
+stub_into "$wd" install 'echo "new compose" > compose.yaml; echo 4711 > "$INSTALLER_CIDFILE"; exit 1'
+# The kill fails when the container has already ended.
+# shellcheck disable=SC2016  # expansions belong to the generated docker stub
+stub_into "$wd/stub" docker 'echo "docker $* with $(head -n 1 compose.yaml)" >> docker.log; [ "$1" != kill ]'
+out=$(run_switch "$wd" standalone) && rc=0 || rc=$?
+check_docker_calls "switch: a failed switch stops the installer before the containers" \
+    $'docker compose down with old compose\ndocker kill 4711 with new compose\ndocker compose down with new compose'
+
+# The reader ends while the installer runs, as tee does at Ctrl+C.
+wd=$(unfinished_switch_dir development)
+stub_into "$wd" install 'echo "new compose" > compose.yaml; echo installer; sleep 1; exit 4'
+# shellcheck disable=SC2016  # expansions belong to the generated docker stub
+stub_into "$wd/stub" docker 'if grep -q new compose.yaml; then echo stopping; fi; echo "$*" >> docker.log'
+run_switch "$wd" standalone | sed -n '/^installer$/q' || true
+check_docker_calls "switch: a closed pipe does not keep containers of the new mode" $'compose down\ncompose down'
+
+# When only the launcher gets a signal, the exit code of the installer decides
+# which files are right.
 for signal in HUP INT TERM; do
     wd=$(unfinished_switch_dir production)
     stub_into "$wd" install "echo ENVIRONMENT=development > .env; kill -$signal \"\$PPID\"; sleep 1; exit 4"
@@ -419,6 +448,18 @@ for signal in HUP INT TERM; do
     out=$(cat "$wd/.env")
     check "switch: $signal and a finished installer keep the new .env" 0 0 "ENVIRONMENT=development"
 done
+
+# Ctrl+C also ends the installer. A second one must not stop the clean-up.
+wd=$(unfinished_switch_dir production)
+# shellcheck disable=SC2016  # expansions belong to the generated install stub
+stub_into "$wd" install 'echo ENVIRONMENT=development > .env; kill -INT $$; exit 0'
+# shellcheck disable=SC2016  # expansions belong to the generated docker stub
+stub_into "$wd/stub" docker 'if grep -q development .env; then kill -INT "$PPID" "$$"; fi'
+out=$(run_switch "$wd" dev) && rc=0 || rc=$?
+check "switch: Ctrl+C during the installer and the clean-up" "$rc" 130 "did not finish"
+out=$(cat "$wd/.env")
+check "switch: Ctrl+C leaves the old .env" 0 0 "ENVIRONMENT=production"
+check_no_copies "switch: Ctrl+C leaves no copies" "$wd"
 
 # A copy that cannot be put back is the only one of its kind.
 wd=$(unfinished_switch_dir production)
@@ -452,6 +493,11 @@ out=$("${macos_bash[@]}" -t "$CI_IMAGE_BASH_MACOS" \
     bash -c 'PATH=/stub:$PATH exec bash /launcher' 2>&1) && rc=0 || rc=$?
 check "install: started in a terminal passes the terminal flags on" "$rc" 0 \
     "docker run --rm --pull=always -it -e WORK_DIR=/webtrees"
+
+out=$("${macos_bash[@]}" -e INSTALLER_CIDFILE="/a b/installer" "$CI_IMAGE_BASH_MACOS" \
+    bash -c 'PATH=/stub:$PATH exec bash /launcher' 2>&1) && rc=0 || rc=$?
+check "install: writes the ID of its container into the given file" "$rc" 0 \
+    "docker run --rm --pull=always --cidfile /a b/installer -e WORK_DIR=/webtrees"
 
 # ──────────────────────────────────────────────────────────────────────
 # Summary

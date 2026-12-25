@@ -159,20 +159,30 @@ done
 
 finished=""
 
+# The launcher writes the ID of the installer container into this file.
+INSTALLER_CIDFILE="$kept_files/installer"
+export INSTALLER_CIDFILE
+
 run_installer() {
     ./install "$@"
     finished=1
 }
 
 finish_switch() {
-    local file lost=""
+    local file lost="" running=""
     if [ -n "$finished" ]; then
         rm -rf "$kept_files"
         return
     fi
 
-    # Containers of the new mode would keep running without their files.
-    docker compose down || true
+    # ./install can end before its container does, for example when the terminal
+    # closes. That container would write the files of the new mode again.
+    if [ -f "$INSTALLER_CIDFILE" ]; then
+        docker kill "$(cat "$INSTALLER_CIDFILE")" >/dev/null 2>&1 || true
+    fi
+    # Containers of the new mode would keep running without their files. The
+    # output is dropped, because writing to a closed pipe would end the command.
+    docker compose down >/dev/null 2>&1 || running=1
     for file in "${mode_files[@]}"; do
         if [ -f "$kept_files/$file" ]; then
             mv -f "$kept_files/$file" "$file" || lost=1
@@ -187,6 +197,9 @@ finish_switch() {
     rm -rf "$kept_files"
     {
         echo ""
+        if [ -n "$running" ]; then
+            echo "The containers could not be stopped, see docker ps."
+        fi
         echo "The switch to $target mode did not finish. The files of the $current mode are back in place."
         echo "Start the $current stack again:"
         echo "    ${name_prefix}docker compose up -d"
@@ -197,6 +210,7 @@ finish_switch() {
 trap finish_switch EXIT
 # Only the exit code of a step tells whether it finished. A signal that ends the
 # launcher at once would put the files back while the installer still writes.
+# The action is not empty, because the installer would inherit an ignored signal.
 trap : HUP INT TERM
 
 if [ -f compose.yaml ]; then
