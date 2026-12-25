@@ -50,7 +50,8 @@ mode works on the folders `./app` and `./persistent`. A switch back finds
 the data of that mode again. The launcher keeps the `.env` of the dev mode
 as `.env.dev` and takes the database credentials and the port of phpMyAdmin
 from it. Copy other values that you had changed there, for example
-`MEDIA_DIR` or the settings of an external database, back by hand.
+`MEDIA_DIR`, `DEV_DOMAIN` or the settings of an external database, back by
+hand.
 
 A standalone installation that an older launcher started in a clone can run
 on the folders `./app` and `./persistent` as well. `./switch dev` says so. Copy
@@ -58,8 +59,19 @@ these folders before you work in the dev mode if you need the data of the
 installation, because the next switch to the standalone mode starts with empty
 volumes.
 
-Switching INTO dev mode requires a git clone of this repo in the
-current directory. The `switch` launcher refuses otherwise. It puts the
+Switching INTO dev mode requires an up-to-date git clone of this repo in the
+current directory. The `switch` launcher refuses otherwise. In an older clone
+the dev mode would use the volumes of the standalone installation. Update such
+a clone before the switch:
+
+```bash
+docker compose down
+git checkout HEAD -- compose.yaml Makefile
+git pull
+./switch dev
+```
+
+The data of the installation stays in its volumes. The launcher puts the
 committed `compose.yaml` and `Makefile` back in place of the ones that the
 standalone mode wrote. Changes that you made to the written files are lost.
 If the clone is already in dev mode but still has the written files, `./switch

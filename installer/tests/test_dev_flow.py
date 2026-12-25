@@ -1000,7 +1000,7 @@ def test_run_dev_refuses_the_compose_file_of_the_standalone_mode(
     )
     env_before = (tmp_path / ".env").read_text()
 
-    with pytest.raises(PrereqError, match=r"Run \./switch dev"):
+    with pytest.raises(PrereqError, match=r"Run \./switch dev.*An older clone has to be updated"):
         run_dev(_args(work_dir=tmp_path), stdin=StringIO(), stdout=StringIO())
 
     assert (tmp_path / ".env").read_text() == env_before

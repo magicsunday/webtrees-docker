@@ -215,8 +215,8 @@ def _refuse_standalone_compose(work_dir: Path) -> None:
         raise PrereqError(
             "compose.yaml belongs to a standalone installation, and dev mode needs "
             "the file of the repository. Run ./switch dev, which stops the "
-            "stack and puts the file back. A clone that is not up to date needs "
-            "the switch launcher of the main branch, see docs/upgrade.md."
+            "stack and puts the file back. An older clone has to be updated first, "
+            "see docs/upgrade.md."
         )
 
 

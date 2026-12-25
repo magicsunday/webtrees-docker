@@ -7,9 +7,9 @@
 #
 # Toggles between standalone (production self-host) and dev (module
 # maintainer) modes. Reads the existing `.env` to detect the current
-# mode and to keep the port, the edition and the dev domain. The database
-# credentials and the port of phpMyAdmin come from `.env.dev` when that
-# file exists. Refuses to enter dev mode if the cwd is not a clone of
+# mode and to keep the port and the edition. The database credentials and
+# the port of phpMyAdmin come from `.env.dev` when that file exists.
+# Refuses to enter dev mode if the cwd is not an up-to-date clone of
 # webtrees-docker.
 
 set -o errexit -o nounset -o pipefail
@@ -93,6 +93,22 @@ if [ "$target" = "dev" ] && [ ! -f Dockerfile ]; then
     echo "directory has no Dockerfile. Clone the repo first:" >&2
     echo "    git clone https://github.com/magicsunday/webtrees-docker.git" >&2
     echo "    cd webtrees-docker && ./switch dev" >&2
+    exit 1
+fi
+
+# In an older clone the volumes of the dev mode have the names of the standalone
+# mode, so the dev stack would run on the data of the installation.
+if [ "$target" = "dev" ] && ! grep -qF '.dev_app' compose.development.yaml; then
+    {
+        echo "This clone is too old for the switch. Its dev mode would use the volumes of"
+        echo "the standalone installation. Update the clone first:"
+        echo "    ${name_prefix}docker compose down"
+        echo "    git checkout HEAD -- compose.yaml Makefile"
+        echo "    git pull"
+        echo "    ${name_prefix}./switch dev"
+        echo "The data of the installation stays in its volumes. Changes that you made to"
+        echo "the compose.yaml and the Makefile are lost."
+    } >&2
     exit 1
 fi
 
@@ -194,7 +210,14 @@ if [ "$target" = "standalone" ]; then
         echo /work/persistent/media
         docker compose config \
             | sed -nE "s/^ +device: (\"(.*)\"|'(.*)'|(.*))\$/\\2\\3\\4/p"
-    )
+    ) || {
+        echo "Compose cannot read the files of the dev mode, see the message above. If a" >&2
+        echo "failed switch left the files of the standalone mode here, put the committed" >&2
+        echo "ones back and repeat the switch:" >&2
+        echo "    git checkout HEAD -- compose.yaml Makefile" >&2
+        echo "    ${name_prefix}./switch standalone" >&2
+        exit 1
+    }
 fi
 
 finished=""
@@ -263,21 +286,32 @@ trap finish_switch EXIT
 # The action is not empty, because the installer would inherit an ignored signal.
 trap : HUP INT TERM
 
-if [ -f compose.yaml ]; then
-    echo "→ Stopping existing $current stack..."
-    docker compose down
-fi
+put_committed_back() {
+    local file
+    for file in ${rendered_files[@]+"${rendered_files[@]}"}; do
+        mv -f "$kept_files/committed.$file" "$file"
+    done
+}
 
-for file in ${rendered_files[@]+"${rendered_files[@]}"}; do
-    mv -f "$kept_files/committed.$file" "$file"
-done
 if [ "$current" = "$target" ]; then
+    # Compose refuses the dev mode with a written compose.yaml that has no
+    # database, so the stack stops with the committed one. The option covers the
+    # containers that only the written file names.
+    put_committed_back
+    echo "→ Stopping existing $current stack..."
+    docker compose down --remove-orphans
     finished=1
     echo "The compose.yaml and the Makefile of the repository are back in place."
     echo "Start the dev stack again:"
     echo "    ${name_prefix}docker compose up -d"
     exit
 fi
+
+if [ -f compose.yaml ]; then
+    echo "→ Stopping existing $current stack..."
+    docker compose down
+fi
+put_committed_back
 
 # An older dev setup gave its volumes the names of the standalone mode. Such a
 # volume only points to a folder of the dev mode, and its removal leaves the
@@ -323,10 +357,8 @@ if [ "$target" = "standalone" ]; then
     exit
 fi
 
-# Dev mode: pass every value read above, so that the new .env carries it.
-# --edition is persisted-only
-# in dev (the dev stack builds from source); it rides along so a later
-# `./switch standalone` restores the operator's edition.
+# Pass every value read above, so that the new .env carries it. The dev mode
+# only stores --edition, for a later `./switch standalone`.
 run_installer --mode dev --non-interactive --force \
     --edition "$edition" --proxy standalone --port "$port" --pma-port "$pma_port" \
     --dev-domain "$dev_domain" \
