@@ -9,8 +9,9 @@
 # maintainer) modes. Reads the existing `.env` to detect the current
 # mode and to keep the port and the edition. The database credentials and
 # the port of phpMyAdmin come from `.env.dev` when that file exists.
-# Refuses to enter dev mode if the cwd is not an up-to-date clone of
-# webtrees-docker.
+# Refuses to enter dev mode if the cwd is not a clone of webtrees-docker,
+# or if the clone still gives the dev volumes the names of the standalone
+# mode.
 
 set -o errexit -o nounset -o pipefail
 
@@ -81,7 +82,14 @@ if [ "$target" = "dev" ]; then
     done
 fi
 
-if [ "$current" = "$target" ] && [ "${#rendered_files[@]}" -eq 0 ]; then
+# A failed ./install --mode dev leaves its .env without the application in
+# ./app, so the switch must not end early.
+installed=1
+if [ "$target" = "dev" ] && [ ! -f app/vendor/autoload.php ]; then
+    installed=""
+fi
+
+if [ "$current" = "$target" ] && [ "${#rendered_files[@]}" -eq 0 ] && [ -n "$installed" ]; then
     echo "Already in $target mode; nothing to do."
     exit 0
 fi
@@ -102,12 +110,16 @@ if [ "$target" = "dev" ] && ! grep -qF '.dev_app' compose.development.yaml; then
     {
         echo "This clone is too old for the switch. Its dev mode would use the volumes of"
         echo "the standalone installation. Update the clone first:"
-        echo "    ${name_prefix}docker compose down"
-        echo "    git checkout HEAD -- compose.yaml Makefile"
-        echo "    git pull"
+        if [ "${#rendered_files[@]}" -gt 0 ]; then
+            echo "    mkdir written && mv compose.yaml Makefile written/"
+            echo "    git checkout HEAD -- compose.yaml Makefile"
+            echo "    git pull"
+            echo "    mv -f written/* . && rmdir written"
+        else
+            echo "    git pull"
+        fi
         echo "    ${name_prefix}./switch dev"
-        echo "The data of the installation stays in its volumes. Changes that you made to"
-        echo "the compose.yaml and the Makefile are lost."
+        echo "The stack can keep running until the last step."
     } >&2
     exit 1
 fi
@@ -301,7 +313,25 @@ if [ "$current" = "$target" ]; then
     echo "→ Stopping existing $current stack..."
     docker compose down --remove-orphans
     finished=1
-    echo "The compose.yaml and the Makefile of the repository are back in place."
+    echo "The compose.yaml and the Makefile of the repository are in place."
+    if [ -z "$installed" ]; then
+        # The .env is the one of this setup, so the installer must not write it.
+        echo "→ Installing webtrees in ./app..."
+        mkdir -p app persistent/media persistent/database
+        # Docker would create volumes on a folder that the host does not have,
+        # and they stay in the way of a later installation.
+        if ! [ "$(env_value WORK_DIR "$PWD")/app" -ef app ]; then
+            echo "WORK_DIR in .env does not name this folder. Write a new .env:" >&2
+            echo "    ${name_prefix}./install --mode dev" >&2
+            exit 1
+        fi
+        if ! docker compose run --rm -e COMPOSER_AUTH buildbox \
+            ./scripts/build/install-application.sh; then
+            echo "webtrees could not be installed. Solve the problem above and repeat:" >&2
+            echo "    ${name_prefix}docker compose run --rm -e COMPOSER_AUTH buildbox ./scripts/build/install-application.sh" >&2
+            exit 4
+        fi
+    fi
     echo "Start the dev stack again:"
     echo "    ${name_prefix}docker compose up -d"
     exit

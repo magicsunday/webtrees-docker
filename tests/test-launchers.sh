@@ -371,8 +371,7 @@ for modes in "production dev standalone" "development standalone dev"; do
     check_no_copies "switch $target: a finished switch leaves no copies" "$wd"
 done
 
-# The dev mode needs the committed files, and the old stack stops with the
-# rendered ones.
+# Without the committed files the switch ends before it touches the stack.
 wd=$(unfinished_switch_dir production)
 stub_into "$wd/stub" git 'echo "fatal: not a git repository" >&2; exit 128'
 out=$(run_switch "$wd" dev) && rc=0 || rc=$?
@@ -385,12 +384,18 @@ check_no_copies "switch dev: a folder that is no clone gets no copies" "$wd"
 # The dev mode of an older clone names its volumes like the standalone mode.
 wd=$(unfinished_switch_dir production)
 sed -i 's/\.dev_/_/' "$wd/compose.development.yaml"
+stub_into "$wd/stub" docker 'echo "docker $*" >> docker.log'
 out=$(run_switch "$wd" dev) && rc=0 || rc=$?
-check "switch dev: an older clone" "$rc" 1 "    COMPOSE_PROJECT_NAME=family docker compose down" \
-    "    git checkout HEAD -- compose.yaml Makefile" "    git pull" "    COMPOSE_PROJECT_NAME=family ./switch dev"
+check "switch dev: an older clone" "$rc" 1 "    mkdir written && mv compose.yaml Makefile written/" \
+    "    git checkout HEAD -- compose.yaml Makefile" "    git pull" \
+    "    mv -f written/* . && rmdir written" "    COMPOSE_PROJECT_NAME=family ./switch dev"
 check_absent "switch dev: no installer run in an older clone" 0 0 "install --"
 out=$(ls -A "$wd")
-check_absent "switch dev: an older clone keeps its stack" 0 0 "docker.log"
+check_absent "switch dev: an older clone gets no docker call" 0 0 "docker.log"
+printf '%s\n' "committed compose.yaml" | tee "$wd/Makefile" > "$wd/compose.yaml"
+out=$(run_switch "$wd" dev) && rc=0 || rc=$?
+check "switch dev: an older clone with the committed files" "$rc" 1 "    git pull"
+check_absent "switch dev: an older clone keeps no committed files aside" 0 0 "written"
 
 wd=$(unfinished_switch_dir production)
 echo 0 > "$wd/install-rc"
@@ -403,6 +408,8 @@ check "switch dev: only a rendered file is replaced" "$rc" 0 "own compose" "comm
 # refuses to run and names ./switch dev.
 wd=$(unfinished_switch_dir production)
 echo "ENVIRONMENT=development" > "$wd/.env"
+mkdir -p "$wd/app/vendor"
+: > "$wd/app/vendor/autoload.php"
 out=$(run_switch "$wd" dev) && rc=0 || rc=$?
 check "switch dev: a dev setup with rendered files" "$rc" 0 \
     "    COMPOSE_PROJECT_NAME=family docker compose up -d"
@@ -416,6 +423,57 @@ check_no_copies "switch dev: a dev setup with rendered files gets no copies" "$w
 out=$(run_switch "$wd" dev) && rc=0 || rc=$?
 check "switch dev: a dev setup with the committed files" "$rc" 0 "Already in dev mode"
 
+# A failed installation can leave the dev mode without the application, with the
+# files of either mode.
+for files in rendered committed; do
+    wd=$(unfinished_switch_dir production)
+    echo 0 > "$wd/install-rc"
+    printf '%s\n' ENVIRONMENT=development PMA_PORT=50099 MARIADB_HOST=ext-db > "$wd/.env"
+    cp "$wd/.env" "$wd/env.before"
+    echo "PMA_PORT=50011" > "$wd/.env.dev"
+    [ "$files" = rendered ] || printf '%s\n' "committed compose.yaml" | tee "$wd/Makefile" > "$wd/compose.yaml"
+    out=$(run_switch "$wd" dev) && rc=0 || rc=$?
+    check "switch dev: a dev setup without the application is installed ($files files)" "$rc" 0 \
+        "docker compose up -d"
+    check_docker_calls "switch dev: only the application is installed ($files files)" \
+        "docker compose down --remove-orphans with committed compose.yaml
+docker compose run --rm -e COMPOSER_AUTH buildbox ./scripts/build/install-application.sh with committed compose.yaml"
+    out=$(cd "$wd" && ls -d app persistent/media persistent/database 2>&1) || true
+    check_absent "switch dev: the folders of the volumes exist ($files files)" 0 0 "No such file"
+    out=$(diff "$wd/env.before" "$wd/.env" && echo unchanged) || true
+    check "switch dev: the settings of the dev setup stay ($files files)" 0 0 "unchanged"
+done
+
+wd=$(unfinished_switch_dir production)
+echo "ENVIRONMENT=development" > "$wd/.env"
+# shellcheck disable=SC2016  # expansions belong to the generated docker stub
+stub_into "$wd/stub" docker '[ "$2" != run ]'
+out=$(run_switch "$wd" dev) && rc=0 || rc=$?
+check "switch dev: an application that cannot be installed" "$rc" 4 \
+    "webtrees could not be installed." \
+    "    COMPOSE_PROJECT_NAME=family docker compose run --rm -e COMPOSER_AUTH buildbox ./scripts/build/install-application.sh"
+check_absent "switch dev: a failed installation keeps the committed files" "$rc" 4 "did not finish"
+
+# The volumes would keep a folder that the host does not have.
+wd=$(unfinished_switch_dir production)
+printf '%s\n' ENVIRONMENT=development 'WORK_DIR="/work"' > "$wd/.env"
+out=$(run_switch "$wd" dev) && rc=0 || rc=$?
+check "switch dev: an .env that names another folder" "$rc" 1 "    COMPOSE_PROJECT_NAME=family ./install --mode dev"
+check_docker_calls "switch dev: an .env that names another folder creates no volume" \
+    "docker compose down --remove-orphans with committed compose.yaml"
+out=$(cat "$wd/compose.yaml")
+check "switch dev: an .env that names another folder gets the committed files" 0 0 "committed compose.yaml"
+
+wd=$(unfinished_switch_dir production)
+echo "ENVIRONMENT=development" > "$wd/.env"
+mkdir -p "$wd/app/vendor"
+: > "$wd/app/vendor/autoload.php"
+stub_into "$wd/stub" docker 'exit 1'
+out=$(run_switch "$wd" dev) && rc=0 || rc=$?
+check "switch dev: a dev setup with rendered files that does not stop" "$rc" 1 "did not finish"
+out=$(cat "$wd/compose.yaml" "$wd/Makefile")
+check "switch dev: a dev setup that does not stop keeps its files" 0 0 "old compose" "old makefile"
+
 # The volumes of an older dev setup have the names of the standalone mode. Only
 # those that point to the folders of the dev mode are removed. The stub knows
 # the volumes of the file volumes, and Compose reports the folders in devices.
@@ -428,21 +486,23 @@ old_dev_volumes_dir() {
         case "$1 $2" in
             "compose config") sed "s/^/            device: /" devices; exit "$(cat config-rc)" ;;
             "compose down") echo "$*" >> docker.log ;;
-            "volume ls") cut -d " " -f 1 volumes; exit "$(cat ls-rc)" ;;
+            "volume ls") [ "$3" = -q ] && cut -d " " -f 1 volumes; exit "$(cat ls-rc)" ;;
             "volume inspect")
+                [ "$(cat inspect-rc)" = 0 ] || exit 1
                 [ "$4" = "{{index .Options \"device\"}}" ] && grep -q "^$5 " volumes || exit 1
                 sed -n "s/^$5 //p" volumes ;;
             "volume rm") echo "$*" >> docker.log; exit "$(cat rm-rc)" ;;
         esac'
     printf '%s\n' /clone/app "\"/my photos\"" "'/it # media'" /clone/persistent/database > "$wd/devices"
-    echo 0 | tee "$wd/rm-rc" "$wd/config-rc" > "$wd/ls-rc"
+    echo 0 | tee "$wd/rm-rc" "$wd/config-rc" "$wd/inspect-rc" > "$wd/ls-rc"
     printf '%s\n' "$wd"
 }
 
 wd=$(old_dev_volumes_dir development)
 printf 'family_%s\n' "app /clone/app" "media /my photos" "database /clone/persistent/database" > "$wd/volumes"
 out=$(run_switch "$wd" standalone) && rc=0 || rc=$?
-check "switch standalone: a clone with old dev volumes" "$rc" 0 "install --"
+check "switch standalone: a clone with old dev volumes" "$rc" 0 "install --" \
+    "NOTE: The dev data stays in the folders of the dev mode."
 check_docker_calls "switch standalone: old dev volumes are removed after the stop" \
     $'compose down\nvolume rm family_app\nvolume rm family_media\nvolume rm family_database'
 
@@ -455,12 +515,17 @@ done
 
 wd=$(old_dev_volumes_dir development)
 printf 'family_%s\n' "app /clone/app2" "media " "database /clone" > "$wd/volumes"
-printf '%s\n' "other_app /clone/app" "my-family_app /clone/app" >> "$wd/volumes"
+echo "other_app /clone/app" >> "$wd/volumes"
 out=$(run_switch "$wd" standalone) && rc=0 || rc=$?
 check "switch standalone: a clone without old dev volumes" "$rc" 0 "install --"
 check_docker_calls "switch standalone: other volumes stay" "compose down"
 
-for step in config ls; do
+wd=$(old_dev_volumes_dir development)
+echo "my-family_app /clone/app" > "$wd/volumes"
+out=$(run_switch "$wd" standalone) && rc=0 || rc=$?
+check "switch standalone: a project whose name ends like this one" "$rc" 0 "install --"
+
+for step in config ls inspect; do
     wd=$(old_dev_volumes_dir development)
     echo "family_app /clone/app" > "$wd/volumes"
     echo 1 > "$wd/$step-rc"
@@ -499,7 +564,8 @@ done
 wd=$(old_dev_volumes_dir production)
 printf 'family_%s\n' "app " "media /photos" "database " > "$wd/volumes"
 out=$(run_switch "$wd" dev) && rc=0 || rc=$?
-check "switch dev: a standalone installation with its own data" "$rc" 0 "Dev mode does not use it"
+check "switch dev: a standalone installation with its own data" "$rc" 0 \
+    "stays in the Docker volumes family_*." "Dev mode does not use it"
 
 # The .env of the standalone mode has no credentials of the dev database.
 wd=$(unfinished_switch_dir development)
@@ -512,12 +578,16 @@ chmod 644 "$wd/.env.dev"
 out=$(run_switch "$wd" standalone) && rc=0 || rc=$?
 out=$(stat -c %a "$wd/.env.dev" 2>&1) || true
 check "switch standalone: the copy of the dev .env stays private" "$rc" 0 "600"
+printf '%s\n' APP_PORT=8080 EDITION=core DEV_DOMAIN=new.example >> "$wd/.env"
+echo "DEV_DOMAIN=old.example" >> "$wd/.env.dev"
 out=$(run_switch "$wd" dev) && rc=0 || rc=$?
+check "switch dev: the port and the edition of the standalone mode stay" "$rc" 0 "--edition core" "--port 8080" \
+    "--dev-domain new.example"
 check "switch dev: the values of the dev mode come back" "$rc" 0 "--pma-port 50099" \
     "--mariadb-root-password root1 --mariadb-database tree --mariadb-user ann --mariadb-password pw1"
 
-# Without a file beforehand there is none to put back, and an .env of the dev
-# mode that stays would make the next call skip the installer.
+# Without a file beforehand there is none to put back. An .env of the dev mode
+# that stays would make the next call take the folder for a dev setup.
 wd=$(unfinished_switch_dir production)
 rm "$wd/.env"
 out=$(run_switch "$wd" dev) && rc=0 || rc=$?

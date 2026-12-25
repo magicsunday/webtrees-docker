@@ -141,7 +141,7 @@ Dev-only flags:
 
 | Flag | Effect |
 |---|---|
-| `--mode dev` | Switch from standalone-install mode to in-repo dev mode. |
+| `--mode dev` | Set up the in-repo dev mode. In a clone with a standalone installation use `./switch dev`. |
 | `--dev-domain <host>` | Hostname the dev stack binds (Traefik-routed). Defaults to `localhost:<port>` in standalone proxy mode. |
 | `--pma-port <N>` | Host port phpMyAdmin binds. Default 50011. |
 | `--mariadb-root-password <pw>` | Root DB password for the bundled MariaDB. Random when omitted. |

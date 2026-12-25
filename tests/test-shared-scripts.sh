@@ -1349,8 +1349,8 @@ touch "$install_sandbox/setup/public/index.php" \
     "$install_sandbox/setup/composer-core-2.2.json" \
     "$install_sandbox/setup/patches/first.patch"
 
-# Every case starts from a package that holds data, so no case depends on the
-# state another one left behind.
+# The cases that call this start from a package that holds data, so none of them
+# depends on the state another one left behind.
 seed_install_data() {
     rm -rf "$install_sandbox/app/vendor" "$install_sandbox/app/webtrees-data.kept"
     mkdir -p "$install_sandbox/$install_data/media" "$install_sandbox/$install_data/cache"
