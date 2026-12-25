@@ -176,6 +176,21 @@ def test_validator_rejects_volume_currently_in_use() -> None:
             _validate_byod_reuse_volumes(_make_args())
 
 
+def test_validator_refuses_when_docker_ps_fails() -> None:
+    """Without the answer another database server can still run on the volume."""
+    with patch(
+        "subprocess.run",
+        side_effect=[
+            _ok_inspect(), _completed(1, stderr="permission denied\n"),
+        ],
+    ):
+        with pytest.raises(
+            PromptError,
+            match="cannot tell whether .*'wt_old_database' is in use: permission denied",
+        ):
+            _validate_byod_reuse_volumes(_make_args())
+
+
 def test_validator_surfaces_docker_daemon_unreachable_distinct_error() -> None:
     """A daemon-unreachable stderr must not be misreported as 'volume not found'."""
     with patch(

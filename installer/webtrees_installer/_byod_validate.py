@@ -396,6 +396,11 @@ def _validate_byod_reuse_volumes(args: StandaloneArgs) -> None:
              "--filter", f"volume={volume_name}",
              "--format", "{{.Names}}"],
         )
+        if in_use.returncode != 0:
+            raise PromptError(
+                f"docker cannot tell whether --reuse-volumes target {volume_name!r} "
+                f"is in use: {in_use.stderr.strip()}. Check `docker info` and retry."
+            )
         running = in_use.stdout.strip()
         if running:
             raise PromptError(
