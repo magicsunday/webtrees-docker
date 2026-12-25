@@ -186,7 +186,7 @@ run_test \
 reset_stubs
 # shellcheck disable=SC2016
 stub gh 'if [ "$1" = "issue" ] && [ "$2" = "list" ]; then echo 0; exit 0; fi
-if [ "$1" = "issue" ] && [ "$2" = "create" ]; then echo "https://github.com/test/issue/1"; exit 0; fi'
+if [ "$1" = "issue" ] && [ "$2" = "create" ]; then cat >/dev/null; echo "https://github.com/test/issue/1"; exit 0; fi'
 run_test \
     "file-bump-issue: new issue → gh issue create called" \
     "TITLE='Test issue' BODY='body' ./scripts/workflow/file-bump-issue.sh" \
