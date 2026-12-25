@@ -1,8 +1,8 @@
 # Maintenance procedures
 
 Operator-facing procedures for routine maintenance work on the
-webtrees-docker stack. Each section is keyed by the polling workflow
-that surfaces the underlying tracking issue.
+webtrees-docker stack. Where a polling workflow surfaces a new release,
+the section names it.
 
 For day-to-day development workflows see `AGENTS.md`; for the
 installer's user-facing wizard see `docs/installer-reference.md`.
@@ -365,27 +365,26 @@ digest. No workflow polls for a new release, so the bump is a manual PR:
 
 ## Bumping the Node major
 
-`webtrees-docker-module-base` and the copy-paste check of this repository
-use the same Node major. No workflow polls for a new one, so the bump is a
-manual PR:
+`webtrees-docker-module-base`, the buildbox and the copy-paste check of this
+repository use the same Node major. No check compares the `Dockerfile` with
+the pin of the copy-paste check. No workflow polls for a new major, so the
+bump is a manual PR:
 
 1. Change `ARG NODE_VERSION` at the top of the `Dockerfile`, and
    `CI_IMAGE_NODE` in `Make/images.mk` and `scripts/lib/images.env`.
 2. Build the image on your machine with
    `docker build --target module-base --build-arg PHP_VERSION=<minor> -t module-base:test .`,
-   where `<minor>` is the newest one in `dev/php-versions.json`.
+   where `<minor>` is the newest one in `dev/php-versions.json`. Build the
+   buildbox with `make build`.
 3. Run the bundle build and the language pipeline in a fresh clone of each
-   module that uses the image. The address rewrite lets npm fetch the
-   chart library without an SSH key. `.git` is read-only, because a git
-   command on the host runs programs that the configuration in it names:
+   module that uses the image. `npm ci` also builds the bundle. `.git` is
+   read-only, because a git command on the host runs programs that the
+   configuration in it names:
 
    ```bash
    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
        -v "$PWD":/app -v "$PWD/.git":/app/.git:ro module-base:test sh -ec '
-           git config --global url."https://github.com/".insteadOf "git@github.com:"
-           git config --global --add url."https://github.com/".insteadOf "ssh://git@github.com/"
            npm ci
-           npm run prepare --if-present
            make lang COMPOSE_RUN= COMPOSE_RUN_USER=' &&
        git status
    ```
@@ -395,8 +394,12 @@ manual PR:
 4. After the merge, start `gh workflow run build.yml --ref main`. It
    publishes all images, among them the tags of the new Node major. The
    tags of the previous major stay on their last build.
-5. Move the modules to the new tag and its digest, and the default of
+5. Repeat step 3 with the published image, because it can hold newer
+   packages than your build.
+6. Move the modules to the new tag and its digest, and the default of
    `node-image` in the shared workflows of `magicsunday/.github` as well.
+   A module can also pass a plain Node image as `node-image`. Raise its
+   major too.
 
 ## Related
 

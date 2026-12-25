@@ -17,9 +17,9 @@ ARG PHP_DIGEST_REF=""
 # `ARG NGINX_BASE` past its FROM to use the value in LABEL etc. — see
 # scoping rules in BuildKit docs.
 ARG NGINX_BASE=1.30
-# Node major of the module base image. It has to equal the `node-version` of the JavaScript
-# checks in the module workflows, so that a bundle is built on the major that its code is
-# tested on.
+# Node major of the buildbox and the module base image. It has to equal the `node-version` of
+# the JavaScript checks in the module workflows, so that a bundle is built on the major that
+# its code is tested on.
 ARG NODE_VERSION=26
 
 # Share one verified release asset between production and module tooling.
@@ -461,6 +461,17 @@ LABEL org.opencontainers.image.title="Webtrees PHP-FPM (Magic-Sunday-Edition)" \
 COPY --from=webtrees-build-full /opt/webtrees-dist /opt/webtrees-dist
 
 
+###############
+# NODE SOURCE #
+###############
+# The official Node image, so that the buildbox and the module base image run the Node of the CI
+# checks and not the package of the Alpine release. Both copy the whole bin directory, because
+# that keeps npm and npx as links. The entrypoint of the Node image is of no use there.
+FROM node:${NODE_VERSION}-alpine AS node-source
+
+RUN rm /usr/local/bin/docker-entrypoint.sh
+
+
 ############
 # BUILDBOX #
 ############
@@ -479,7 +490,12 @@ ENV COMPOSER_ALLOW_SUPERUSER=1
 RUN install-php-extensions xdebug && \
     rm -f /usr/local/bin/install-php-extensions
 
+COPY --from=node-source /usr/local/bin/ /usr/local/bin/
+COPY --from=node-source /usr/local/lib/node_modules/ /usr/local/lib/node_modules/
+
 # Installing required extensions
+# The Node binary needs libatomic (amd64 only) and libstdc++. The version calls stop the build
+# when Node misses a library, because no later step starts it.
 # DL3018 (pin apk versions) intentionally suppressed: this image tracks a
 # rolling Alpine base (see check-alpine.yml), so pinning every package
 # patch version would generate churn on every base bump without
@@ -490,16 +506,18 @@ RUN apk add --no-cache \
         findutils \
         git \
         jq \
+        libatomic \
+        libstdc++ \
         make \
         ncurses \
         nano \
-        nodejs \
-        npm \
         openssh-client \
         patch \
         shadow \
         sudo \
-        zip
+        zip && \
+    node --version && \
+    npm --version
 
 # Install composer
 COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
@@ -543,12 +561,8 @@ ENTRYPOINT ["/docker-entrypoint.sh", "/opt/user-entrypoint.sh"]
 # and no webtrees itself, so the image stays small enough for the container
 # checks of the module CI. The release publishing steps use the host tools,
 # such as the GitHub CLI, and are not part of the image.
-# Node is taken from the official node image so that it equals the Node of the
-# CI checks, and PHP is the CLI variant of the PHP build argument. The module
-# targets do not depend on the PHP version, so CI publishes the newest minor
-# only.
-FROM node:${NODE_VERSION}-alpine AS node-source
-
+# PHP is the CLI variant of the PHP build argument. The module targets do not
+# depend on the PHP version, so CI publishes the newest minor only.
 FROM php:${PHP_VERSION}-cli-alpine AS module-base
 
 ARG PHP_VERSION=8.3
@@ -556,12 +570,13 @@ ARG NODE_VERSION
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
 
-COPY --from=node-source /usr/local/bin/node /usr/local/bin/node
-COPY --from=node-source /usr/local/lib/node_modules /usr/local/lib/node_modules
+COPY --from=node-source /usr/local/bin/ /usr/local/bin/
+COPY --from=node-source /usr/local/lib/node_modules/ /usr/local/lib/node_modules/
 
-# libatomic and libstdc++ are needed by the Node binary and python3 by the catalogue check of the
-# shared i18n workflow. ncurses provides tput for the colours, util-linux-misc provides column and coreutils
-# provides the cat with the squeeze option for the help listing of the module Make files.
+# The Node binary needs libatomic (amd64 only) and libstdc++, and the catalog check of the shared
+# i18n workflow needs python3. ncurses provides tput for the colors, util-linux-misc provides
+# column and coreutils provides the cat with the squeeze option for the help listing of the
+# module Make files.
 # The extensions gd, intl and zip are installed below, because Composer needs them to resolve
 # the module dependencies.
 # The version calls stop the build when Node misses a library, because no later step starts it.
@@ -584,8 +599,6 @@ RUN apk add --no-cache \
         unzip \
         util-linux-misc \
         zip && \
-    ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
-    ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx && \
     node --version && \
     npm --version && \
     rm -rf /tmp/node-compile-cache
