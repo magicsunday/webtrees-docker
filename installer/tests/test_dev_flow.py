@@ -1017,6 +1017,47 @@ def test_run_dev_refuses_the_compose_file_of_the_standalone_mode(
         ), name
 
 
+def test_buildbox_mounts_the_configuration_that_the_env_file_names(
+    validated_repo_root: Path,
+) -> None:
+    """The SSH folder is read-only, because the buildbox changes owners below /root."""
+    compose = yaml.safe_load(
+        (validated_repo_root / "compose.development.yaml").read_text()
+    )
+    for name in ("buildbox", "buildbox-root"):
+        volumes = compose["services"][name]["volumes"]
+        assert "${HOST_SSH_DIR:-${HOME}/.ssh}:/root/.ssh:ro" in volumes
+        assert "${HOST_GITCONFIG:-${HOME}/.gitconfig}:/root/.gitconfig:ro" in volumes
+
+
+def test_run_dev_stores_the_configuration_paths_of_the_caller(
+    tmp_path: Path, silence_dev_runtime: MagicMock, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A later Compose call on the host reads the same paths."""
+    monkeypatch.setenv("HOST_SSH_DIR", "/home/dev/.ssh")
+    monkeypatch.setenv("HOST_GITCONFIG", "/home/dev/.gitconfig")
+
+    assert run_dev(_args(work_dir=tmp_path), stdin=StringIO(), stdout=StringIO()) == 0
+
+    env = (tmp_path / ".env").read_text()
+    assert 'HOST_SSH_DIR="/home/dev/.ssh"\n' in env
+    assert 'HOST_GITCONFIG="/home/dev/.gitconfig"\n' in env
+
+
+def test_run_dev_mounts_no_configuration_without_the_launcher(
+    tmp_path: Path, silence_dev_runtime: MagicMock, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """HOME of the installer container names the root user of the host."""
+    monkeypatch.delenv("HOST_SSH_DIR", raising=False)
+    monkeypatch.delenv("HOST_GITCONFIG", raising=False)
+
+    assert run_dev(_args(work_dir=tmp_path), stdin=StringIO(), stdout=StringIO()) == 0
+
+    env = (tmp_path / ".env").read_text()
+    assert 'HOST_SSH_DIR="/dev/null"\n' in env
+    assert 'HOST_GITCONFIG="/dev/null"\n' in env
+
+
 def test_run_dev_accepts_the_committed_compose_file(
     tmp_path: Path, silence_dev_runtime: MagicMock, validated_repo_root: Path,
 ) -> None:

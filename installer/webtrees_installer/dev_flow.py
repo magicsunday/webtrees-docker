@@ -181,6 +181,9 @@ def render_dev_env(
         "local_user_id": args.local_user_id,
         "local_user_name": args.local_user_name,
         "work_dir": args.host_work_dir or "",
+        # The launcher names what exists in the home folder of the caller.
+        "host_ssh_dir": os.environ.get("HOST_SSH_DIR") or "/dev/null",
+        "host_gitconfig": os.environ.get("HOST_GITCONFIG") or "/dev/null",
         "enforce_https": args.enforce_https,
     }
 

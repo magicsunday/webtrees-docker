@@ -737,12 +737,18 @@ macos_bash=(
 out=$("${macos_bash[@]}" -i "$CI_IMAGE_BASH_MACOS" \
     bash -c 'PATH=/stub:$PATH exec bash' < "$repo_root/install" 2>&1) && rc=0 || rc=$?
 check "install: piped into the bash of macOS reaches the installer" "$rc" 0 \
-    "docker run --rm --pull=always -e WORK_DIR=/webtrees"
+    "docker run --rm --pull=always -e WORK_DIR=/webtrees -e HOST_SSH_DIR=/dev/null -e HOST_GITCONFIG=/dev/null "
 
 out=$("${macos_bash[@]}" -t "$CI_IMAGE_BASH_MACOS" \
     bash -c 'PATH=/stub:$PATH exec bash /launcher' 2>&1) && rc=0 || rc=$?
 check "install: started in a terminal passes the terminal flags on" "$rc" 0 \
     "docker run --rm --pull=always -it -e WORK_DIR=/webtrees"
+
+# Docker creates a missing source of a mount as a folder of the root user.
+out=$("${macos_bash[@]}" "$CI_IMAGE_BASH_MACOS" \
+    bash -c 'mkdir ~/.ssh; : > ~/.gitconfig; PATH=/stub:$PATH exec bash /launcher' 2>&1) && rc=0 || rc=$?
+check "install: names the SSH and Git configuration of the caller" "$rc" 0 \
+    "-e HOST_SSH_DIR=/root/.ssh -e HOST_GITCONFIG=/root/.gitconfig "
 
 out=$("${macos_bash[@]}" -e INSTALLER_CIDFILE=/ids/installer "$CI_IMAGE_BASH_MACOS" \
     bash -c 'PATH=/stub:$PATH exec bash /launcher' 2>&1) && rc=0 || rc=$?

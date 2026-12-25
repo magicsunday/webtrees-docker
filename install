@@ -337,6 +337,8 @@ installer_args=(
 # /work, which does not exist on the host docker daemon and breaks the
 # mount. The launcher reads the path from the host shell where ${PWD} is
 # the real cwd, then the wizard writes WORK_DIR=<host-path> into .env.
+# HOST_SSH_DIR and HOST_GITCONFIG do the same for the configuration of the
+# caller, whose home folder the wizard cannot see.
 #
 # --pull=always forces a freshness check against the registry on every
 # launch. The installer image ships as a rolling :latest tag; docker's
@@ -352,9 +354,19 @@ installer_args=(
 # environment so a `readonly WEBTREES_HELPER_IMAGE=` in shell init does
 # not abort the launcher (mirrors the HOST_LAN_IP guard above).
 helper_image="${WEBTREES_HELPER_IMAGE:-$INSTALLER_IMAGE}"
+host_ssh_dir=/dev/null
+if [ -d "${HOME:-}/.ssh" ]; then
+    host_ssh_dir="$HOME/.ssh"
+fi
+host_gitconfig=/dev/null
+if [ -f "${HOME:-}/.gitconfig" ]; then
+    host_gitconfig="$HOME/.gitconfig"
+fi
 exec docker run --rm --pull=always ${tty_flags[@]+"${tty_flags[@]}"} \
     ${INSTALLER_CIDFILE:+--cidfile "$INSTALLER_CIDFILE"} \
     -e WORK_DIR="$PWD" \
+    -e HOST_SSH_DIR="$host_ssh_dir" \
+    -e HOST_GITCONFIG="$host_gitconfig" \
     -e COMPOSE_PROJECT_NAME \
     -e HOST_LAN_IP \
     -e WEBTREES_HELPER_IMAGE="$helper_image" \
