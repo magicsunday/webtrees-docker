@@ -20,9 +20,9 @@
 CI_IMAGE_PYTHON   := python:3.13-slim
 
 # Node runtime for jscpd in ci-cpd. package-lock.json pins jscpd itself.
-# It carries no digest, so that releases of the Node 24 line arrive
+# It carries no digest, so that releases of the pinned major arrive
 # without a change here.
-CI_IMAGE_NODE     := node:24-alpine
+CI_IMAGE_NODE     := node:26-alpine
 
 # jq CLI for the versions-manifest queries in ci-* targets and the
 # scripts/lockstep/check-*.sh helpers. ghcr.io/jqlang/jq is the
