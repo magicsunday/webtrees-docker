@@ -17,15 +17,6 @@ from webtrees_installer.prompts import PromptError, ask_yesno
 if TYPE_CHECKING:
     from webtrees_installer.flow import StandaloneArgs
 
-# `_write_admin_password_secret` issues three docker calls (volume
-# create / docker run seed / volume rm rollback). 30 s is generous for
-# the no-network paths (`docker volume`) and covers a slow daemon-side
-# container start for the seed; a wedged daemon is bounded rather than
-# hanging the interactive wizard indefinitely. Bigger than the probe
-# timeout because `docker run` includes container creation + the
-# subprocess-piped password write.
-_DOCKER_SEED_TIMEOUT_S = 30.0
-
 
 def _normalize_project_name(name: str) -> str:
     """Turn a name into the project name Docker Compose gives it, or into ""."""
@@ -374,15 +365,9 @@ def _write_admin_password_secret(*, work_dir: Path, password: str) -> None:
         run_docker(
             ["volume", "create", volume],
             check=True,
-            timeout=_DOCKER_SEED_TIMEOUT_S,
         )
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
-        # No volume exists yet (or it exists but the daemon cannot list
-        # it), so there is nothing to roll back — just surface a clean
-        # error instead of a raw subprocess traceback. The OSError band
-        # mirrors `_list_surviving_volumes` / `_wipe_volumes` so a missing
-        # docker binary / socket EACCES at this call surfaces the same
-        # way the rest of the file already handles it.
+        # The creation changed nothing, so there is nothing to roll back.
         raise PrereqError(
             f"failed to create secrets volume {volume}: {_extract_subprocess_detail(exc)}"
         ) from exc
@@ -413,7 +398,6 @@ def _write_admin_password_secret(*, work_dir: Path, password: str) -> None:
             ],
             input=password,
             check=True,
-            timeout=_DOCKER_SEED_TIMEOUT_S,
         )
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
         message = f"failed to pre-seed admin password into {volume}: {_extract_subprocess_detail(exc)}"
@@ -429,7 +413,6 @@ def _write_admin_password_secret(*, work_dir: Path, password: str) -> None:
             run_docker(
                 ["volume", "rm", "-f", volume],
                 check=False,
-                timeout=_DOCKER_SEED_TIMEOUT_S,
             )
         except (subprocess.TimeoutExpired, OSError):
             pass
