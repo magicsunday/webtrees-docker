@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -338,8 +339,12 @@ def _dispatch(args: argparse.Namespace) -> int:
             external_db_host=args.external_db_host or "db",
             mariadb_database=args.mariadb_database or "webtrees",
             mariadb_user=args.mariadb_user or "webtrees",
-            mariadb_password=args.mariadb_password or "",
-            mariadb_root_password=args.mariadb_root_password or "",
+            # Not only as flags, because other accounts of the host can read
+            # the arguments of the launcher.
+            mariadb_password=args.mariadb_password or os.environ.get("DEV_DB_PASSWORD", ""),
+            mariadb_root_password=(
+                args.mariadb_root_password or os.environ.get("DEV_DB_ROOT_PASSWORD", "")
+            ),
             use_existing_db=args.use_existing_db,
             use_external_db=args.use_external_db,
             local_user_id=args.local_user_id,

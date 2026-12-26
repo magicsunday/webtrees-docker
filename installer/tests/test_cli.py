@@ -142,6 +142,36 @@ def test_main_returns_2_when_pretty_urls_combined_with_dev_mode(capsys):
     assert "WEBTREES_REWRITE_URLS" in captured.err
 
 
+_DEV_COMMAND = [
+    "--mode", "dev", "--non-interactive", "--force",
+    "--proxy", "standalone", "--port", "50010",
+]
+
+
+@pytest.mark.parametrize(
+    ("flags", "expected"),
+    [
+        ([], ("env-root", "env-user")),
+        (
+            ["--mariadb-root-password", "flag-root", "--mariadb-password", "flag-user"],
+            ("flag-root", "flag-user"),
+        ),
+    ],
+    ids=["environment", "flags-win"],
+)
+def test_main_takes_the_dev_passwords_from_the_environment(monkeypatch, flags, expected):
+    """An argument is visible to every account of the host, the environment is not."""
+    monkeypatch.setenv("DEV_DB_ROOT_PASSWORD", "env-root")
+    monkeypatch.setenv("DEV_DB_PASSWORD", "env-user")
+
+    with patch("webtrees_installer.dev_flow.run_dev", return_value=0) as run_mock:
+        exit_code = main(_DEV_COMMAND + flags)
+
+    assert exit_code == 0
+    dev_args = run_mock.call_args.args[0]
+    assert (dev_args.mariadb_root_password, dev_args.mariadb_password) == expected
+
+
 def test_main_accepts_pretty_urls_in_standalone_mode():
     """The mode-compatibility check fires only for dev mode — standalone must pass through."""
     with patch("webtrees_installer.cli.run_standalone", return_value=0) as run_mock:

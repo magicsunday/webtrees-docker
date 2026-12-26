@@ -388,10 +388,10 @@ if [ "$target" = "standalone" ]; then
 fi
 
 # Pass every value read above, so that the new .env carries it. The dev mode
-# only stores --edition, for a later `./switch standalone`.
+# only stores --edition, for a later `./switch standalone`. Other accounts of
+# the host can read arguments, so the passwords go through the environment.
+export DEV_DB_ROOT_PASSWORD="$mariadb_root" DEV_DB_PASSWORD="$mariadb_pw"
 run_installer --mode dev --non-interactive --force \
     --edition "$edition" --proxy standalone --port "$port" --pma-port "$pma_port" \
     --dev-domain "$dev_domain" \
-    --mariadb-root-password "$mariadb_root" \
-    --mariadb-database "$mariadb_db" \
-    --mariadb-user "$mariadb_user" --mariadb-password "$mariadb_pw"
+    --mariadb-database "$mariadb_db" --mariadb-user "$mariadb_user"

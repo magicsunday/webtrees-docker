@@ -221,7 +221,8 @@ switch_dev_flags() {
     cp "$repo_root/compose.development.yaml" "$wd/"
     stub_into "$wd/stub" docker ':'
     # The launcher calls ./install by its relative path, the stub prints the flags.
-    stub_into "$wd" install 'echo "$*"'
+    # shellcheck disable=SC2016  # expansions belong to the generated install stub
+    stub_into "$wd" install 'echo "$*"; echo "passwords: $DEV_DB_ROOT_PASSWORD $DEV_DB_PASSWORD"'
     (cd "$wd" && PATH="$wd/stub:$PATH" "$repo_root/switch" dev 2>&1)
 }
 
@@ -229,14 +230,15 @@ switch_dev_flags() {
 # diverging from the wizard's .strip()).
 out=$(switch_dev_flags $'MARIADB_USER=myuser\r\nMARIADB_PASSWORD=secret\n') && rc=0 || rc=$?
 check "switch: env_value strips a trailing CR from CRLF .env values" "$rc" 0 \
-    "--mariadb-user myuser --mariadb-password secret"
+    "--mariadb-user myuser" "passwords: rootpw secret"
+check_absent "switch: no password in the arguments of the installer" "$rc" 0 "-password"
 
 # A surrounding quote pair is stripped; an inner slash is preserved
 # (old tr -d '\"' would also have mangled nothing here but the new parser
 # must keep the inner / intact).
 out=$(switch_dev_flags $'MARIADB_PASSWORD="se/cret"\n') && rc=0 || rc=$?
 check "switch: env_value strips wrapping quotes, keeps inner slash" "$rc" 0 \
-    "--mariadb-password se/cret"
+    "passwords: rootpw se/cret"
 
 # `export KEY=` and spaced `KEY = value` forms must parse (old anchor
 # `^KEY=` silently dropped both → wrong default).
@@ -312,6 +314,7 @@ unfinished_switch_dir() {
     # shellcheck disable=SC2016  # expansions belong to the generated install stub
     stub_into "$wd" install '
         echo "install $*"
+        echo "passwords: ${DEV_DB_ROOT_PASSWORD:-} ${DEV_DB_PASSWORD:-}"
         case "$*" in
             *"--mode dev"*) echo "ENVIRONMENT=development" > .env ;;
             *) echo "APP_PORT=28080" > .env; echo "new compose" > compose.yaml; echo "new makefile" > Makefile ;;
@@ -584,7 +587,7 @@ out=$(run_switch "$wd" dev) && rc=0 || rc=$?
 check "switch dev: the port and the edition of the standalone mode stay" "$rc" 0 "--edition core" "--port 8080" \
     "--dev-domain new.example"
 check "switch dev: the values of the dev mode come back" "$rc" 0 "--pma-port 50099" \
-    "--mariadb-root-password root1 --mariadb-database tree --mariadb-user ann --mariadb-password pw1"
+    "--mariadb-database tree --mariadb-user ann" "passwords: root1 pw1"
 
 # Without a file beforehand there is none to put back. An .env of the dev mode
 # that stays would make the next call take the folder for a dev setup.
@@ -762,3 +765,8 @@ check "install: writes the ID of its container into the given file" "$rc" 0 \
 echo
 echo "${pass} passed, ${fail} failed"
 [ "$fail" -eq 0 ]
+out=$("${macos_bash[@]}" -e DEV_DB_ROOT_PASSWORD=hidden1 -e DEV_DB_PASSWORD=hidden2 "$CI_IMAGE_BASH_MACOS" \
+    bash -c 'PATH=/stub:$PATH exec bash /launcher' 2>&1) && rc=0 || rc=$?
+check "install: passes the database passwords on by name" "$rc" 0 "-e DEV_DB_ROOT_PASSWORD -e DEV_DB_PASSWORD "
+check_absent "install: no database password in the arguments of docker" "$rc" 0 "hidden"
+

@@ -368,6 +368,8 @@ exec docker run --rm --pull=always ${tty_flags[@]+"${tty_flags[@]}"} \
     -e HOST_SSH_DIR="$host_ssh_dir" \
     -e HOST_GITCONFIG="$host_gitconfig" \
     -e COMPOSE_PROJECT_NAME \
+    -e DEV_DB_ROOT_PASSWORD \
+    -e DEV_DB_PASSWORD \
     -e HOST_LAN_IP \
     -e WEBTREES_HELPER_IMAGE="$helper_image" \
     -v "$PWD:/work" \
