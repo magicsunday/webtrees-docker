@@ -143,6 +143,11 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
  # rejects a release without the check.
  && grep -q "Upgrade-lock: bundled image is immutable" \
         vendor/fisharebest/webtrees/app/Services/UpgradeService.php \
+ && for handler in Page Confirm Step; do \
+        grep -q "Upgrade-lock: the image brings the code" \
+            "vendor/fisharebest/webtrees/app/Http/RequestHandlers/UpgradeWizard${handler}.php" \
+            || { echo "patch block-upgrade-wizard.patch not applied to UpgradeWizard${handler}" >&2; exit 1; }; \
+    done \
  && { grep -q "Invalid census" \
         vendor/fisharebest/webtrees/app/Module/CensusAssistantModule.php \
         || { echo "webtrees ${WEBTREES_VERSION} lacks the census check, the 2.2 line needs 2.2.7 or later (WEBTREES_VERSION in .env)" >&2; exit 1; }; } \
@@ -262,6 +267,11 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
  # 2.2.x-only).
  && grep -q "Upgrade-lock: bundled image is immutable" \
         vendor/fisharebest/webtrees/app/Services/UpgradeService.php \
+ && for handler in Page Confirm Step; do \
+        grep -q "Upgrade-lock: the image brings the code" \
+            "vendor/fisharebest/webtrees/app/Http/RequestHandlers/UpgradeWizard${handler}.php" \
+            || { echo "patch block-upgrade-wizard.patch not applied to UpgradeWizard${handler}" >&2; exit 1; }; \
+    done \
  && { grep -q "Invalid census" \
         vendor/fisharebest/webtrees/app/Module/CensusAssistantModule.php \
         || { echo "webtrees ${WEBTREES_VERSION} lacks the census check, the 2.2 line needs 2.2.7 or later (WEBTREES_VERSION in .env)" >&2; exit 1; }; } \

@@ -13,6 +13,7 @@ instead of synthesised at build time.
 | `composer-core-<major.minor>.json` | Composer manifest for the core `php` image variant of that webtrees line — webtrees only, no bundled charts. | `Dockerfile` (`webtrees-build` stage), `install-application.sh` |
 | `composer-full-<major.minor>.json` | Composer manifest for the `php-full` variant of that webtrees line — webtrees plus the version-matched Magic-Sunday fan / pedigree / descendants charts. | `Dockerfile` (`webtrees-build-full` stage) |
 | `patches/disable-upgrade-prompt.patch` | Forces `UpgradeService::isUpgradeAvailable()` to return false. Referenced from every manifest (applies to every webtrees line). | `extra.patches` in all composer manifests |
+| `patches/block-upgrade-wizard.patch` | Answers every request to the upgrade wizard of the control panel with "not found". Referenced from every manifest. | `extra.patches` in all composer manifests |
 | `patches/validate-census-class.patch` | Backport of the webtrees check that lets the Census Assistant create only the census classes it offers. Referenced only from `composer-*-2.1.json`, webtrees 2.2.7 and later contain the check. | `extra.patches` in `composer-{core,full}-2.1.json` |
 | `patches/skip-empty-response-compression.patch` | Leaves an empty response uncompressed, because a compressed 204 response is a protocol error over HTTP/2. Referenced from every manifest (applies to every webtrees line). | `extra.patches` in all composer manifests |
 | `patches/add-vendor-module-service.patch` | Adds `app/Services/Composer/VendorModuleService.php` and a `vendorModules()` hook in `ModuleService`. Bridges Composer's `InstalledVersions` API to webtrees' module registry. Referenced only from `composer-*-2.2.json` — webtrees 2.1.x lacks the `ModuleService` shape this patch's context anchors expect. | `extra.patches` in `composer-{core,full}-2.2.json` |
@@ -62,7 +63,10 @@ Each invariant is enforced by a `ci-*-lockstep` Make target.
   immutable, so webtrees never upgrades itself in place. Upgrades of
   existing installations are temporarily disabled, see
   [`docs/upgrade.md`](../docs/upgrade.md). The patch forces `isUpgradeAvailable()` to return false so the
-  admin UI's upgrade button never runs against an image-bound install.
+  control panel does not offer an upgrade.
+* `block-upgrade-wizard.patch` is **permanent** for the same reason. The
+  pages of the wizard do not ask `isUpgradeAvailable()`, so an address
+  that somebody typed or saved would still start an upgrade in place.
 * `validate-census-class.patch` is **transitional**. A webtrees release
   that contains the check no longer accepts the patch, so
   `ci-patches-apply-lockstep` fails for its line. Drop the reference from

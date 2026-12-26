@@ -11,7 +11,8 @@ images), see [`maintenance.md`](maintenance.md) instead.
 **Upgrades of existing installations are temporarily disabled.** The
 `upgrade` launcher exits without stopping the stack or changing any volume.
 Do not remove the app volume manually or run a saved copy of the old
-launcher. The app volume contains `data/config.ini.php` and, for SQLite
+launcher. The upgrade wizard in the control panel of webtrees is blocked as
+well, because the image brings the code. The app volume contains `data/config.ini.php` and, for SQLite
 installations, the database. A separate media or MariaDB volume does not
 protect those files.
 
