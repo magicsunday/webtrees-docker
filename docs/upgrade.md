@@ -60,14 +60,14 @@ on the folders of the dev mode as well, a former `MEDIA_DIR` included.
 the dev mode if you need the data of the installation, because the next switch
 to the standalone mode starts with empty volumes.
 
-Switching INTO dev mode requires an up-to-date git clone of this repo in the
-current directory. In an older clone the dev mode would use the volumes of the
-standalone installation. The launcher of the `main` branch refuses such a
-clone, the `./switch` of the clone itself does not. Update the clone before the
-switch. The stack can keep running until the last step. In a clone without a
-standalone installation, run `git pull` and then `./switch dev`. Otherwise the
-first step puts the files aside that the standalone installer wrote, and the
-last one needs them:
+The dev mode requires an up-to-date git clone of this repo in the current
+directory. In an older clone it uses the volumes of the standalone mode. The
+launcher of the `main` branch refuses such a clone in both directions, the
+`./switch` of the clone itself does not. Update the clone before the switch. The
+stack can keep running until the last step. In a clone without a standalone
+installation, run `git pull` and then the switch. In a clone with a standalone
+installation, the first step puts the files aside that the installer wrote, and
+the last one needs them:
 
 ```bash
 mkdir written && mv compose.yaml Makefile written/
@@ -77,14 +77,13 @@ mv -f written/* . && rmdir written
 ./switch dev
 ```
 
-The launcher puts the
-committed `compose.yaml` and `Makefile` back in place of the ones that the
-standalone mode wrote. Changes that you made to the written files are lost.
-If the clone is already in dev mode but still has the written files, `./switch
-dev` stops the stack and puts the committed files back. If webtrees is missing
-in `./app`, it installs it there and leaves your `.env` as it is. It stops
-before that if the `WORK_DIR` in `.env` names another folder, and names the
-command that writes a new `.env`.
+On the way to the dev mode the launcher puts the committed `compose.yaml` and
+`Makefile` back in place of the ones that the standalone mode wrote. Changes
+that you made to the written files are lost. If the clone is already in dev mode
+but still has the written files, `./switch dev` stops the stack and puts the
+committed files back. If webtrees is missing in `./app`, it installs it there
+and leaves your `.env` as it is. It stops before that if the `WORK_DIR` in
+`.env` names another folder, and names the command that writes a new `.env`.
 
 ## Choosing a webtrees line
 

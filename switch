@@ -105,11 +105,12 @@ if [ "$target" = "dev" ] && [ ! -f Dockerfile ]; then
 fi
 
 # In an older clone the volumes of the dev mode have the names of the standalone
-# mode, so the dev stack would run on the data of the installation.
-if [ "$target" = "dev" ] && ! grep -qF '.dev_app' compose.development.yaml; then
+# mode, so the dev stack would run on the data of the installation. The way back
+# after a failed switch to the standalone mode would do the same.
+if ! grep -qF '.dev_app' compose.development.yaml; then
     {
-        echo "This clone is too old for the switch. Its dev mode would use the volumes of"
-        echo "the standalone installation. Update the clone first:"
+        echo "This clone is too old for the switch. Its dev mode uses the volumes of the"
+        echo "standalone mode. Update the clone first:"
         if [ "${#rendered_files[@]}" -gt 0 ]; then
             echo "    mkdir written && mv compose.yaml Makefile written/"
             echo "    git checkout HEAD -- compose.yaml Makefile"
@@ -118,7 +119,7 @@ if [ "$target" = "dev" ] && ! grep -qF '.dev_app' compose.development.yaml; then
         else
             echo "    git pull"
         fi
-        echo "    ${name_prefix}./switch dev"
+        echo "    ${name_prefix}./switch $target"
         echo "The stack can keep running until the last step."
     } >&2
     exit 1
@@ -351,6 +352,7 @@ shared=""
 # Only a dev setup gives the volume of the application a folder. The other
 # volumes with a folder are from the same setup then, also on a former MEDIA_DIR.
 old_setup=""
+old_volumes=""
 volumes=$(docker volume ls -q)
 for key in app media database; do
     volume="${COMPOSE_PROJECT_NAME}_$key"
@@ -364,10 +366,15 @@ for key in app media database; do
         continue
     fi
     shared+="          $folder"$'\n'
-    if [ "$target" = "standalone" ]; then
-        docker volume rm "$volume" >/dev/null
-    fi
+    old_volumes="$volume $old_volumes"
 done
+if [ "$target" = "standalone" ]; then
+    # The volume of the application goes last. It marks the old setup for a
+    # switch that is repeated after a failed removal.
+    for volume in $old_volumes; do
+        docker volume rm "$volume" >/dev/null
+    done
+fi
 
 # Each mode has its own data, and a switch copies nothing.
 if [ "$target" = "standalone" ]; then
