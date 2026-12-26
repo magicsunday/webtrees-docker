@@ -365,6 +365,7 @@ COPY rootfs/usr/local/etc/php/conf.d/*.ini $PHP_INI_DIR/conf.d/
 # php-fpm pool overrides — `zz-catch-workers-output.conf` makes the FPM
 # master forward worker stdout/stderr to docker logs so php errors and
 # any sendmail_path-invoked subprocess output stay visible.
+# `zz-environment.conf` hides the environment of the container from PHP pages.
 COPY rootfs/usr/local/etc/php-fpm.d/*.conf /usr/local/etc/php-fpm.d/
 
 # Entrypoint

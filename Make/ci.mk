@@ -136,6 +136,7 @@ ci-entrypoint: .logo ## Runs the entrypoint and database health check tests.
 		TEST_IMAGE="$$IMAGE" ./tests/test-entrypoint.sh && \
 		TEST_IMAGE="$$IMAGE" ./tests/test-code-replacement.sh && \
 		TEST_IMAGE="$$IMAGE" ./tests/test-start-setup.sh && \
+		TEST_IMAGE="$$IMAGE" ./tests/test-fpm-environment.sh && \
 		TEST_IMAGE="$$IMAGE" ./tests/test-setup-php.sh && \
 		TEST_IMAGE="$$IMAGE" ./tests/test-external-db-health.sh && \
 		for test in test-seed-preservation test-seed-defaults; do \

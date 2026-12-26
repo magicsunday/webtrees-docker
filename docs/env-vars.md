@@ -19,6 +19,20 @@ CI-only provenance build args (`BUILD_DATE`, `VCS_REF` — injected by
 workflow into the Dockerfile's OCI labels) are also out of scope for
 the same reason.
 
+## What a PHP page can read
+
+The variables configure the container. A PHP page does not see them,
+because some of them are passwords. The proxy variables `HTTPS_PROXY`,
+`https_proxy`, `http_proxy`, `NO_PROXY` and `no_proxy` are passed on, so
+webtrees reaches other servers through a proxy. If a module needs another
+variable, mount a file such as this one to
+`/usr/local/etc/php-fpm.d/zzz-own.conf` of the `phpfpm` service:
+
+```ini
+[www]
+env[MY_VARIABLE] = $MY_VARIABLE
+```
+
 ## First-boot-only semantics
 
 A subset of the runtime variables is consumed only on the first
