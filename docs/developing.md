@@ -19,7 +19,7 @@ Docker images, and the compose chain. Self-hosters should follow the
 | `Make/*.mk` | Make targets grouped by topic (application, build, docker, test, helpers) |
 | `dev/versions.json` | Manifest of supported webtrees + PHP version pairs driving CI |
 | `.github/workflows/` | `build.yml` (image build + smoke matrix) and `check-versions.yml` |
-| `tests/` | Host-side entrypoint tests (`tests/test-entrypoint.sh`) |
+| `tests/` | Host-side tests of the images, the launchers and the scripts, `make test` runs those of the entrypoint |
 
 ## Setup
 

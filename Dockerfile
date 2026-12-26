@@ -647,6 +647,9 @@ LABEL org.opencontainers.image.title="Webtrees nginx" \
       org.opencontainers.image.base.name="nginx:${NGINX_BASE}-alpine" \
       org.opencontainers.image.ref.name="webtrees-nginx:${NGINX_BASE}-r${NGINX_CONFIG_REVISION}"
 
+# The template reads this variable, so it needs a value when nobody sets one.
+ENV ENFORCE_HTTPS=FALSE
+
 # Baked configs: conf.d, includes, templates.
 COPY rootfs/etc/nginx/conf.d /etc/nginx/conf.d
 COPY rootfs/etc/nginx/includes /etc/nginx/includes
@@ -673,7 +676,7 @@ RUN mkdir -p /etc/nginx/conf.d/custom
 #      RUN sandbox's /etc/hosts without making the file writable. Docker
 #      overrides /etc/hosts at runtime with the real network entry, so the
 #      build-time stub never reaches a running container.
-RUN ENFORCE_HTTPS=FALSE /docker-entrypoint.d/20-envsubst-on-templates.sh \
+RUN /docker-entrypoint.d/20-envsubst-on-templates.sh \
  && nginx -t -c /etc/nginx/nginx.conf 2>&1 | tee /tmp/nginx-t.log \
  && grep -q "syntax is ok" /tmp/nginx-t.log \
  && grep -q "test is successful" /tmp/nginx-t.log \

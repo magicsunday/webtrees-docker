@@ -8,6 +8,7 @@
 #       trust-proxy-map.conf carries the expected CIDR set, and
 #       default.conf reads $xfp_https rather than the raw header — so a
 #       future "cleanup" cannot silently re-open the LAN bypass.
+#   (c) The values of ENFORCE_HTTPS that switch the redirect on and off.
 #
 # Usage:
 #   ./tests/test-nginx-config.sh
@@ -237,6 +238,36 @@ test_default_conf_includes_trust_proxy_map() {
     fi
 }
 
+# The template runs through the start script of the image, so the test sees what
+# a value in .env does.
+test_enforce_https_values() {
+    local value expected status container name
+    for value in TRUE true FALSE false no ""; do
+        expected=404
+        [[ "${value^^}" != TRUE ]] || expected=301
+        name="ENFORCE_HTTPS='$value' answers a plain request with $expected"
+        container=$(docker run -d --network none \
+            --add-host=phpfpm:127.0.0.1 \
+            -e ENFORCE_HTTPS="$value" \
+            -v "$ROOTFS_NGINX/templates:/etc/nginx/templates:ro" \
+            "$NGINX_IMAGE")
+        status=
+        for _ in {1..20}; do
+            status=$(docker exec "$container" curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/ || true)
+            [[ "$status" == 000 || -z "$status" ]] || break
+            sleep 0.5
+        done
+        docker rm -f "$container" >/dev/null
+        if [[ "$status" == "$expected" ]]; then
+            results+=("PASS  $name")
+            pass=$((pass + 1))
+        else
+            results+=("FAIL  $name, got $status")
+            fail=$((fail + 1))
+        fi
+    done
+}
+
 main() {
     if ! docker image inspect "$NGINX_IMAGE" >/dev/null 2>&1; then
         printf "Image %s not found locally — build it first (make build).\n" "$NGINX_IMAGE" >&2
@@ -251,6 +282,7 @@ main() {
     test_default_conf_includes_trust_proxy_map
     test_default_conf_reads_xfp_https_not_raw_header
     test_trust_proxy_map_invariants
+    test_enforce_https_values
 
     for line in "${results[@]}"; do
         printf "%s\n" "$line"
