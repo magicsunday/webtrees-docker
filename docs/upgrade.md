@@ -11,10 +11,11 @@ images), see [`maintenance.md`](maintenance.md) instead.
 **Upgrades of existing installations are temporarily disabled.** The
 `upgrade` launcher exits without stopping the stack or changing any volume.
 Do not remove the app volume manually or run a saved copy of the old
-launcher. The upgrade wizard in the control panel of webtrees is blocked as
-well, because the image brings the code. The app volume contains `data/config.ini.php` and, for SQLite
-installations, the database. A separate media or MariaDB volume does not
-protect those files.
+launcher. Do not use the upgrade wizard in the control panel of webtrees
+either, because the image brings the code. Images that block the wizard do
+so only in a volume that they have filled themselves. The app volume
+contains `data/config.ini.php` and, for SQLite installations, the database.
+A separate media or MariaDB volume does not protect those files.
 
 Keep the installation on its current working version. Before any future
 upgrade, make and verify a restorable backup of the app data, media,
@@ -73,10 +74,6 @@ Pin a specific PHP minor with a fully-qualified tag — e.g.
 that names them in [`dev/versions.json`](../dev/versions.json). It can be
 older than the newest minor in the table. Pin a numeric tag if you need build
 determinism.
-
-The 2.1 line is set up in the browser only. The headless bootstrap
-(`WT_ADMIN_USER`) and the SMTP variables (`WT_SMTP_*`) need 2.2 or
-later, because 2.1 has no command line.
 
 If an existing 2.1 installation fails to start or needs to move to 2.2,
 do not remove its app volume to re-seed the code. Keep the existing data

@@ -46,7 +46,10 @@ stack. Rows tagged `(first-boot only)` below carry this semantic.
 With `/var/www/data` and `/var/www/modules` as mounts of their own there
 is no marker. Each start writes the variables that are set to
 `config.ini.php` and keeps all other keys. An empty variable keeps the
-stored value. The admin is created only while webtrees has none.
+stored value. The database variables count only together with
+`MARIADB_PASSWORD`. The admin is created only while webtrees has none. The
+first start needs `WT_ADMIN_USER` and its password, without them the
+container does not start.
 
 With an external database the health check of phpfpm reads
 `MARIADB_HOST` and `MARIADB_PORT` as well until `config.ini.php` exists.
@@ -87,10 +90,8 @@ add the rules that you want.
 After a marker wipe with `WT_ADMIN_USER` set, the log does not ask, so
 check the trees yourself.
 
-`ENFORCE_HTTPS` is the only env var in this table that re-applies on
-every container start (the entrypoint truncates / restores
-`/etc/nginx/includes/enforce-https.conf` based on the value each
-boot), so it does not carry the first-boot tag.
+`ENFORCE_HTTPS`, the `PHP_*` and the `WT_SMTP_*` variables apply at each
+container start, so they do not carry the first-boot tag.
 
 ## Runtime variables (compose-substituted or entrypoint-consumed)
 
