@@ -24,13 +24,23 @@ def _write_temporary(path: Path, content: str) -> Path:
     be set, the file gets the default mode.
     """
     tmp = path.with_suffix(path.suffix + ".tmp")
-    with tmp.open("w") as handle:
-        # The mode changes only after the owner did. A private file of root
-        # would shut the caller out.
-        with contextlib.suppress(OSError):
-            current = path.stat()
-            os.fchown(handle.fileno(), current.st_uid, current.st_gid)
-            os.fchmod(handle.fileno(), stat.S_IMODE(current.st_mode))
+    tmp.unlink(missing_ok=True)
+    current = path.stat() if path.exists() else None
+    # The successor of a file is closed to others from the start, because an
+    # account that opens it early can read it later.
+    created_mode = 0o666 if current is None else 0o600
+    descriptor = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, created_mode)
+    with open(descriptor, "w") as handle:
+        if current is not None:
+            mode = stat.S_IMODE(current.st_mode)
+            try:
+                os.fchown(descriptor, current.st_uid, current.st_gid)
+            except OSError:
+                # A private file of root would shut the caller out.
+                mode = 0o644
+            # A file system without modes still takes the content.
+            with contextlib.suppress(OSError):
+                os.fchmod(descriptor, mode)
         handle.write(content)
     return tmp
 
@@ -38,8 +48,8 @@ def _write_temporary(path: Path, content: str) -> Path:
 def atomic_write(path: Path, content: str) -> None:
     """Write content to path via a sibling .tmp file + os.replace swap.
 
-    A Ctrl-C between the write and `Path.replace` leaves the
-    half-written content in `<path>.tmp`, not at `<path>` itself, so a
+    A Ctrl-C before `Path.replace` leaves the content, complete or not,
+    in `<path>.tmp` and not at `<path>` itself, so a
     follow-up `docker compose ...` always sees either the prior good
     file or the fully-rendered new one.
     """
@@ -64,7 +74,7 @@ def atomic_write_all(files: list[tuple[Path, str]]) -> None:
     A failure during the staging loop (e.g. ENOSPC writing the 2nd temp)
     leaves already-written ``*.tmp`` orphans on disk but never a
     half-swapped real file — no ``replace`` has run yet. The orphans are
-    benign (compose never reads ``*.tmp``; the next run overwrites them).
+    benign, because compose never reads ``*.tmp`` and the next run removes them.
     """
     staged = [(_write_temporary(path, content), path) for path, content in files]
     for tmp, path in staged:

@@ -35,8 +35,7 @@ def run_docker(
 
     ``capture_output=True`` and text mode are always on so callers can
     echo stdout/stderr to the user as ``str``. The remaining behaviour is
-    parameterised so every docker shell-out in the package routes through
-    here instead of open-coding ``subprocess.run(["docker", …])``:
+    parameterised for the different callers:
 
     ``cwd``      Directory to run in (``None`` = the current process cwd,
                  for daemon-scope commands like ``volume ls`` that need no

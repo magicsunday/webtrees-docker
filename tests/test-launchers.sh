@@ -211,8 +211,8 @@ unset LAUNCHER_TEST_CALLS
 
 # Build a standalone work dir whose ./install stub echoes its flags.
 # `switch dev` (current=standalone) hands the dev install the snapshotted
-# .env values, so the recorded flags and
-# passwords reveal exactly what env_value parsed.
+# .env values, so the recorded flags and passwords reveal exactly what
+# env_value parsed.
 switch_dev_flags() {
     # switch_dev_flags <env-file-contents>  -> echoes the install flags and the passwords
     local env_contents=$1 wd
@@ -345,6 +345,11 @@ check_docker_calls() {
     fi
 }
 
+check_no_docker_calls() {
+    out=$(ls -A "$wd")
+    check_absent "$1" 0 0 "docker.log"
+}
+
 # The copies hold the passwords of .env.
 check_no_copies() {
     out=$(ls -A "$2")
@@ -358,14 +363,15 @@ for modes in "production dev standalone" "development standalone dev"; do
         new_files=("APP_PORT=28080" "new compose" "new makefile")
     fi
     wd=$(unfinished_switch_dir "$environment")
+    chmod 600 "$wd/.env"
     out=$(run_switch "$wd" "$target") && rc=0 || rc=$?
     check "switch $target: a failed installer names the way back and the way on" "$rc" 4 \
         "The switch to $target mode did not finish." \
         "    COMPOSE_PROJECT_NAME=family docker compose up -d" \
         "    COMPOSE_PROJECT_NAME=family ./switch $target"
-    out=$(cat "$wd/.env" "$wd/compose.yaml" "$wd/Makefile")
+    out=$(stat -c "mode %a" "$wd/.env"; cat "$wd/.env" "$wd/compose.yaml" "$wd/Makefile")
     check "switch $target: a failed installer leaves the files of the $current mode" 0 0 \
-        "ENVIRONMENT=$environment" "old compose" "old makefile"
+        "mode 600" "ENVIRONMENT=$environment" "old compose" "old makefile"
     check_no_copies "switch $target: a failed switch leaves no copies" "$wd"
 
     echo 0 > "$wd/install-rc"
@@ -386,8 +392,7 @@ stub_into "$wd/stub" git 'echo "fatal: not a git repository" >&2; exit 128'
 out=$(run_switch "$wd" dev) && rc=0 || rc=$?
 check "switch dev: a folder that is no clone" "$rc" 1 \
     "Dev mode needs the compose.yaml of webtrees-docker, but git cannot read it here."
-out=$(ls -A "$wd")
-check_absent "switch dev: a folder that is no clone keeps the old stack" 0 0 "docker.log"
+check_no_docker_calls "switch dev: a folder that is no clone keeps the old stack"
 check_no_copies "switch dev: a folder that is no clone gets no copies" "$wd"
 
 # The dev mode of an older clone names its volumes like the standalone mode.
@@ -399,8 +404,7 @@ check "switch dev: an older clone" "$rc" 1 "    mkdir written && mv compose.yaml
     "    git checkout HEAD -- compose.yaml Makefile" "    git pull" \
     "    mv -f written/* . && rmdir written" "    COMPOSE_PROJECT_NAME=family ./switch dev"
 check_absent "switch dev: no installer run in an older clone" 0 0 "install --"
-out=$(ls -A "$wd")
-check_absent "switch dev: an older clone gets no docker call" 0 0 "docker.log"
+check_no_docker_calls "switch dev: an older clone gets no docker call"
 printf '%s\n' "committed compose.yaml" | tee "$wd/Makefile" > "$wd/compose.yaml"
 out=$(run_switch "$wd" dev) && rc=0 || rc=$?
 check "switch dev: an older clone with the committed files" "$rc" 1 "    git pull"
@@ -418,8 +422,7 @@ stub_into "$wd/stub" docker 'echo "docker $*" >> docker.log'
 out=$(run_switch "$wd" standalone) && rc=0 || rc=$?
 check "switch standalone: an older clone" "$rc" 1 "    git pull" "    COMPOSE_PROJECT_NAME=family ./switch standalone"
 check_absent "switch standalone: no installer run in an older clone" 0 0 "install --"
-out=$(ls -A "$wd")
-check_absent "switch standalone: an older clone gets no docker call" 0 0 "docker.log"
+check_no_docker_calls "switch standalone: an older clone gets no docker call"
 
 # A former switch to the dev mode left the files of the standalone installer,
 # and git pull can refuse to overwrite them.
@@ -434,8 +437,7 @@ wd=$(unfinished_switch_dir production)
 rm "$wd/Dockerfile"
 out=$(run_switch "$wd" dev) && rc=0 || rc=$?
 check "switch dev: a folder without a Dockerfile" "$rc" 1 "directory has no Dockerfile"
-out=$(ls -A "$wd")
-check_absent "switch dev: a folder without a Dockerfile keeps the stack" 0 0 "docker.log"
+check_no_docker_calls "switch dev: a folder without a Dockerfile keeps the stack"
 
 # The standalone installer writes its files anew, so nobody needs git.
 wd=$(unfinished_switch_dir development)
@@ -496,8 +498,8 @@ for files in rendered committed; do
     check_docker_calls "switch dev: only the application is installed ($files files)" \
         "docker compose down --remove-orphans with committed compose.yaml
 docker compose run --rm -T -e COMPOSER_AUTH buildbox ./scripts/build/install-application.sh with committed compose.yaml"
-    out=$(cd "$wd" && ls -d app persistent/media persistent/database 2>&1) || true
-    check_absent "switch dev: the folders of the volumes exist ($files files)" 0 0 "No such file"
+    [ -d "$wd/app" ] && [ -d "$wd/persistent/media" ] && [ -d "$wd/persistent/database" ] && rc=0 || rc=1
+    check "switch dev: the folders of the volumes exist ($files files)" "$rc" 0
     out=$(diff "$wd/env.before" "$wd/.env" && echo unchanged) || true
     check "switch dev: the settings of the dev setup stay ($files files)" 0 0 "unchanged"
 done
@@ -505,7 +507,7 @@ done
 wd=$(unfinished_switch_dir production)
 echo "ENVIRONMENT=development" > "$wd/.env"
 # shellcheck disable=SC2016  # expansions belong to the generated docker stub
-stub_into "$wd/stub" docker '[ "$2" != run ]'
+stub_into "$wd/stub" docker '[ "$2" != run ] || { mkdir -p app/vendor; exit 1; }'
 out=$(run_switch "$wd" dev) && rc=0 || rc=$?
 check "switch dev: an application that cannot be installed" "$rc" 4 \
     "webtrees could not be installed." \
@@ -660,8 +662,7 @@ out=$(run_switch "$wd" standalone) && rc=0 || rc=$?
 check "switch standalone: files that Compose cannot read" "$rc" 1 "refused by Compose" \
     "    git checkout HEAD -- compose.yaml Makefile" "    COMPOSE_PROJECT_NAME=family ./switch standalone"
 check_absent "switch standalone: a value that Compose prints stays hidden" "$rc" 1 "hidden"
-out=$(ls -A "$wd")
-check_absent "switch standalone: files that Compose cannot read keep the stack" 0 0 "docker.log"
+check_no_docker_calls "switch standalone: files that Compose cannot read keep the stack"
 
 wd=$(old_dev_volumes_dir development)
 echo "family_app /clone/app" > "$wd/volumes"
@@ -694,6 +695,95 @@ out=$(run_switch "$wd" dev) && rc=0 || rc=$?
 check "switch dev: a standalone installation with its own data" "$rc" 0 \
     "stays in the Docker volumes family_*." "Dev mode does not use it" "Keep the volumes"
 
+# Each file can hold secrets, and a switch carries them from one to the other.
+# So the result is private unless everybody could read both files before.
+while read -r env_mode copy_mode mode; do
+    wd=$(unfinished_switch_dir production)
+    echo 0 > "$wd/install-rc"
+    chmod "$env_mode" "$wd/.env"
+    echo "MARIADB_PASSWORD=pw1" > "$wd/.env.dev"
+    chmod "$copy_mode" "$wd/.env.dev"
+    sed -i 's/echo "ENVIRONMENT=development" > .env/{ stat -c "mode %a" .env; grep APP_PORT .env; &; }/' "$wd/install"
+    out=$(run_switch "$wd" dev) && rc=0 || rc=$?
+    check "switch dev: an .env of $env_mode beside a copy of $copy_mode" "$rc" 0 "mode $mode"$'\n'"APP_PORT=28080"
+
+    wd=$(unfinished_switch_dir development)
+    echo 0 > "$wd/install-rc"
+    chmod "$env_mode" "$wd/.env"
+    echo "OLD=1" > "$wd/.env.dev"
+    chmod "$copy_mode" "$wd/.env.dev"
+    out=$(run_switch "$wd" standalone) && rc=0 || rc=$?
+    out=$(stat -c "mode %a" "$wd/.env.dev"; cat "$wd/.env.dev")
+    check "switch standalone: an .env of $env_mode beside a copy of $copy_mode" "$rc" 0 \
+        "mode $mode"$'\n'"ENVIRONMENT=development"
+done <<'MODES'
+644 644 644
+644 600 600
+644 400 600
+644 640 600
+644 604 600
+600 644 600
+640 644 600
+640 640 600
+664 664 664
+MODES
+
+# The copy gets its mode in the private folder, before anybody can open it. The
+# mode of a link says nothing about the file behind it.
+for target in dev standalone; do
+    for kind in file link; do
+        environment=production
+        [ "$target" = dev ] || environment=development
+        wd=$(unfinished_switch_dir "$environment")
+        echo 0 > "$wd/install-rc"
+        chmod 644 "$wd/.env"
+        echo "MARIADB_PASSWORD=pw1" > "$wd/credentials"
+        chmod 600 "$wd/credentials"
+        if [ "$kind" = link ]; then
+            ln -s credentials "$wd/.env.dev"
+        else
+            mv "$wd/credentials" "$wd/.env.dev"
+        fi
+        # shellcheck disable=SC2016  # expansions belong to the generated mv stub
+        stub_into "$wd/stub" mv 'case "$3" in .env | .env.dev) stat -c "moved with %a" "${2%/*}" "$2" ;; esac; exec /bin/mv "$@"'
+        out=$(run_switch "$wd" "$target") && rc=0 || rc=$?
+        check "switch $target: the copy is private before it is in place ($kind)" "$rc" 0 \
+            "moved with 700"$'\n'"moved with 600"
+    done
+done
+
+wd=$(unfinished_switch_dir development)
+echo 0 > "$wd/install-rc"
+chmod 644 "$wd/.env"
+out=$(run_switch "$wd" standalone) && rc=0 || rc=$?
+out=$(stat -c "mode %a" "$wd/.env.dev")
+check "switch standalone: a first copy keeps the mode of the .env" "$rc" 0 "mode 644"
+
+wd=$(unfinished_switch_dir production)
+rm "$wd/.env"
+echo 0 > "$wd/install-rc"
+echo "MARIADB_PASSWORD=pw1" > "$wd/.env.dev"
+out=$(run_switch "$wd" dev) && rc=0 || rc=$?
+out=$(stat -c "mode %a" "$wd/.env")
+check "switch dev: a new .env beside a copy is private" "$rc" 0 "mode 600"
+
+# Default passwords would replace the real ones. Root can read every file.
+if [ "$(id -u)" -ne 0 ]; then
+    for target in dev standalone; do
+        wd=$(unfinished_switch_dir "$([ "$target" = dev ] && echo production || echo development)")
+        echo 0 > "$wd/install-rc"
+        echo "MARIADB_PASSWORD=pw1" > "$wd/.env.dev"
+        chmod 000 "$wd/.env.dev"
+        out=$(run_switch "$wd" "$target") && rc=0 || rc=$?
+        check "switch $target: a copy that the caller cannot read" "$rc" 1 "The file .env.dev cannot be read."
+        out=$(cat "$wd/docker.log" 2>/dev/null) || true
+        check_absent "switch $target: the stack keeps running" 0 0 "docker compose down"
+        chmod 600 "$wd/.env.dev"
+        out=$(cat "$wd/.env.dev")
+        check "switch $target: the copy stays" 0 0 "MARIADB_PASSWORD=pw1"
+    done
+fi
+
 # The .env of the standalone mode has no credentials of the dev database.
 wd=$(unfinished_switch_dir development)
 echo 0 > "$wd/install-rc"
@@ -702,7 +792,11 @@ chmod 600 "$wd/.env"
 # An earlier copy that others can read must not pass its mode on.
 : > "$wd/.env.dev"
 chmod 644 "$wd/.env.dev"
+exec 8< "$wd/.env.dev"
 out=$(run_switch "$wd" standalone) && rc=0 || rc=$?
+out=$(cat <&8)
+exec 8<&-
+check_absent "switch standalone: nobody who opened the former copy reads the new one" "$rc" 0 "MARIADB_PASSWORD"
 out=$(stat -c %a "$wd/.env.dev" 2>&1) || true
 check "switch standalone: the copy of the dev .env stays private" "$rc" 0 "600"
 printf '%s\n' APP_PORT=8080 EDITION=core DEV_DOMAIN=new.example >> "$wd/.env"
@@ -738,8 +832,7 @@ wd=$(unfinished_switch_dir production)
 stub_into "$wd/stub" mktemp 'echo "mktemp failed" >&2; exit 1'
 out=$(run_switch "$wd" dev) && rc=0 || rc=$?
 check "switch: a folder that cannot be written" "$rc" 1 "mktemp failed"
-out=$(ls -A "$wd")
-check_absent "switch: a folder that cannot be written keeps the old stack" 0 0 "docker.log"
+check_no_docker_calls "switch: a folder that cannot be written keeps the old stack"
 
 wd=$(unfinished_switch_dir production)
 # shellcheck disable=SC2016  # expansions belong to the generated cp stub

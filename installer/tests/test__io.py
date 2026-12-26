@@ -86,7 +86,7 @@ def test_a_rewritten_file_keeps_its_owner(
     assert (target.stat().st_uid, target.stat().st_gid) == (1234, 5678)
 
 
-def test_a_private_file_is_private_before_the_content_is_written(tmp_path: Path) -> None:
+def test_a_half_written_private_file_is_private(tmp_path: Path) -> None:
     """A full disk leaves a part of the content in the temporary file."""
     target = tmp_path / ".env"
     target.write_text("old")
@@ -96,7 +96,7 @@ def test_a_private_file_is_private_before_the_content_is_written(tmp_path: Path)
     resource.setrlimit(resource.RLIMIT_FSIZE, (4, limits[1]))
     try:
         with pytest.raises(OSError, match="File too large"):
-            atomic_write(target, "a password")
+            atomic_write(target, "a password longer than a buffer" * 10000)
     finally:
         resource.setrlimit(resource.RLIMIT_FSIZE, limits)
 
@@ -105,12 +105,70 @@ def test_a_private_file_is_private_before_the_content_is_written(tmp_path: Path)
     assert stat.S_IMODE(left.stat().st_mode) == 0o600
 
 
+def test_a_private_file_is_never_open_to_others(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another account could open the file before its mode is set and read it later."""
+    target = tmp_path / ".env"
+    target.write_text("old")
+    target.chmod(0o600)
+    left = tmp_path / ".env.tmp"
+    left.write_text("of an interrupted run")
+    left.chmod(0o644)
+    modes = []
+    real_fchown = os.fchown
+
+    def spy(descriptor: int, user: int, group: int) -> None:
+        modes.append(stat.S_IMODE(os.fstat(descriptor).st_mode))
+        real_fchown(descriptor, user, group)
+
+    monkeypatch.setattr(os, "fchown", spy)
+    with left.open() as early_reader:
+        atomic_write(target, "new")
+        assert early_reader.read() == "of an interrupted run"
+
+    assert modes == [0o600]
+
+
+def test_a_foreign_temporary_file_gets_no_content(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another account of the folder can create the file at the last moment."""
+    target = tmp_path / ".env"
+    target.write_text("old")
+    left = tmp_path / ".env.tmp"
+    real_open = os.open
+
+    def create_first(path: Any, *args: Any, **kwargs: Any) -> int:
+        left.write_text("foreign")
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", create_first)
+    with pytest.raises(FileExistsError):
+        atomic_write(target, "a password")
+
+    assert left.read_text() == "foreign"
+    assert target.read_text() == "old"
+
+
+@pytest.mark.parametrize("write", [atomic_write, _write_all])
+def test_a_new_file_gets_the_default_mode(
+    tmp_path: Path, write: Callable[[Path, str], None]
+) -> None:
+    """The installer runs as root, and the caller has to read its files."""
+    umask = os.umask(0o022)
+    try:
+        write(tmp_path / "compose.yaml", "new")
+    finally:
+        os.umask(umask)
+
+    assert stat.S_IMODE((tmp_path / "compose.yaml").stat().st_mode) == 0o644
+
+
 def test_a_file_that_cannot_be_given_away_is_written_with_the_default_mode(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A private file of another owner would shut the caller out."""
-    fresh = tmp_path / "fresh"
-    fresh.write_text("")
     target = tmp_path / ".env"
     target.write_text("old")
     target.chmod(0o600)
@@ -122,7 +180,23 @@ def test_a_file_that_cannot_be_given_away_is_written_with_the_default_mode(
     atomic_write(target, "new")
 
     assert target.read_text() == "new"
-    assert target.stat().st_mode == fresh.stat().st_mode
+    assert stat.S_IMODE(target.stat().st_mode) == 0o644
+
+
+def test_a_file_system_without_modes_takes_the_content(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Some network and removable drives refuse to change a mode."""
+    target = tmp_path / ".env"
+    target.write_text("old")
+
+    def refuse(*_arguments: int) -> None:
+        raise PermissionError("not permitted")
+
+    monkeypatch.setattr(os, "fchmod", refuse)
+    atomic_write(target, "new")
+
+    assert target.read_text() == "new"
 
 
 def test_atomic_write_all_writes_every_file(tmp_path: Path) -> None:
@@ -157,14 +231,14 @@ def test_atomic_write_all_writes_all_temps_before_any_swap(
     b.write_text("ORIG-B")
     c.write_text("ORIG-C")
 
-    real_open = pathlib.Path.open
+    real_open = os.open
 
-    def boom(self: Path, *args: Any, **kwargs: Any) -> Any:
-        if self.name == ".env.tmp":
+    def boom(path: Any, *args: Any, **kwargs: Any) -> int:
+        if Path(path).name == ".env.tmp":
             raise OSError("simulated write failure")
-        return real_open(self, *args, **kwargs)
+        return real_open(path, *args, **kwargs)
 
-    monkeypatch.setattr(pathlib.Path, "open", boom)
+    monkeypatch.setattr(os, "open", boom)
 
     with pytest.raises(OSError, match="simulated write failure"):
         atomic_write_all([(a, "NEW-A"), (b, "NEW-B"), (c, "NEW-C")])

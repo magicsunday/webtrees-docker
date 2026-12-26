@@ -173,6 +173,11 @@ dev_domain=$(env_value DEV_DOMAIN "webtrees.localhost:${port}")
 # from the dev mode keeps a copy of its .env.
 dev_env=.env
 if [ -f .env.dev ]; then
+    # The default passwords would replace the real ones.
+    if ! [ -r .env.dev ]; then
+        echo "The file .env.dev cannot be read. Give your user access to it and repeat the call." >&2
+        exit 1
+    fi
     dev_env=.env.dev
 fi
 pma_port=$(env_value PMA_PORT 50011 "$dev_env")
@@ -311,6 +316,17 @@ trap finish_switch EXIT
 # The action is not empty, because the installer would inherit an ignored signal.
 trap : HUP INT TERM
 
+# Copies .env to $1 with its mode. When .env.dev exists too, both can hold
+# secrets, so the copy is private unless everybody can read both files. The work
+# happens in the private folder, so that nobody can open the copy early.
+copy_env_to() {
+    cp -p .env "$kept_files/new"
+    if [ -f .env.dev ] && [ "$(find -L .env .env.dev -prune -perm -044 | wc -l)" -ne 2 ]; then
+        chmod go= "$kept_files/new"
+    fi
+    mv -f "$kept_files/new" "$1"
+}
+
 put_committed_back() {
     local file
     for file in ${rendered_files[@]+"${rendered_files[@]}"}; do
@@ -409,7 +425,7 @@ echo "→ Switching $current → $target..."
 if [ "$target" = "standalone" ]; then
     # Standalone mode — bundled image, no admin pre-set (use webtrees own
     # setup wizard on first visit). Port + edition preserved.
-    cp -p .env .env.dev
+    copy_env_to .env.dev
     run_installer --non-interactive --no-admin --force \
         --edition "$edition" --proxy standalone --port "$port"
     exit
@@ -419,6 +435,12 @@ fi
 # only stores --edition, for a later `./switch standalone`. Other accounts of
 # the host can read arguments, so the passwords go through the environment.
 export DEV_DB_ROOT_PASSWORD="$mariadb_root" DEV_DB_PASSWORD="$mariadb_pw"
+# The installer keeps the owner and the mode of the .env and writes the
+# passwords of .env.dev into it.
+if [ -f .env.dev ]; then
+    [ -f .env ] || (umask 077 && : > .env)
+    copy_env_to .env
+fi
 run_installer --mode dev --non-interactive --force \
     --edition "$edition" --proxy standalone --port "$port" --pma-port "$pma_port" \
     --dev-domain "$dev_domain" \

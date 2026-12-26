@@ -39,9 +39,10 @@ dev database.
 When the switch does not finish, for example because an image cannot be
 pulled, the launcher stops the containers of the new mode and puts `.env`,
 `compose.yaml` and `Makefile` of the old mode back. It does not start the old
-stack again. It prints the command for that and the one that repeats the
-switch. Containers that are setting up their data for the first time finish
-that before they stop, which can take a few minutes.
+stack again. It prints the command that repeats the switch and, unless the
+clone was in that mode already, the one that starts the old stack. Containers
+that are setting up their data for the first time finish that before they
+stop, which can take a few minutes.
 
 Each mode has its own data, and a switch copies nothing. The standalone
 mode keeps its data in the Docker volumes `<project>_app`,

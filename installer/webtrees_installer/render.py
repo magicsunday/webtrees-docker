@@ -96,7 +96,8 @@ def render_files(*, input_model: RenderInput, target_dir: Path) -> None:
     previous run's image tags is shrunk to the gap between bare rename(2)
     syscalls (it cannot be fully closed without a transactional
     filesystem — see ``atomic_write_all``). ``target_dir`` is created if it
-    does not exist; all files land at mode 0644.
+    does not exist. A new file gets the default mode, an existing one keeps
+    its owner and its mode where that is possible.
     """
     _validate(input_model)
 
