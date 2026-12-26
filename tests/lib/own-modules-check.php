@@ -78,10 +78,13 @@ $add = static function (string $folder, ?string $package): void {
 $failures = [];
 
 /**
- * Loads the modules with the bundled charts "fan" and "tree" and the given own folders.
+ * Loads the modules with the given own folders and, unless switched off, the bundled
+ * charts "fan" and "tree".
  *
- * @param array<string,string|null> $folders  The package per own folder
- * @param array<string,string>      $expected The folder of the code per module name
+ * @param string                    $case        The name of the case in a failure message
+ * @param array<string,string|null> $folders     The package per own folder
+ * @param array<string,string>      $expected    The folder of the code per module name
+ * @param bool                      $withBundled Whether the image has the bundled charts
  */
 $check = static function (
     string $case,

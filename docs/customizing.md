@@ -211,20 +211,19 @@ The wizard writes some of them. Add the others by hand when you need them:
 
 | Variable | Purpose |
 |---|---|
-| `ENFORCE_HTTPS` | `TRUE` forces HTTPS redirects in nginx + webtrees. With `--mode standalone` the wizard writes `TRUE` with Traefik and `FALSE` in standalone proxy mode. See the **Wizard state** section below for what a later run keeps. After a move from Traefik to standalone the value stays `TRUE` until you pass `--no-https` or run `make switch-http`. `--mode standalone` rejects `--no-https --proxy traefik` because the rendered Traefik router still terminates TLS at the edge. Runtime fallback when the key is unset is `FALSE`. See the **HTTPS trust gate** section below for which proxies are allowed to flip the redirect off via `X-Forwarded-Proto`. Cert provisioning itself is a separate concern, see [`https-certs.md`](https-certs.md). To flip the value after the installation, run `make switch-https` (or `make switch-http`) from the install directory, see below. |
+| `ENFORCE_HTTPS` | `TRUE` forces HTTPS redirects in nginx. With `--mode standalone` the wizard writes `TRUE` with Traefik and `FALSE` in standalone proxy mode. See the **Wizard state** section below for what a later run keeps. After a move from Traefik to standalone the value stays `TRUE` until you pass `--no-https` or run `make switch-http`. `--mode standalone` rejects `--no-https --proxy traefik` because the rendered Traefik router still terminates TLS at the edge. Runtime fallback when the key is unset is `FALSE`. See the **HTTPS trust gate** section below for which proxies are allowed to flip the redirect off via `X-Forwarded-Proto`. Cert provisioning itself is a separate concern, see [`https-certs.md`](https-certs.md). To flip the value after the installation, run `make switch-https` (or `make switch-http`) from the install directory, see below. |
 | `WEBTREES_VERSION` | The webtrees version, written by the wizard. Editing it on an existing installation upgrades nothing, upgrades are temporarily disabled, see [`upgrade.md`](upgrade.md). |
 | `EXTERNAL_DB_*` | Five-key set (`HOST`, `PORT`, `NAME`, `USER`, `PASSWORD_FILE`) populated when the install was run with `--use-external-db`. The bundled `db` service is dropped from `compose.yaml`; phpfpm reads these via `${EXTERNAL_DB_*}` substitution. See [`byod.md`](byod.md). |
 | `APP_PORT` | Host port published by the standalone overlay (default `28080` — the 28k range stays out of the 80/8080 drive-by-scan band; override with `--port`). |
-| `WEBTREES_REWRITE_URLS` | `1` enables webtrees pretty URLs (`/tree/.../individual/...` instead of `?route=...`); `0` keeps query-string routing. The wizard wires this from `--pretty-urls`. The entrypoint applies it on first boot only (gated on the `.webtrees-bootstrapped` marker inside the app volume); webtrees has no admin-UI toggle for `rewrite_urls`. To flip the value post-install, run `docker compose exec phpfpm php /var/www/html/public/index.php config-ini --rewrite-urls` (or `--no-rewrite-urls`). This needs webtrees 2.2 or later. On the 2.1 line set `rewrite_urls` in `data/config.ini.php` to `1` or `0`. |
+| `WEBTREES_REWRITE_URLS` | `1` enables webtrees pretty URLs (`/tree/.../individual/...` instead of `?route=...`); `0` keeps query-string routing. The wizard wires this from `--pretty-urls`. With one volume the entrypoint applies it on first boot only (gated on the `.webtrees-bootstrapped` marker inside the app volume). To change it later, set `rewrite_urls` in `data/config.ini.php` to `1` or `0`, the control panel has no switch for it. With `/var/www/data` as a mount of its own each start applies it, so change the variable and recreate the container instead. |
 | `MARIADB_HOST` / `MARIADB_PORT` | Override when you point at an external database (see above). |
 
 ### Switching HTTPS on or off after install
 
 The end-user Makefile ships two targets that flip `ENFORCE_HTTPS` in
-your `.env` and restart the two services that read it (nginx for the
-301 redirect, phpfpm for HSTS / cookie-secure flags). Volumes — and
-therefore database, media, and the webtrees install itself — survive
-the restart.
+your `.env` and recreate the two services that get it. nginx uses it for
+the 301 redirect. The volumes with the database, the media and the
+webtrees install survive this.
 
 ```bash
 make switch-https     # first-time HTTP install → HTTPS

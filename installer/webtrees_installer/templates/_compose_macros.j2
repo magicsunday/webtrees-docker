@@ -30,7 +30,7 @@ ENVIRONMENT: production
 WEBTREES_VERSION: "{{ webtrees_version }}"
 WEBTREES_AUTO_SEED: "true"
 {%- if db_type == "sqlite" %}
-# #144 SQLite: webtrees DB::connect resolves --dbname to
+# #144 SQLite: webtrees DB::connect resolves the dbname of config.ini.php to
 # `data/<value>.sqlite` under its own ROOT_DIR (the
 # vendor/fisharebest/webtrees/ tree, redirected to
 # /var/www/html/data via a symlink at image-build time).

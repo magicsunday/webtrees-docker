@@ -59,7 +59,6 @@ them explicitly).
 | `MARIADB_DATABASE` | no (default `webtrees`) | Database name. The image does NOT run `CREATE DATABASE` — pre-create it. |
 | `MARIADB_PASSWORD_FILE` | yes | Path inside the container to a file containing the password. Trailing newlines are removed, embedded newlines are kept. Use this in preference to `MARIADB_PASSWORD`, so that the password stands neither in the compose file nor in the output of `docker inspect`. |
 | `MARIADB_PORT` | no (default `3306`) | Override for non-standard ports. |
-| `ENFORCE_HTTPS` | no (default `FALSE`) | When `TRUE`, webtrees emits 301 redirects from http to https. Trust gate via `X-Forwarded-Proto: https` from a trusted proxy. |
 | `ENVIRONMENT` | no (default `production`) | Sets webtrees' debug behaviour. Use `development` only behind firewalls. |
 | `WEBTREES_REWRITE_URLS` | no (default `0`) | `1` activates webtrees' pretty-URLs feature. With one volume it takes effect only when `WT_ADMIN_USER` is set. |
 | `WEBTREES_BASE_URL` | no (default unset) | Public base URL such as `https://wt.example.com`, written to `base_url` in `config.ini.php`. With one volume it takes effect only when `WT_ADMIN_USER` is set. Must start with `http://` or `https://`. |
@@ -83,12 +82,14 @@ administrator, so set `WT_ADMIN_USER` and its password for the first start.
 Optional SMTP — covered in full in `env-vars.md` under the `WT_SMTP_*`
 prefix. Set `WT_SMTP_HOST` to activate; the entrypoint writes the
 corresponding rows into webtrees' `site_setting` table on every boot.
+A wrong port or a login name without a password stops the start, also
+before the browser wizard has finished.
 
 ### `nginx` (image: `ghcr.io/magicsunday/webtrees-nginx`)
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `ENFORCE_HTTPS` | no (default `FALSE`) | Matches the `phpfpm` setting; nginx redirects http → https when `TRUE` and the request did not arrive with `X-Forwarded-Proto: https`. |
+| `ENFORCE_HTTPS` | no (default `FALSE`) | nginx redirects http → https when `TRUE` and the request did not arrive with `X-Forwarded-Proto: https`. |
 | `NGINX_TRUSTED_PROXIES` | conditional | CIDR list of upstream proxies whose `X-Forwarded-Proto` header may be trusted. Required if the stack sits behind a reverse proxy / load balancer; leave unset for direct-publish stacks. See [`https-certs.md`](https-certs.md) for the trust-gate behaviour. |
 
 ### SQLite (no separate service)

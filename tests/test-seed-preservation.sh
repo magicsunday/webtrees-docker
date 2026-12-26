@@ -25,7 +25,7 @@ assert_seeded() {
     test "$(cat "$1/.webtrees-bundled-version")" = "$WEBTREES_VERSION"
 }
 
-# Fail on the final code entry, after public/ and data/ have been copied.
+# Fail on vendor/, after data/ and before the files of public/ have been copied.
 # shellcheck disable=SC2329  # called by the sourced seed function
 cp() {
     if [[ "${*: -2:1}" == "$dist/html/vendor" ]]; then
@@ -204,19 +204,24 @@ for step in cp mv; do
         volume="$tmp/killed-$step-$call"
         make_kept_volume "$volume"
         status=0
-        (
-            count=0
-            # shellcheck disable=SC2329  # called through the function made here
-            stop_at_call() {
-                count=$((count + 1))
-                ((count != call)) || exit 9
-                command "$@"
-            }
-            eval "$step() { stop_at_call $step \"\$@\"; }"
-            setup_webtrees_dist "$volume" "$dist"
-        ) || status=$?
-        [[ "$status" -eq 9 ]] || break
-        # A kill between the front controller and the marker leaves a complete tree.
+        : > "$tmp/calls"
+        {
+            (
+                start=$BASHPID
+                # Counts in a file, because write_marker runs in a subshell.
+                # shellcheck disable=SC2329  # called through the function made here
+                stop_at_call() {
+                    echo >> "$tmp/calls"
+                    (($(wc -l < "$tmp/calls") != call)) || kill -KILL "$start" "$BASHPID"
+                    command "$@"
+                }
+                eval "$step() { stop_at_call $step \"\$@\"; }"
+                setup_webtrees_dist "$volume" "$dist"
+            ) || status=$?
+        } 2>/dev/null
+        [[ "$status" -eq 137 ]] || break
+        # A kill between the front controller and the marker leaves a complete tree
+        # without a marker.
         setup_webtrees_dist "$volume" "$dist"
         assert_complete "$volume"
         assert_data_kept "$volume"

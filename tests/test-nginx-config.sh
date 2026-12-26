@@ -2,8 +2,8 @@
 #
 # nginx config tests covering the rootfs/etc/nginx/ source-tree state:
 #
-#   (a) nginx -t syntax check on the merged conf.d + includes after the
-#       envsubst-template pre-render the production startup performs.
+#   (a) nginx -t syntax check on conf.d and includes, with a stand-in for the
+#       rendered variable template.
 #   (b) Regression guard for the X-Forwarded-Proto trust gate (#76):
 #       trust-proxy-map.conf carries the expected CIDR set, and
 #       default.conf reads $xfp_https rather than the raw header — so a
@@ -29,8 +29,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Render the envsubst variable template into a static include so nginx -t
-# can resolve $enforce_https without booting the image's entrypoint.
+# Writes a stand-in for the rendered variable template, so nginx -t can resolve
+# $enforce_https without the entrypoint of the image.
 prepare_test_tree() {
     cleanup_dir=$(mktemp -d)
     cp -R "$ROOTFS_NGINX/conf.d" "$cleanup_dir/"

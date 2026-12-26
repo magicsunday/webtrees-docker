@@ -104,7 +104,7 @@ setup_configuration() {
 
     # Build project URL
     local url_scheme
-    if [[ "${ENFORCE_HTTPS}" == "TRUE" ]]; then
+    if [[ "${ENFORCE_HTTPS^^}" == "TRUE" ]]; then
         url_scheme="https"
     else
         url_scheme="http"

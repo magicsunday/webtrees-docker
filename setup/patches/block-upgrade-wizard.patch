@@ -1,7 +1,7 @@
 Block the upgrade wizard of the control panel.
 
-The code belongs to the image and a later start replaces it, so an upgrade
-in place would leave a mixture of releases. disable-upgrade-prompt.patch only
+The code belongs to the image, so an upgrade in place would leave a mixture
+of releases. disable-upgrade-prompt.patch only
 hides the offer, the pages of the wizard do not ask that method.
 
 --- a/app/Http/RequestHandlers/UpgradeWizardConfirm.php
