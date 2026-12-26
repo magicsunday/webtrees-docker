@@ -146,19 +146,22 @@ write_marker() (
 # because BusyBox `cp -n` does not merge into an existing directory. An owner
 # as third argument gets the new entries only.
 seed_missing_data() {
-    local source_dir="$1" target_dir="$2" owner="${3:-}" default target
-    # A default is copied under a temporary name first, so a failed or killed
-    # copy never leaves a partial file under the final name.
-    local staging="$target_dir/.webtrees-seed-staging"
+    local source_dir="$1" target_dir="$2" owner="${3:-}" default target staging
     mkdir -p "$target_dir" || return 1
     for default in "$source_dir"/* "$source_dir"/.[!.]*; do
         [[ -e "$default" ]] || continue
         target="$target_dir/${default##*/}"
         [[ -e "$target" || -L "$target" ]] && continue
-        rm -rf "$staging" || return 1
-        cp -a "$default" "$staging" || return 1
-        [[ -z "$owner" ]] || chown -R "$owner" "$staging" || return 1
-        mv "$staging" "$target" || return 1
+        # A default is copied to a new directory first, so a failed or killed
+        # copy never leaves a partial file under the final name.
+        staging=$(mktemp -d "$target_dir/.webtrees-seed-staging.XXXXXX") || return 1
+        if ! { cp -a "$default" "$staging/" \
+            && { [[ -z "$owner" ]] || chown -R "$owner" "$staging"; } \
+            && mv "$staging/${default##*/}" "$target"; }; then
+            rm -rf "$staging"
+            return 1
+        fi
+        rmdir "$staging" || return 1
     done
 }
 
@@ -374,17 +377,19 @@ setup_webtrees_dist() {
         return 1
     fi
 
-    local entry
-    for entry in "$dist_dir"/html/*; do
-        if [[ "${entry##*/}" == data ]]; then
-            seed_missing_data "$entry" "$app_dir/data" && continue
-        else
-            cp -a "$entry" "$app_dir/" && continue
-        fi
-        log_error "Failed to copy $entry into /var/www/html — rolling back"
-        # Only the front controller goes, so the next start seeds again. The
-        # trees are kept, because user modules can be mounted below them.
-        rm -f "$app_dir/public/index.php"
+    # The front controller tells the next start that the tree is complete, so it
+    # comes last, by a rename. Until then every start seeds again. The trees of a
+    # failed seed are kept, because user modules can be mounted below them.
+    local entry staged_controller="$app_dir/.webtrees-front-controller"
+    for entry in "$dist_dir"/html/* "$dist_dir"/html/public/*; do
+        case "${entry#"$dist_dir"/html/}" in
+            data) seed_missing_data "$entry" "$app_dir/data" ;;
+            public) mkdir -p "$app_dir/public" ;;
+            public/index.php) rm -rf "$staged_controller" && cp -a "$entry" "$staged_controller" ;;
+            public/*) cp -a "$entry" "$app_dir/public/" ;;
+            *) cp -a "$entry" "$app_dir/" ;;
+        esac && continue
+        log_error "Failed to copy $entry into /var/www/html. The next start tries again."
         return 1
     done
 
@@ -395,17 +400,21 @@ setup_webtrees_dist() {
     if ! find "$app_dir" -mindepth 1 \
             -path "$app_dir/data/media" -prune -o \
             -exec chown -h www-data:www-data {} +; then
-        log_error "chown of /var/www/html failed — refusing to mark seed complete"
+        log_error "chown of /var/www/html failed. The next start tries again."
         return 1
     fi
 
-    # Marker written LAST and only after cp+chown both succeeded. An
-    # interrupted or partially-failed seed leaves the marker absent, so the
-    # next start retries cleanly.
+    if ! mv -f "$staged_controller" "$front_controller"; then
+        log_error "Failed to put $front_controller in place. The next start tries again."
+        return 1
+    fi
+
+    # The marker comes after the complete tree. When it cannot be written, the
+    # front controller goes again, so the next start repeats the seed.
     if ! write_marker "$marker" "$bundled_version"; then
         log_error "Failed to write seed marker. Check app volume permissions and free space. Do not remove the volume."
         # A link that is still there would stop the next start.
-        rm -f "$marker"
+        rm -f "$marker" "$front_controller"
         return 1
     fi
 
