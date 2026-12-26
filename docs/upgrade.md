@@ -77,6 +77,16 @@ mv -f written/* . && rmdir written
 ./switch dev
 ```
 
+An older clone in dev mode can still have the files that the installer wrote,
+because a former `./switch dev` left them there. `git pull` refuses to overwrite
+them, so put the committed ones back first:
+
+```bash
+git checkout HEAD -- compose.yaml Makefile
+git pull
+./switch standalone
+```
+
 On the way to the dev mode the launcher puts the committed `compose.yaml` and
 `Makefile` back in place of the ones that the standalone mode wrote. Changes
 that you made to the written files are lost. If the clone is already in dev mode
