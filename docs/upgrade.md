@@ -47,7 +47,9 @@ Each mode has its own data, and a switch copies nothing. The standalone
 mode keeps its data in the Docker volumes `<project>_app`,
 `<project>_media`, `<project>_database` and `<project>_secrets`. The dev
 mode works on the folders `./app` and `./persistent`. A switch back finds
-the data of that mode again. The launcher keeps the `.env` of the dev mode
+the data of that mode again. Compose can print a warning that suggests to
+remove the volumes of the standalone mode. Keep them, they hold the data of
+that installation. The launcher keeps the `.env` of the dev mode
 as `.env.dev` and takes the database credentials and the port of phpMyAdmin
 from it. Copy other values that you had changed there, for example
 `MEDIA_DIR`, `DEV_DOMAIN` or the settings of an external database, back by
@@ -63,10 +65,10 @@ Switching INTO dev mode requires an up-to-date git clone of this repo in the
 current directory. In an older clone the dev mode would use the volumes of the
 standalone installation. The launcher of the `main` branch refuses such a
 clone, the `./switch` of the clone itself does not. Update the clone before the
-switch. The stack can keep running until the last step. The first step puts
-the files aside that the standalone installer wrote, and the last one needs
-them. In a clone without a standalone installation, only run `git pull` and
-`./switch dev`:
+switch. The stack can keep running until the last step. In a clone without a
+standalone installation, run `git pull` and then `./switch dev`. Otherwise the
+first step puts the files aside that the standalone installer wrote, and the
+last one needs them:
 
 ```bash
 mkdir written && mv compose.yaml Makefile written/

@@ -325,7 +325,8 @@ if [ "$current" = "$target" ]; then
             echo "    ${name_prefix}./install --mode dev" >&2
             exit 1
         fi
-        if ! docker compose run --rm -e COMPOSER_AUTH buildbox \
+        # -T, because some Compose versions refuse a piped input otherwise.
+        if ! docker compose run --rm -T -e COMPOSER_AUTH buildbox \
             ./scripts/build/install-application.sh; then
             echo "webtrees could not be installed. Solve the problem above and repeat:" >&2
             echo "    ${name_prefix}docker compose run --rm -e COMPOSER_AUTH buildbox ./scripts/build/install-application.sh" >&2
@@ -372,6 +373,7 @@ elif [ -n "$shared" ]; then
     echo "      starts with empty volumes."
 else
     echo "NOTE: The standalone data stays in the Docker volumes ${COMPOSE_PROJECT_NAME}_*."
+    echo "      Keep them, also when Compose suggests to remove them."
     echo "      Dev mode does not use it, its data is in ./app and ./persistent."
 fi
 echo ""

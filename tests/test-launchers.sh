@@ -426,6 +426,14 @@ check_no_copies "switch dev: a dev setup with rendered files gets no copies" "$w
 out=$(run_switch "$wd" dev) && rc=0 || rc=$?
 check "switch dev: a dev setup with the committed files" "$rc" 0 "Already in dev mode"
 
+# A standalone installation has written files and no ./app.
+wd=$(unfinished_switch_dir production)
+out=$(run_switch "$wd" standalone) && rc=0 || rc=$?
+check "switch standalone: an installation in standalone mode" "$rc" 0 "Already in standalone mode"
+out=$(ls -A "$wd"; cat "$wd/compose.yaml")
+check "switch standalone: an installation in standalone mode keeps its files" 0 0 "old compose"
+check_absent "switch standalone: an installation in standalone mode gets no docker call" 0 0 "docker.log"
+
 # A failed installation can leave the dev mode without the application, with the
 # files of either mode.
 for files in rendered committed; do
@@ -440,7 +448,7 @@ for files in rendered committed; do
         "docker compose up -d"
     check_docker_calls "switch dev: only the application is installed ($files files)" \
         "docker compose down --remove-orphans with committed compose.yaml
-docker compose run --rm -e COMPOSER_AUTH buildbox ./scripts/build/install-application.sh with committed compose.yaml"
+docker compose run --rm -T -e COMPOSER_AUTH buildbox ./scripts/build/install-application.sh with committed compose.yaml"
     out=$(cd "$wd" && ls -d app persistent/media persistent/database 2>&1) || true
     check_absent "switch dev: the folders of the volumes exist ($files files)" 0 0 "No such file"
     out=$(diff "$wd/env.before" "$wd/.env" && echo unchanged) || true
@@ -456,6 +464,17 @@ check "switch dev: an application that cannot be installed" "$rc" 4 \
     "webtrees could not be installed." \
     "    COMPOSE_PROJECT_NAME=family docker compose run --rm -e COMPOSER_AUTH buildbox ./scripts/build/install-application.sh"
 check_absent "switch dev: a failed installation keeps the committed files" "$rc" 4 "did not finish"
+
+# Another spelling of the folder of the clone is fine.
+wd=$(unfinished_switch_dir production)
+printf '%s\n' ENVIRONMENT=development "WORK_DIR=\"$wd/\"" > "$wd/.env"
+out=$(run_switch "$wd" dev) && rc=0 || rc=$?
+check "switch dev: an .env that names the folder with a slash at the end" "$rc" 0 "docker compose up -d"
+
+wd=$(unfinished_switch_dir production)
+printf '%s\n' ENVIRONMENT=development "WORK_DIR=\"$wd/moved\"" > "$wd/.env"
+out=$(run_switch "$wd" dev) && rc=0 || rc=$?
+check "switch dev: an .env of a clone that was moved" "$rc" 1 "WORK_DIR in .env does not name this folder"
 
 # The volumes would keep a folder that the host does not have.
 wd=$(unfinished_switch_dir production)
@@ -568,7 +587,7 @@ wd=$(old_dev_volumes_dir production)
 printf 'family_%s\n' "app " "media /photos" "database " > "$wd/volumes"
 out=$(run_switch "$wd" dev) && rc=0 || rc=$?
 check "switch dev: a standalone installation with its own data" "$rc" 0 \
-    "stays in the Docker volumes family_*." "Dev mode does not use it"
+    "stays in the Docker volumes family_*." "Dev mode does not use it" "Keep them"
 
 # The .env of the standalone mode has no credentials of the dev database.
 wd=$(unfinished_switch_dir development)
@@ -583,6 +602,10 @@ out=$(stat -c %a "$wd/.env.dev" 2>&1) || true
 check "switch standalone: the copy of the dev .env stays private" "$rc" 0 "600"
 printf '%s\n' APP_PORT=8080 EDITION=core DEV_DOMAIN=new.example >> "$wd/.env"
 echo "DEV_DOMAIN=old.example" >> "$wd/.env.dev"
+# A failed switch must not replace the kept values.
+echo 4 > "$wd/install-rc"
+out=$(run_switch "$wd" dev) && rc=0 || rc=$?
+echo 0 > "$wd/install-rc"
 out=$(run_switch "$wd" dev) && rc=0 || rc=$?
 check "switch dev: the port and the edition of the standalone mode stay" "$rc" 0 "--edition core" "--port 8080" \
     "--dev-domain new.example"
@@ -753,6 +776,11 @@ out=$("${macos_bash[@]}" "$CI_IMAGE_BASH_MACOS" \
 check "install: names the SSH and Git configuration of the caller" "$rc" 0 \
     "-e HOST_SSH_DIR=/root/.ssh -e HOST_GITCONFIG=/root/.gitconfig "
 
+out=$("${macos_bash[@]}" -e DEV_DB_ROOT_PASSWORD=hidden1 -e DEV_DB_PASSWORD=hidden2 "$CI_IMAGE_BASH_MACOS" \
+    bash -c 'PATH=/stub:$PATH exec bash /launcher' 2>&1) && rc=0 || rc=$?
+check "install: passes the database passwords on by name" "$rc" 0 "-e DEV_DB_ROOT_PASSWORD -e DEV_DB_PASSWORD "
+check_absent "install: no database password in the arguments of docker" "$rc" 0 "hidden"
+
 out=$("${macos_bash[@]}" -e INSTALLER_CIDFILE=/ids/installer "$CI_IMAGE_BASH_MACOS" \
     bash -c 'PATH=/stub:$PATH exec bash /launcher' 2>&1) && rc=0 || rc=$?
 check "install: writes the ID of its container into the given file" "$rc" 0 \
@@ -765,8 +793,3 @@ check "install: writes the ID of its container into the given file" "$rc" 0 \
 echo
 echo "${pass} passed, ${fail} failed"
 [ "$fail" -eq 0 ]
-out=$("${macos_bash[@]}" -e DEV_DB_ROOT_PASSWORD=hidden1 -e DEV_DB_PASSWORD=hidden2 "$CI_IMAGE_BASH_MACOS" \
-    bash -c 'PATH=/stub:$PATH exec bash /launcher' 2>&1) && rc=0 || rc=$?
-check "install: passes the database passwords on by name" "$rc" 0 "-e DEV_DB_ROOT_PASSWORD -e DEV_DB_PASSWORD "
-check_absent "install: no database password in the arguments of docker" "$rc" 0 "hidden"
-
