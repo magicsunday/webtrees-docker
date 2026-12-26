@@ -52,9 +52,12 @@ stored value. The database variables count only together with
 first start needs `WT_ADMIN_USER` and its password, without them the
 container does not start.
 
-webtrees knows further keys, for example `dbkey`, `dbcert`, `dbca` and
-`dbverify` for an encrypted connection to the database. No variable sets
-them. Write them to `data/config.ini.php` yourself, the setup keeps them.
+webtrees knows further keys, for example for an encrypted connection to
+the database. No variable sets them. Write them to `data/config.ini.php`
+yourself, the setup keeps them. `dbkey`, `dbcert` and `dbca` are names of
+files in `data/`, and `dbverify="1"` also checks the certificate of the
+server. **webtrees encrypts only when `dbkey`, `dbcert` and `dbca` are all
+set.** Otherwise it connects without encryption and does not report it.
 
 With an external database the health check of phpfpm reads
 `MARIADB_HOST` and `MARIADB_PORT` as well until `config.ini.php` exists.

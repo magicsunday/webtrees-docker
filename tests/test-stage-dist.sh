@@ -104,5 +104,12 @@ fixture /in
 sed -i 's/return \[.*\];/return [];/' /in/vendor/autoload.php
 check "an empty translation stops the build" bash -c '! /stage-dist.sh /in /broken 2>/dev/null'
 
+for missing in public/index.php vendor/fisharebest/webtrees/data/.htaccess; do
+    rm -rf /in /incomplete
+    fixture /in
+    rm "/in/$missing"
+    check "a tree without $missing stops the build" bash -c '! /stage-dist.sh /in /incomplete 2>/dev/null'
+done
+
 exit "$fail"
 CHECKS

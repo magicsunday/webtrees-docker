@@ -70,8 +70,8 @@ services:
             - MARIADB_PASSWORD=${MARIADB_PASSWORD:-}
             - MARIADB_PASSWORD_FILE=${MARIADB_PASSWORD_FILE:-}
             - WEBTREES_TABLE_PREFIX=${WEBTREES_TABLE_PREFIX:-wt_}
-            # Pretty-URL toggle, stored as rewrite_urls in config.ini.php. 1 or
-            # true switches it on, 0 or false off, also in capitals.
+            # Pretty-URL toggle, stored as rewrite_urls in config.ini.php.
+            # 1 switches it on, 0 switches it off.
             - WEBTREES_REWRITE_URLS=${WEBTREES_REWRITE_URLS:-0}
             # Headless admin bootstrap (opt-in; entrypoint is a no-op when
             # WT_ADMIN_USER is empty and the browser-side setup wizard runs).

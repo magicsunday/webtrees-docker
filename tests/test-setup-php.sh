@@ -64,7 +64,7 @@ check "the defaults are complete" test "$(key dbtype) $(key dbhost) $(key dbport
 printf '%s\n' 'mysql_utf8mb4 = "1"' 'own_key = "own value"' >> "$config"
 check "single values are changed" setup WEBTREES_BASE_URL=https://example.org/tree/ -- config
 check "the base URL arrives" test "$(key base_url)" = https://example.org/tree
-for switch in 1:1 0:0 true:1 false:0 TRUE:1 FALSE:0 1:1 yes:1; do
+for switch in 1:1 0:0 yes:0 true:1 false:0 TRUE:1 FALSE:0 1:1 yes:1; do
     check "WEBTREES_REWRITE_URLS=${switch%:*} is fine" setup WEBTREES_REWRITE_URLS="${switch%:*}" -- config
     check "WEBTREES_REWRITE_URLS=${switch%:*} leaves rewrite_urls at ${switch#*:}" test "$(key rewrite_urls)" = "${switch#*:}"
 done
@@ -88,6 +88,8 @@ check "a broken file is refused" refused MARIADB_HOST=other -- config
 check "a broken file is not quoted" silent_about broken-secret
 rm "$config"
 check "a database in a file is written" setup SQLITE_DBNAME=webtrees -- config
+check "a start with the variables of both databases completes" setup SQLITE_DBNAME=webtrees MARIADB_PASSWORD=x MARIADB_DATABASE=family -- config
+check "the database in a file goes first" test "$(key dbtype) $(key dbname)" = "sqlite webtrees"
 check "a change to MariaDB is written" setup MARIADB_PASSWORD=x MARIADB_DATABASE=family -- config
 check "the change arrives" test "$(key dbtype) $(key dbname)" = "mysql family"
 rm "$config" "$data/webtrees.sqlite"
