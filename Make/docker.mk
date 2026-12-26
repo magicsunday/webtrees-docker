@@ -3,7 +3,7 @@
 # =============================================================================
 
 # Build project URL
-ifeq (${ENFORCE_HTTPS},TRUE)
+ifneq ($(filter TRUE True true,${ENFORCE_HTTPS}),)
 	PROJECT_URL:= "https://${DEV_DOMAIN}"
 else
 	PROJECT_URL:= "http://${DEV_DOMAIN}"

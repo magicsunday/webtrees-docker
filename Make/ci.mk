@@ -108,8 +108,8 @@ ci-cpd: .logo ## Copy-paste detection with jscpd.
 	echo -e "${FBLUE}▶ cpd (jscpd)${FRESET}"
 	docker run --rm --user "$$(id -u):$$(id -g)" -e npm_config_cache=/tmp/.npm -v "$(CURDIR):/repo" -w /repo $(CI_IMAGE_NODE) sh -c "npm ci --no-audit --no-fund --ignore-scripts && npm run cpd"
 
-# Resolve the rolling-`latest` image tag (e.g. `2.2.6-php8.5`) from the
-# version manifest. Containerised so the aggregate honours the "docker only"
+# Resolves a rolling tag such as `latest` or `2.1` to the full image tag from
+# the version manifest. Containerised so the aggregate honours the "docker only"
 # contract of this file — no jq / python / yq host install required.
 PHP_TAG_WITH = $$($(CI_RUN_JQ) \
 	-r '.[] | select(.tags | index("$(1)")) | "\(.webtrees)-php\(.php)"' versions.json)
@@ -280,7 +280,7 @@ ci-lockstep-tests: .logo ## Failure-path tests for the ci-*-lockstep drift check
 	# with the documented error annotation.
 	./tests/test-lockstep.sh
 
-ci-shared-scripts-tests: .logo ## Failure-path tests for the scripts under scripts/, the parallel runner and the image clean-up of the entrypoint tests.
+ci-shared-scripts-tests: .logo ## Failure-path tests for the scripts under scripts/ and the parallel runner.
 	echo -e "${FBLUE}▶ shared-script failure-path tests${FRESET}"
 	# The four workflow-extracted scripts (check-docker-hub-minor.sh,
 	# file-bump-issue.sh, probe-php-digests.sh,
