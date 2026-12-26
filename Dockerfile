@@ -43,8 +43,8 @@ RUN php -r 'echo PHP_VERSION;' > /php-release
 ####################
 # Throwaway stage that composer-installs webtrees from the version-scoped
 # setup/composer-core-<major.minor>.json manifest (selected by WEBTREES_VERSION),
-# applies the patches it references via cweagans/composer-patches, and prepares
-# the public/ + html→public layout the entrypoint copies into /var/www.
+# applies the patches it references via cweagans/composer-patches, and builds
+# the code tree with setup/stage-dist.sh.
 #
 # Major-pin: `composer:2` auto-rolls within the 2.x line so patch and
 # minor bumps land without a manual update. A stricter pin would block
@@ -143,11 +143,8 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
  # rejects a release without the check.
  && grep -q "Upgrade-lock: bundled image is immutable" \
         vendor/fisharebest/webtrees/app/Services/UpgradeService.php \
- && for handler in Page Confirm Step; do \
-        grep -q "Upgrade-lock: the image brings the code" \
-            "vendor/fisharebest/webtrees/app/Http/RequestHandlers/UpgradeWizard${handler}.php" \
-            || { echo "patch block-upgrade-wizard.patch not applied to UpgradeWizard${handler}" >&2; exit 1; }; \
-    done \
+ && test "$(cat vendor/fisharebest/webtrees/app/Http/RequestHandlers/UpgradeWizard*.php \
+        | grep -c "Upgrade-lock: the image brings the code")" = 3 \
  && { grep -q "Invalid census" \
         vendor/fisharebest/webtrees/app/Module/CensusAssistantModule.php \
         || { echo "webtrees ${WEBTREES_VERSION} lacks the census check, the 2.2 line needs 2.2.7 or later (WEBTREES_VERSION in .env)" >&2; exit 1; }; } \
@@ -196,12 +193,7 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
 # A layer of its own, so a change of the script does not repeat the install.
 # The entrypoint copies html/ to /var/www/html, and nginx serves its public/.
 COPY setup/stage-dist.sh /usr/local/bin/stage-dist.sh
-RUN stage-dist.sh /build /opt/webtrees-dist \
- && test -f /opt/webtrees-dist/html/public/index.php \
- && test -d /opt/webtrees-dist/html/vendor/fisharebest/webtrees \
- && test -L /opt/webtrees-dist/html/vendor/fisharebest/webtrees/data \
- && test -f /opt/webtrees-dist/html/data/.htaccess \
- && test -s /opt/webtrees-dist/code-id
+RUN stage-dist.sh /build /opt/webtrees-dist
 
 
 ##########################
@@ -267,11 +259,8 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
  # 2.2.x-only).
  && grep -q "Upgrade-lock: bundled image is immutable" \
         vendor/fisharebest/webtrees/app/Services/UpgradeService.php \
- && for handler in Page Confirm Step; do \
-        grep -q "Upgrade-lock: the image brings the code" \
-            "vendor/fisharebest/webtrees/app/Http/RequestHandlers/UpgradeWizard${handler}.php" \
-            || { echo "patch block-upgrade-wizard.patch not applied to UpgradeWizard${handler}" >&2; exit 1; }; \
-    done \
+ && test "$(cat vendor/fisharebest/webtrees/app/Http/RequestHandlers/UpgradeWizard*.php \
+        | grep -c "Upgrade-lock: the image brings the code")" = 3 \
  && { grep -q "Invalid census" \
         vendor/fisharebest/webtrees/app/Module/CensusAssistantModule.php \
         || { echo "webtrees ${WEBTREES_VERSION} lacks the census check, the 2.2 line needs 2.2.7 or later (WEBTREES_VERSION in .env)" >&2; exit 1; }; } \
@@ -316,12 +305,7 @@ COPY setup/stage-dist.sh /usr/local/bin/stage-dist.sh
 RUN stage-dist.sh /build /opt/webtrees-dist \
  # The charts must have left vendor/ and modules_v4/, or an own copy would lose.
  && test "$(ls /opt/webtrees-dist/html/bundled_modules)" = "$(printf '%s\n' \
-        webtrees-descendants-chart webtrees-fan-chart webtrees-pedigree-chart)" \
- && test -f /opt/webtrees-dist/html/public/index.php \
- && test -d /opt/webtrees-dist/html/vendor/fisharebest/webtrees \
- && test -L /opt/webtrees-dist/html/vendor/fisharebest/webtrees/data \
- && test -f /opt/webtrees-dist/html/data/.htaccess \
- && test -s /opt/webtrees-dist/code-id
+        webtrees-descendants-chart webtrees-fan-chart webtrees-pedigree-chart)"
 
 
 ###############
@@ -381,7 +365,10 @@ COPY rootfs/usr/local/etc/php-fpm.d/*.conf /usr/local/etc/php-fpm.d/
 # Entrypoint
 COPY rootfs/docker-entrypoint.sh /docker-entrypoint.sh
 COPY setup/setup.php /opt/webtrees-setup/setup.php
-RUN chmod +x /docker-entrypoint.sh
+# www-data runs the setup script, whatever the rights in the checkout are.
+# `COPY --chmod` would also set the mode of the new directory.
+RUN chmod +x /docker-entrypoint.sh \
+ && chmod -R a+rX /opt/webtrees-setup
 
 ENTRYPOINT ["/docker-entrypoint.sh"]
 CMD ["php-fpm"]

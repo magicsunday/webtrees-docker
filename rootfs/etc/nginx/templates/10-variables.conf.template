@@ -1,4 +1,4 @@
-# Only the value TRUE enforces HTTPS, in any spelling, as in the PHP container.
+# Only the value TRUE enforces HTTPS, in any spelling.
 map "$ENFORCE_HTTPS" $enforce_https {
     ~*^true$  TRUE;
     default   FALSE;
