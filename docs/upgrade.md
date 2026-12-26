@@ -25,15 +25,23 @@ A supported migration is tracked in
 
 Use a folder for either an installation (`--mode standalone`) or a
 development setup (`--mode dev`). Do not run the installer with the other
-mode in the same folder. It does not refuse that, and the files and
-volumes of both modes would mix.
+mode in the same folder. It does not check the mode, it only asks before it
+overwrites files, and the files and volumes of both modes would mix.
 
 To work on modules on a host that already has an installation, check the
 project names first. Containers and volumes belong to a project name, and
-two setups with the same name share their data. `docker compose ls --all`
-lists the names in use.
+two setups with the same name share their data. These commands list the
+names in use, the second one also those of removed containers:
 
-- An installation takes the name of its folder.
+```bash
+docker compose ls --all
+docker volume ls --filter label=com.docker.compose.project \
+  --format '{{.Label "com.docker.compose.project"}}' | sort -u
+```
+
+- An installation takes the name of its folder, in lower case and without
+  characters such as dots. `COMPOSE_PROJECT_NAME`, set for the install run,
+  wins over the folder. A stack made with Portainer has the name given there.
 - A development setup uses the name of its folder while `./install` runs,
   and `webtrees` for `make up` and the other make targets.
 
@@ -41,12 +49,12 @@ If the installation is called `webtrees`, set up the development mode on
 another host. Do not rename the folder of the installation, because it
 would then start with new, empty volumes.
 
-In every other case clone this repository into a folder whose name differs
-from the name of the installation, and set up the development mode there.
+In every other case clone this repository into a folder whose project name
+differs from that of the installation, and set up the development mode there.
 See [`developing.md`](developing.md).
 
-If the development setup comes first, install webtrees in a folder that is
-neither called `webtrees` nor like the folder of the development setup.
+If the development setup comes first, install webtrees in a folder whose
+project name is neither `webtrees` nor that of the development setup.
 
 ## Choosing a webtrees line
 

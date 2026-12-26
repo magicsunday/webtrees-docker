@@ -139,6 +139,7 @@ class StandaloneArgs:
 #   - docs/customizing.md       APP_PORT row
 #   - docs/developing.md        render-only smoke example
 #   - docs/env-vars.md          APP_PORT default cell
+#   - templates/portainer/compose.yaml  `${APP_PORT:-28080}`
 _DEFAULT_PORT = 28080
 _FALLBACK_PORT = 28081
 

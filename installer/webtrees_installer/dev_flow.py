@@ -635,6 +635,6 @@ def _print_dev_banner(*, stdout: IO[str], args: DevArgs) -> None:
     # production banner (issue #119): the dev wizard can also be
     # re-run via the curl-pipe-bash launcher even though
     # dev-mode users normally have the repo checkout at hand.
-    print_what_next_section(stdout=stdout, term=term)
+    print_what_next_section(stdout=stdout, term=term, rerun_flags="--mode dev <flags>")
 
     print(term.bold(bar), file=stdout)
