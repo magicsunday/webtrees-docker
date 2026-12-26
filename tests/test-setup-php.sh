@@ -71,8 +71,14 @@ check "the defaults are complete" test "$(key dbtype) $(key dbhost) $(key dbport
 printf '%s\n' 'mysql_utf8mb4 = "1"' 'own_key = "own value"' >> "$config"
 check "single values are changed" setup WEBTREES_BASE_URL=https://example.org/tree/ WEBTREES_REWRITE_URLS=true \
     WEBTREES_BLOCK_ASN=64496 WEBTREES_TRUSTED_PROXIES=10.0.0.1 WEBTREES_TRUSTED_HEADERS=X-Forwarded-For -- config
+check "pretty URLs are switched off" setup WEBTREES_REWRITE_URLS=0 -- config
+check "the switch arrives" test "$(key rewrite_urls)" = 0
+check "pretty URLs are switched on" setup WEBTREES_REWRITE_URLS=1 -- config
 check "the values arrive" test "$(key base_url) $(key rewrite_urls) $(key block_asn) $(key trusted_proxies) $(key trusted_headers)" \
     = "https://example.org/tree 1 64496 10.0.0.1 X-Forwarded-For"
+check "another database is set" setup MARIADB_PASSWORD="$secret" MARIADB_HOST=db.example.org MARIADB_PORT=3307 \
+    MARIADB_DATABASE=family WEBTREES_TABLE_PREFIX=own_ -- config
+check "the other database arrives" test "$(key dbhost) $(key dbport) $(key dbname) $(key tblpfx)" = "db.example.org 3307 family own_"
 check "all other keys are kept" test "$(key own_key) $(key mysql_utf8mb4) $(key dbuser)" = "own value 1 own user"
 check "the password survives a further write" test "$(key dbpass)" = "$secret"
 check "the certificates are set" setup MARIADB_PASSWORD="$secret" WEBTREES_DB_KEY=k.pem WEBTREES_DB_CERT=c.pem WEBTREES_DB_CA=a.pem \
@@ -104,6 +110,8 @@ check "the message names WT_ADMIN_USER" says WT_ADMIN_USER
 check "the first start completes" setup "${all[@]}" -- config database admin mail
 check "the password is not in the log" silent_about 'a"b'
 check "the administrator has the role and the approval" is_admin 'Jane Doe'
+check "the administrator can be written to" test "$(sql "SELECT setting_name, setting_value FROM wt_user_setting
+    WHERE setting_name IN ('contactmethod', 'visibleonline') ORDER BY setting_name" | tr '\n' ' ')" = 'contactmethod|messaging2 visibleonline|1 '
 check "the administrator signs in" signs_in 'Jane Doe' "$secret"
 check "the defaults of the account are set" test "$(sql "SELECT real_name, email FROM wt_user WHERE user_id > 0")" = 'Jane Doe|admin@example.org'
 check "the default user is there" test "$(sql 'SELECT count(*) FROM wt_user WHERE user_id = -1')" = 1

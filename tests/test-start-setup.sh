@@ -69,6 +69,10 @@ if [[ "$LAYOUT" == apart ]]; then
     echo 1 > /tmp/status
     check "a failure stops the start" refused
     rm /tmp/status
+    chown -R 1026:100 /var/www/data
+    check "a start with the ids of the host completes" start LOCAL_USER_ID=1026 LOCAL_GROUP_ID=100
+    check "www-data has the ids of the host" test "$(id -u www-data):$(id -g www-data)" = 1026:100
+    check "the steps run as www-data" ran 'config database admin mail as www-data'
 elif [[ "$LAYOUT" == data-only ]]; then
     check "a start without the modules mount is refused" refused
     check "the message names the modules mount" says /var/www/modules
@@ -155,6 +159,8 @@ check "the real script completes" wait "$running"
 check "the command runs" says REACHED_COMMAND
 check "no password is in the list of processes" test ! -e /tmp/seen
 check "no password is in the log" bash -c '! grep -q hidden-value /tmp/out'
+check "a user id that is no number stops the start" refused LOCAL_USER_ID=me
+check "the message names the variable" says LOCAL_USER_ID
 check "the administrator and the mail server are stored" test "$(php -r '
     $db = new PDO("sqlite:/var/www/html/data/webtrees.sqlite");
     echo $db->query("SELECT count(*) FROM wt_user_setting WHERE setting_name = \"canadmin\" AND setting_value = \"1\"")->fetchColumn();
