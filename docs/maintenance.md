@@ -207,9 +207,10 @@ the Make-injection surface described in the trust model above.)
 
 The script invokes `scripts/bump/bump-mariadb.py` inside a python:3.13-slim
 container, which sed-replaces every
-`image: mariadb:X.Y` line in the four shipped compose sites enforced
+`image: mariadb:X.Y` line in the shipped compose sites enforced
 by `installer/tests/test_mariadb_pin_lockstep`: the standalone +
-traefik installer templates, the dev-mode `compose.yaml`, and the
+traefik installer templates, `compose.mariadb.yaml`,
+`compose.external-db.yaml`, and the
 Portainer compose template. A trailing YAML comment on the image line
 is preserved.
 

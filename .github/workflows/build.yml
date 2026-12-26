@@ -939,7 +939,7 @@ jobs:
                           --local-user-id 1000 --local-user-name developer
                       test -f "${SMOKE_DIR}/repo/.env"
                       grep -q "^ENVIRONMENT=development$" "${SMOKE_DIR}/repo/.env"
-                      grep -q "^COMPOSE_FILE=compose.yaml:compose.pma.yaml:compose.development.yaml:compose.publish.yaml$" "${SMOKE_DIR}/repo/.env"
+                      grep -q "^COMPOSE_FILE=compose.yaml:compose.mariadb.yaml:compose.pma.yaml:compose.development.yaml:compose.publish.yaml$" "${SMOKE_DIR}/repo/.env"
                       grep -q "^LOCAL_USER_ID=1000$" "${SMOKE_DIR}/repo/.env"
                       grep -Fq "WORK_DIR=\"${SMOKE_DIR}/repo\"" "${SMOKE_DIR}/repo/.env"
                       echo "dev edition: .env rendered with expected dev-chain"

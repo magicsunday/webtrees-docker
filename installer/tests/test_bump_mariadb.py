@@ -44,7 +44,7 @@ def bumper(resolved_repo_root: Path | None) -> ModuleType:
 
 
 def _seed_repo(root: Path, minor: str = "11.8") -> None:
-    """Write minimal canonical + the four mirror sites under `root`."""
+    """Write minimal canonical + the mirror sites under `root`."""
     canonical_dir = root / "installer" / "webtrees_installer" / "templates"
     canonical_dir.mkdir(parents=True, exist_ok=True)
     (canonical_dir / "compose.standalone.j2").write_text(
@@ -55,10 +55,11 @@ def _seed_repo(root: Path, minor: str = "11.8") -> None:
         f"services:\n  db:\n    image: mariadb:{minor}\n",
         encoding="utf-8",
     )
-    (root / "compose.yaml").write_text(
-        f"services:\n  db:\n    image: mariadb:{minor}\n",
-        encoding="utf-8",
-    )
+    for overlay in ("compose.mariadb.yaml", "compose.external-db.yaml"):
+        (root / overlay).write_text(
+            f"services:\n  db:\n    image: mariadb:{minor}\n",
+            encoding="utf-8",
+        )
     (root / "templates" / "portainer").mkdir(parents=True, exist_ok=True)
     (root / "templates" / "portainer" / "compose.yaml").write_text(
         f"services:\n  db:\n    image: mariadb:{minor}\n",
@@ -66,17 +67,18 @@ def _seed_repo(root: Path, minor: str = "11.8") -> None:
     )
 
 
-def test_bump_syncs_all_four_pin_sites(
+def test_bump_syncs_all_pin_sites(
     bumper: ModuleType, tmp_path: Path
 ) -> None:
-    """Happy path: 11.8 -> 11.9. All four mirror sites get the new pin."""
+    """Happy path: 11.8 -> 11.9. All mirror sites get the new pin."""
     _seed_repo(tmp_path, "11.8")
     rc = bumper.bump(tmp_path, "11.9")
     assert rc == 0
     for relative in (
         "installer/webtrees_installer/templates/compose.standalone.j2",
         "installer/webtrees_installer/templates/compose.traefik.j2",
-        "compose.yaml",
+        "compose.mariadb.yaml",
+        "compose.external-db.yaml",
         "templates/portainer/compose.yaml",
     ):
         body = (tmp_path / relative).read_text(encoding="utf-8")
@@ -139,7 +141,7 @@ def test_bump_fails_loud_when_mirror_lacks_pin_literal(
     """A mirror site without the expected `image: mariadb:X.Y` literal
     is a structural-drift indicator."""
     _seed_repo(tmp_path, "11.8")
-    (tmp_path / "compose.yaml").write_text(
+    (tmp_path / "compose.mariadb.yaml").write_text(
         "services:\n  db:\n    image: postgres:16\n",
         encoding="utf-8",
     )
@@ -147,7 +149,7 @@ def test_bump_fails_loud_when_mirror_lacks_pin_literal(
     assert rc == 1
     err = capsys.readouterr().err
     assert "mirror sync failed" in err
-    assert "compose.yaml" in err
+    assert "compose.mariadb.yaml" in err
 
 
 def test_main_rejects_wrong_argv_count(

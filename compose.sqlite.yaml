@@ -1,0 +1,7 @@
+# A database in the file data/<SQLITE_DBNAME>.sqlite, without a database server.
+# Enough for a small family tree with few visitors at a time.
+
+services:
+    phpfpm:
+        environment:
+            - SQLITE_DBNAME=${SQLITE_DBNAME:-webtrees}

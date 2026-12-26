@@ -47,7 +47,6 @@ x-buildbox-base: &buildbox-base
             - BUILD_DATE
     image: ${DOCKER_SERVER}/webtrees-buildbox:${PHP_VERSION}
     depends_on:
-        - db
         - phpfpm
     # Set the working directory to the project root
     working_dir: /var/webtrees
@@ -73,6 +72,13 @@ x-buildbox-base: &buildbox-base
         - ${SSH_AUTH_SOCK:-/dev/null}:/ssh-agent
     networks:
         - default
+        - database
+
+# Plain networks of the project. compose.traefik.yaml and compose.external.yaml turn
+# them into the existing ones.
+networks:
+    traefik:
+    database:
 
 services:
     # Buildbox service running as root
@@ -93,6 +99,7 @@ services:
     # never be overwritten by the seed. Adds a build context so `make build`
     # rebuilds the local image instead of pulling from the registry.
     phpfpm:
+        image: ${DOCKER_SERVER}/webtrees-php:${PHP_VERSION}
         build:
             context: .
             dockerfile: ./Dockerfile
@@ -104,10 +111,21 @@ services:
                 - BUILD_DATE
         environment:
             - WEBTREES_AUTO_SEED=false
+        volumes:
+            - /etc/localtime:/etc/localtime:ro
+            - app:/var/www/html
+            - media:/var/www/html/data/media
+            # Both lie in ./app here. The empty mounts keep Docker from creating the
+            # folders of an installation in the checkout.
+            - type: tmpfs
+              target: /var/www/data
+            - type: tmpfs
+              target: /var/www/modules
 
     # In dev mode rebuild webtrees-nginx locally + bind-mount configs writable
     # so changes apply via `nginx -s reload` without an image rebuild.
     nginx:
+        image: ${DOCKER_SERVER}/webtrees-nginx:${WEBTREES_NGINX_VERSION}
         build:
             context: .
             dockerfile: ./Dockerfile
@@ -129,6 +147,9 @@ services:
             extra_hosts:
                 - "phpfpm:127.0.0.1"
         volumes:
+            - /etc/localtime:/etc/localtime:ro
+            - app:/var/www/html:ro
+            - media:/var/www/html/data/media:ro
             - ./rootfs/etc/nginx/conf.d/default.conf:/etc/nginx/conf.d/default.conf
             - ./rootfs/etc/nginx/includes:/etc/nginx/includes
             - ./rootfs/etc/nginx/templates:/etc/nginx/templates
@@ -152,8 +173,19 @@ services:
         networks:
             - default
 
-    # Override phpMyAdmin service to add port mapping and default credentials
+    # Override phpMyAdmin service to add port mapping, default credentials and the
+    # route for Traefik
     pma:
+        labels:
+            - traefik.enable=true
+            - traefik.docker.network=${TRAEFIK_NETWORK:-traefik}
+            - traefik.http.routers.${COMPOSE_PROJECT_NAME}-pma.service=${COMPOSE_PROJECT_NAME}-pma-service
+            - traefik.http.routers.${COMPOSE_PROJECT_NAME}-pma.rule=Host(`pma-${DEV_DOMAIN:-localhost}`)
+            - traefik.http.services.${COMPOSE_PROJECT_NAME}-pma-service.loadbalancer.server.port=80
+        networks:
+            - default
+            - traefik
+            - database
         ports:
             - "${PMA_PORT:-50011}:80"
         environment:

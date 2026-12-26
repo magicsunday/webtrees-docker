@@ -1,58 +1,28 @@
-# Traefik Reverse Proxy Configuration
-#
-# This configuration integrates the Webtrees services with Traefik, a modern HTTP reverse proxy and load balancer.
-# Benefits of using Traefik include:
-# - Automatic SSL/TLS certificate management
-# - Domain-based routing
-# - Load balancing
-# - Service discovery
-# - Middleware support for security features
-#
-# This setup allows accessing Webtrees and phpMyAdmin through custom domain names
-# instead of IP addresses and ports.
+# Access through a Traefik that runs already, with its entry point `websecure`.
+# DEV_DOMAIN is the name of the setting in a development .env.
 
 services:
-    # Configure the Nginx web server for Traefik integration.
-    # Do not include compose.publish.yaml together with this overlay —
-    # Traefik routes by Host header and should be the only thing binding
-    # the host port.
+    phpfpm:
+        environment:
+            - WEBTREES_BASE_URL=${WEBTREES_BASE_URL:-https://${DOMAIN:-${DEV_DOMAIN:-}}}
+
     nginx:
+        environment:
+            - ENFORCE_HTTPS=${ENFORCE_HTTPS:-TRUE}
         labels:
-            # Enable Traefik for this container
             - traefik.enable=true
-            # Define the router name using the project name (from .env)
+            # nginx is in more than one network, and Traefik reaches only this one.
+            - traefik.docker.network=${TRAEFIK_NETWORK:-traefik}
             - traefik.http.routers.${COMPOSE_PROJECT_NAME}.service=${COMPOSE_PROJECT_NAME}-service
-            # Route requests based on the domain name (from .env)
-            - traefik.http.routers.${COMPOSE_PROJECT_NAME}.rule=Host(`${DEV_DOMAIN}`)
-            # Specify the internal port that Traefik should forward traffic to
+            - traefik.http.routers.${COMPOSE_PROJECT_NAME}.rule=Host(`${DOMAIN:-${DEV_DOMAIN:?Set DOMAIN in .env to the address of the site}}`)
+            - traefik.http.routers.${COMPOSE_PROJECT_NAME}.entrypoints=websecure
+            - traefik.http.routers.${COMPOSE_PROJECT_NAME}.tls=true
             - traefik.http.services.${COMPOSE_PROJECT_NAME}-service.loadbalancer.server.port=80
         networks:
-            # Connect to the external Traefik network
+            - default
             - traefik
 
-    # Configure phpMyAdmin for Traefik integration. This pma router REQUIRES
-    # compose.pma.yaml (which gives pma its image) to be present in the
-    # COMPOSE_FILE chain — otherwise compose rejects the whole project with
-    # "service pma has neither an image nor a build context". compose.pma.yaml
-    # publishes no host port, so Traefik is the only ingress and no override
-    # is needed here. phpMyAdmin keeps its own DB-credential login.
-    pma:
-        labels:
-            # Enable Traefik for this container
-            - traefik.enable=true
-            # Define the router name for phpMyAdmin
-            - traefik.http.routers.${COMPOSE_PROJECT_NAME}-pma.service=${COMPOSE_PROJECT_NAME}-pma-service
-            # Route requests to a subdomain (pma-yourdomain.com)
-            - traefik.http.routers.${COMPOSE_PROJECT_NAME}-pma.rule=Host(`pma-${DEV_DOMAIN}`)
-            # Specify the internal port for phpMyAdmin
-            - traefik.http.services.${COMPOSE_PROJECT_NAME}-pma-service.loadbalancer.server.port=80
-        networks:
-            # Connect to the external Traefik network
-            - traefik
-
-# Network configuration
 networks:
-    # External Traefik network
-    # This must already exist and have Traefik running on it
     traefik:
         external: true
+        name: ${TRAEFIK_NETWORK:-traefik}

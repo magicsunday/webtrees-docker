@@ -1,0 +1,29 @@
+# MariaDB in a container of this project.
+
+volumes:
+    database:
+
+services:
+    db:
+        image: mariadb:11.8
+        restart: unless-stopped
+        environment:
+            - MARIADB_ROOT_PASSWORD=${MARIADB_ROOT_PASSWORD:?Set MARIADB_ROOT_PASSWORD in .env}
+            - MARIADB_DATABASE=${MARIADB_DATABASE:-webtrees}
+            - MARIADB_USER=${MARIADB_USER:-webtrees}
+            - MARIADB_PASSWORD=${MARIADB_PASSWORD:?Set MARIADB_PASSWORD in .env}
+        healthcheck:
+            test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+            interval: 10s
+            timeout: 5s
+            retries: 5
+            # The first start creates the database, which takes minutes on a slow disk.
+            start_period: 5m
+        volumes:
+            # A folder of the host needs a path, ./database for example.
+            - ${WEBTREES_DATABASE_DIR:-database}:/var/lib/mysql
+
+    phpfpm:
+        depends_on:
+            db:
+                condition: service_healthy

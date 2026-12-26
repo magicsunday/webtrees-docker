@@ -1,12 +1,13 @@
 """Lockstep guard for the nginx image tag.
 
 The canonical nginx tag lives in `dev/nginx-version.json` (`.tag`).
-Five sites repeat the tag literally — three test-side defaults plus
-two operator-facing artefacts:
+These sites repeat the tag literally, test-side defaults and
+operator-facing artefacts:
 
   * `Make/ci.mk` (the `ci-nginx-config` target's NGINX_IMAGE)
   * `tests/test-nginx-config.sh` (default for `TEST_NGINX_IMAGE`)
   * `tests/test-trust-proxy-extra.sh` (same default)
+  * `compose.yaml` (the files of an installation)
   * `templates/portainer/compose.yaml` (shipped Portainer stack)
   * `README.md` (operator pull instruction in prose)
 
@@ -44,6 +45,7 @@ _TAG_SITES = (
     "Make/ci.mk",
     "tests/test-nginx-config.sh",
     "tests/test-trust-proxy-extra.sh",
+    "compose.yaml",
     "templates/portainer/compose.yaml",
 )
 

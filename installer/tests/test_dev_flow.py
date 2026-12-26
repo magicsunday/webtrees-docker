@@ -62,14 +62,14 @@ def _args(**overrides) -> DevArgs:
 def test_build_compose_chain_standalone() -> None:
     assert (
         build_compose_chain(proxy_mode="standalone", use_external_db=False)
-        == "compose.yaml:compose.pma.yaml:compose.development.yaml:compose.publish.yaml"
+        == "compose.yaml:compose.mariadb.yaml:compose.pma.yaml:compose.development.yaml:compose.publish.yaml"
     )
 
 
 def test_build_compose_chain_traefik() -> None:
     assert (
         build_compose_chain(proxy_mode="traefik", use_external_db=False)
-        == "compose.yaml:compose.pma.yaml:compose.development.yaml:compose.traefik.yaml"
+        == "compose.yaml:compose.mariadb.yaml:compose.pma.yaml:compose.development.yaml:compose.traefik.yaml"
     )
 
 

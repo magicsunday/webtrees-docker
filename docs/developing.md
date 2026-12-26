@@ -62,10 +62,11 @@ cd webtrees-docker
 ./install --mode dev
 ```
 
-The wizard writes `.env` with the dev compose chain — `compose.yaml +
-compose.pma.yaml + compose.development.yaml`, plus
-`compose.publish.yaml` in standalone proxy mode — and bind-mounts
-`./app` into phpfpm. Bring the stack up with `make up`; webtrees lives
+The wizard writes `.env` with the compose files of the development setup and
+mounts `./app` into phpfpm. `.env.dist` lists the combinations. An `.env`
+without `compose.external.yaml` needs `compose.mariadb.yaml` after
+`compose.yaml` in `COMPOSE_FILE`, because the bundled database has a file of its
+own. Bring the stack up with `make up`; webtrees lives
 at `http://localhost:50010`, phpMyAdmin at `http://localhost:50011`.
 
 Hostname customisation: pass `--dev-domain webtrees.local` (or any

@@ -17,7 +17,7 @@ Behaviour:
      `tag=<base>-r<revision>`. The new minor must be even (nginx's
      stable line); odd minors are mainline and policy-rejected.
      See docs/maintenance.md → Stable-only policy.
-  4. sed-replace every `webtrees-nginx:<OLD_TAG>` literal in the five
+  4. sed-replace every `webtrees-nginx:<OLD_TAG>` literal in the
      mirror sites enforced by `test_nginx_tag_lockstep._TAG_SITES`.
   5. Print a next-steps reminder (review release notes, PR open, image
      build).
@@ -42,6 +42,7 @@ _MIRROR_SITES: tuple[str, ...] = (
     "Make/ci.mk",
     "tests/test-nginx-config.sh",
     "tests/test-trust-proxy-extra.sh",
+    "compose.yaml",
     "templates/portainer/compose.yaml",
     "README.md",
 )
