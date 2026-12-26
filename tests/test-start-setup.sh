@@ -18,6 +18,7 @@ checks() {
         -e LAYOUT="$1" -e WEBTREES_AUTO_SEED=true -e WEBTREES_VERSION=2.2.6 "${@:2}" \
         -v "$repo/rootfs/docker-entrypoint.sh:/docker-entrypoint.sh:ro" \
         -v "$repo/setup/setup.php:/real-setup.php:ro" \
+        -v "$repo/tests/lib/check.sh:/check.sh:ro" \
         "${TEST_IMAGE:?name the image to test}" -s <<'CHECKS' || fail=1
 set -o nounset
 html=/var/www/html
@@ -27,16 +28,8 @@ mkdir -p "${script%/*}"
 # An image from before the code id gets one here.
 [[ -e /opt/webtrees-dist/code-id ]] || echo test > /opt/webtrees-dist/code-id
 
-fail=0
-check() {
-    if "${@:2}"; then
-        echo "PASS  $LAYOUT: $1"
-    else
-        echo "FAIL  $LAYOUT: $1" >&2
-        head -5 /tmp/out >&2
-        fail=1
-    fi
-}
+# shellcheck source=/dev/null
+source /check.sh
 # start [<VARIABLE=value>...], records the steps in /tmp/steps
 start() {
     rm -f /tmp/steps

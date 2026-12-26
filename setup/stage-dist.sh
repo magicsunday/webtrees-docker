@@ -18,8 +18,8 @@ webtrees=vendor/fisharebest/webtrees
 cd "$install_dir"
 
 # webtrees compiles a missing messages.php on the first request in a language,
-# but the code tree is not writable for PHP. The compiled files replace the
-# sources, which nothing reads after that.
+# but with data/ as a mount of its own the code tree is not writable for PHP. The
+# compiled files replace the sources, which nothing reads after that.
 # shellcheck disable=SC2016 # The dollar signs belong to the PHP code.
 php -d error_reporting=0 -r '
     require "vendor/autoload.php";
@@ -79,7 +79,13 @@ mv composer.json composer.lock vendor public data "$dist_dir/html/"
 
 cd "$dist_dir/html"
 
-# The code belongs to root, so PHP reads it with the rights of others.
+# Nothing serves webtrees without the first file, and the second one keeps a web
+# server from handing out data/.
+test -f public/index.php
+test -f data/.htaccess
+
+# With data/ as a mount of its own the code belongs to root, so PHP reads it with
+# the rights of others.
 chmod -R o+rX .
 
 {

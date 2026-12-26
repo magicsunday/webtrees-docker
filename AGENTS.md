@@ -27,7 +27,7 @@ conventions, audit-loop discipline) live in
 | `Dockerfile` | Multi-stage build for `php` / `php-full` / `nginx` / `module-base` (stages: `php-extension-installer`, `php-source`, `php-release`, `webtrees-build`, `webtrees-build-full`, `php-base`, `php-build`, `php-build-full`, `node-source`, `build-box`, `module-base`, `nginx-build`). `module-base` is the tooling image for the Make targets of the webtrees modules (Node, gettext, make, git, Composer, PHP CLI), it carries no webtrees |
 | `rootfs/` | Files baked into the runtime images at build time |
 | `compose.yaml` + `compose.*.yaml` | Base + override chain; the wizard picks subsets per mode |
-| `setup/` | Composer manifests (version-scoped `composer-core-<major.minor>.json` / `composer-full-<major.minor>.json`, selected by `WEBTREES_VERSION`) + patch files |
+| `setup/` | Composer manifests (version-scoped `composer-core-<major.minor>.json` / `composer-full-<major.minor>.json`, selected by `WEBTREES_VERSION`), patch files, `stage-dist.sh` (builds the code tree of the image) and `setup.php` (sets webtrees up at the start) |
 | `dev/versions.json` | PHP × webtrees matrix the build workflow expands |
 | `dev/php-versions.json` | Single source of truth for supported PHP minors; `.supported` is enforced against `versions.json` rows by `ci-php-versions-lockstep` |
 | `dev/nginx-version.json` | Canonical nginx pin (`nginx_base`, `config_revision`, `tag`); enforced across 5 mirror sites by `installer/tests/test_nginx_tag_lockstep.py` |

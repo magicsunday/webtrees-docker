@@ -213,7 +213,8 @@ replace_webtrees_code() {
 
     if [[ -f "$id_file" ]]; then
         installed_id=$(cat "$id_file") || return 1
-    elif [[ -n "$(ls -A "$code_dir" 2>/dev/null)" ]]; then
+    # A first start that was killed can leave a new id file under its random name.
+    elif [[ -n "$(find "$code_dir" -mindepth 1 -maxdepth 1 ! -name '.webtrees-code-id.*' 2>/dev/null)" ]]; then
         log_error "$code_dir holds files that this image did not put there, for example an older installation with its data. Nothing was changed. Use an empty volume for the code."
         return 1
     fi
@@ -399,7 +400,7 @@ setup_webtrees_dist() {
     done
 
     # Hand ownership of the freshly-seeded tree to www-data so PHP-FPM can
-    # write config.ini.php, cache and updates. chown -h leaves symlinks'
+    # write config.ini.php and the cache. chown -h leaves symlinks'
     # targets untouched (the vendor/.../data → ../../../data symlink).
     # The media bind-mount path is pruned so host UIDs there are preserved.
     if ! find "$app_dir" -mindepth 1 \
@@ -440,9 +441,11 @@ run_webtrees_setup() {
 
 # Sets up configuration, tables, administrator and mail from the environment.
 #
-# With data/ as a mount of its own this happens at every start. Otherwise the first
-# start with WT_ADMIN_USER does it, and a marker in the volume keeps it to that one.
-# Without WT_ADMIN_USER the setup page of webtrees in the browser does it.
+# With data/ as a mount of its own all steps run at every start. Otherwise the first
+# start with WT_ADMIN_USER sets up configuration, tables and administrator, and a
+# marker in the volume keeps it to that one. Without WT_ADMIN_USER the setup page of
+# webtrees in the browser does it. The mail server is stored at every start that has
+# WT_SMTP_HOST.
 setup_webtrees() {
     local marker="/var/www/html/.webtrees-bootstrapped"
 
@@ -464,8 +467,9 @@ setup_webtrees() {
         fi
     fi
 
-    # An empty marker is the one of an image that left out the default rows. The line
-    # that write_marker leaves in it keeps the repair to one time.
+    # An empty marker asks for the default rows. An early image left one, and the
+    # restore guide empties it. The line that write_marker leaves in it keeps the
+    # repair to one time.
     if [[ -f "$marker" && ! -s "$marker" ]]; then
         if run_webtrees_setup defaults; then
             write_marker "$marker" "" || log_warn "Cannot write marker ${marker}, the next start adds the default rows again"
@@ -565,19 +569,6 @@ setup_environment() {
         fi
     fi
 
-    # Configure HTTPS enforcement
-    if [[ -n "${ENFORCE_HTTPS:-}" ]] && [[ "${ENFORCE_HTTPS^^}" == "TRUE" ]]; then
-        log_success "HTTPS enforcement is enabled"
-    else
-        if [[ -f "/etc/nginx/includes/enforce-https.conf" ]]; then
-            log_success "Disabling HTTPS enforcement"
-            : > /etc/nginx/includes/enforce-https.conf || {
-                log_error "Failed to disable HTTPS enforcement"
-                return 1
-            }
-        fi
-    fi
-
     return 0
 }
 
@@ -590,8 +581,8 @@ remap_www_data() {
 
     [[ -n "$user_id" && "$user_id" != 0 ]] || return 0
 
-    if [[ ! "$user_id" =~ ^[0-9]+$ || ! "$group_id" =~ ^[0-9]+$ ]]; then
-        log_error "LOCAL_USER_ID and LOCAL_GROUP_ID must be numbers, see the output of the command id on the host"
+    if [[ ! "$user_id" =~ ^[1-9][0-9]*$ || ! "$group_id" =~ ^[1-9][0-9]*$ ]]; then
+        log_error "LOCAL_USER_ID and LOCAL_GROUP_ID must be numbers above 0, see the output of the command id on the host"
         return 1
     fi
 
@@ -629,11 +620,10 @@ main() {
         exit 1
     fi
 
-    # Seed bundled webtrees into the app volume when configured to (production
-    # mode, first run). Fail fast on copy errors so php-fpm does not start
-    # against a broken tree.
+    # Put the code of the image in place when WEBTREES_AUTO_SEED is true. A failure
+    # stops the start, so php-fpm never runs against a broken tree.
     if ! setup_webtrees_code; then
-        log_error "Webtrees first-run initialisation failed — refusing to start"
+        log_error "The code of webtrees could not be put in place. The container does not start."
         exit 1
     fi
 

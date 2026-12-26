@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Tests how the entrypoint replaces the webtrees code when data/ and modules/
-# are mounts of their own: the code follows the image, both mounts are kept.
+# are mounts of their own. The code follows the image, both mounts are kept.
 #
 # Usage:
 #   TEST_IMAGE=<image> ./tests/test-code-replacement.sh
@@ -13,7 +13,7 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." >/dev/null && pwd)
 # The checks run as root in one container, so the mounts live through several
 # starts. Each case has its own directory with its own mounts.
 mounts=()
-for case in fresh owner foreign private unknown old below nomodules linked readonly; do
+for case in fresh first owner foreign private unknown old below nomodules linked readonly; do
     mounts+=(--tmpfs "/t/$case/html:mode=0755" --tmpfs "/t/$case/data:mode=0755")
     case "$case" in
         nomodules) ;;
@@ -24,21 +24,15 @@ done
 
 docker run --rm -i --network none --entrypoint bash "${mounts[@]}" --tmpfs /t/below/html/data/media \
     -v "$repo/rootfs/docker-entrypoint.sh:/docker-entrypoint.sh:ro" \
+    -v "$repo/tests/lib/check.sh:/check.sh:ro" \
     "${TEST_IMAGE:?name the image to test}" -s <<'CHECKS'
 # shellcheck source=/dev/null
 source /docker-entrypoint.sh
 # The functions run as in main(), where a failure is handled by the caller.
 set +o errexit
 
-fail=0
-check() {
-    if "${@:2}"; then
-        echo "PASS  $1"
-    else
-        echo "FAIL  $1" >&2
-        fail=1
-    fi
-}
+# shellcheck source=/dev/null
+source /check.sh
 refused() { ! "$@" >/tmp/out 2>&1; }
 says() { grep -q -- "$1" /tmp/out; }
 owner() { stat -c %u:%g "$1"; }
@@ -95,24 +89,49 @@ check "the new code runs" test "$(cat $w/html/public/index.php)" = "front two"
 check "code that the new image lacks is gone" test ! -e $w/html/only-one.php
 check "data and modules are unchanged" test "$(sums)" = "$before"
 
+# killed <dir> <image> <command> <call>, a start that is killed in that call of the
+# command. The calls are counted in a file, because write_marker runs in a subshell.
+killed() {
+    : > /tmp/calls
+    {
+        (
+            start=$BASHPID
+            eval "$3() { echo >> /tmp/calls; (( \$(wc -l < /tmp/calls) != $4 )) || kill -KILL $start \$BASHPID; command $3 \"\$@\"; }"
+            replace_webtrees_code "$1" "$2"
+        ) >/dev/null
+        [[ $? == 137 ]]
+    } 2>/dev/null
+}
+
 # A start that breaks off at each of the steps, then a complete one.
 for step in find rm ln cp mv; do
     for call in 1 2 3; do
         image="/one"
         [[ "$(cat $w/html/.webtrees-code-id)" == one ]] && image="/two"
-        (
-            count=0
-            eval "$step() { count=\$((count + 1)); ((count == $call)) && exit 9; command $step \"\$@\"; }"
-            replace_webtrees_code $w $image
-        ) >/dev/null 2>&1
-        broken=$?
+        broken=yes
+        killed $w $image $step $call || broken=no
         check "a kill in call $call of $step: the next start completes" replace_webtrees_code $w $image
         check "a kill in call $call of $step: the code is the one of the image" \
             test "$(code $w)" = "$(code $image)"
         check "a kill in call $call of $step: data and modules are unchanged" test "$(sums)" = "$before"
-        [[ "$broken" == 9 ]] || break
+        [[ "$broken" == yes ]] || break
     done
+    check "$step is part of the replacement" test "$call" -gt 1
 done
+
+# The earlier image after a break, and a break before the volume has an id.
+replace_webtrees_code $w /one >/dev/null 2>&1
+check "the change to another image is killed" killed $w /two cp 2
+check "the earlier image starts again" replace_webtrees_code $w /one
+check "the code is the one of the earlier image" test "$(code $w)" = "$(code /one)"
+w=/t/first
+for step in find ln cp mv; do
+    find $w/html $w/data -mindepth 1 -delete
+    check "the first start is killed at $step" killed $w /one $step 1
+    check "a first start that was killed at $step is completed" replace_webtrees_code $w /one
+    check "a first start that was killed at $step: the code is complete" test "$(code $w)" = "$(code /one)"
+done
+w=/t/fresh
 
 cp() { [[ "$*" == *vendor* ]] && return 1; command cp "$@"; }
 image=/one
@@ -171,8 +190,10 @@ check "the code around the mount is kept" test "$(cat /t/below/html/public/index
 refuses "a missing modules mount" /t/nomodules
 ln -s /t/linked/target /t/linked/html/.webtrees-code-id
 refuses "a linked id file" /t/linked
+check "the message names the link" says "is a symlink"
 
-# 100 and 10 are ids of groups that the image has already.
+# Some of these ids belong to groups of the image. Re-derive with
+# docker run --rm --entrypoint cat <image> /etc/group
 remapped() {
     LOCAL_USER_ID=$1 LOCAL_GROUP_ID=$2 remap_www_data >/dev/null || return 1
     touch /tmp/file
@@ -188,7 +209,11 @@ check "a name instead of a user id is refused" refused remap_www_data
 check "the ids stay after the refusal" test "$(id -u www-data):$(id -g www-data)" = 1000:1000
 LOCAL_USER_ID=0
 check "the user root is ignored" remap_www_data
-check "the ids stay for root" test "$(id -u www-data)" = 1000
+LOCAL_USER_ID=00
+check "another spelling of the user root is refused" refused remap_www_data
+LOCAL_USER_ID=1000 LOCAL_GROUP_ID=0
+check "the group root is refused" refused remap_www_data
+check "the ids stay for root" test "$(id -u www-data):$(id -g www-data)" = 1000:1000
 
 exit "$fail"
 CHECKS
