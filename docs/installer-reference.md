@@ -144,7 +144,7 @@ Dev-only flags:
 | `--mode dev` | Set up the in-repo dev mode. In a clone with a standalone installation use `./switch dev`. |
 | `--dev-domain <host>` | Hostname the dev stack binds (Traefik-routed). Defaults to `localhost:<port>` in standalone proxy mode. |
 | `--pma-port <N>` | Host port phpMyAdmin binds. Default 50011. |
-| `--mariadb-root-password <pw>` | Root DB password for the bundled MariaDB. Random when omitted. |
+| `--mariadb-root-password <pw>` | Root DB password for the bundled MariaDB. No password is generated, so a run with `--non-interactive` needs one, here or as `DEV_DB_ROOT_PASSWORD`. |
 | `--mariadb-database <name>` / `--mariadb-user <name>` / `--mariadb-password <pw>` | App-side DB credentials. |
 | `--use-existing-db` | Assume the DB is already initialised — skip the schema-init step. |
 | `--use-external-db` | Skip the bundled MariaDB service and pull `compose.external.yaml` into the chain. |

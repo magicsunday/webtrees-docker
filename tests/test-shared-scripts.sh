@@ -1363,7 +1363,7 @@ run_test \
     "cd '$install_sandbox' && ./scripts/build/install-application.sh && test -f app/public/index.php" \
     0
 
-# An install without the folder left a file with its name.
+# An existing ./app can hold a file named public where the folder belongs.
 run_test \
     "install-application.sh: a file in place of the public folder is replaced" \
     "cd '$install_sandbox' && rm -rf app/public && touch app/public && ./scripts/build/install-application.sh && test -f app/public/index.php" \

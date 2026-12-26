@@ -77,7 +77,8 @@ x-buildbox-base: &buildbox-base
         - ${WORK_DIR:-.}:/var/webtrees
         # Mount SSH and Git configuration. The installer writes both paths into
         # .env, and /dev/null for a missing one, because Docker would create it
-        # as a folder of the root user.
+        # as a folder of the root user. The SSH folder is read-only, because the
+        # buildbox changes the owner of the files below /root when it runs as root.
         - ${HOST_SSH_DIR:-${HOME}/.ssh}:/root/.ssh:ro
         - ${HOST_GITCONFIG:-${HOME}/.gitconfig}:/root/.gitconfig:ro
         - ${SSH_AUTH_SOCK:-/dev/null}:/ssh-agent
