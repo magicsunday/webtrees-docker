@@ -355,11 +355,11 @@ installer_args=(
 # not abort the launcher (mirrors the HOST_LAN_IP guard above).
 helper_image="${WEBTREES_HELPER_IMAGE:-$INSTALLER_IMAGE}"
 host_ssh_dir=/dev/null
-if [ -d "${HOME:-}/.ssh" ]; then
+if [ -n "${HOME:-}" ] && [ -d "$HOME/.ssh" ]; then
     host_ssh_dir="$HOME/.ssh"
 fi
 host_gitconfig=/dev/null
-if [ -f "${HOME:-}/.gitconfig" ]; then
+if [ -n "${HOME:-}" ] && [ -f "$HOME/.gitconfig" ]; then
     host_gitconfig="$HOME/.gitconfig"
 fi
 exec docker run --rm --pull=always ${tty_flags[@]+"${tty_flags[@]}"} \

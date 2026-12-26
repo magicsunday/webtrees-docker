@@ -736,6 +736,7 @@ for target in dev standalone; do
         [ "$target" = dev ] || environment=development
         wd=$(unfinished_switch_dir "$environment")
         echo 0 > "$wd/install-rc"
+        chmod 755 "$wd"
         chmod 644 "$wd/.env"
         echo "MARIADB_PASSWORD=pw1" > "$wd/credentials"
         chmod 600 "$wd/credentials"
@@ -979,8 +980,9 @@ out=$("${macos_bash[@]}" "$CI_IMAGE_BASH_MACOS" \
     bash -c 'mkdir ~/.gitconfig; PATH=/stub:$PATH exec bash /launcher' 2>&1) && rc=0 || rc=$?
 check "install: a folder is no Git configuration" "$rc" 0 "-e HOST_GITCONFIG=/dev/null "
 
+# A mount of ${HOME}/.ssh without HOME lets Docker create the folder /.ssh.
 out=$("${macos_bash[@]}" "$CI_IMAGE_BASH_MACOS" \
-    bash -c 'unset HOME; PATH=/stub:$PATH exec bash /launcher' 2>&1) && rc=0 || rc=$?
+    bash -c 'mkdir /.ssh; : > /.gitconfig; unset HOME; PATH=/stub:$PATH exec bash /launcher' 2>&1) && rc=0 || rc=$?
 check "install: runs without a home folder" "$rc" 0 \
     "-e HOST_SSH_DIR=/dev/null -e HOST_GITCONFIG=/dev/null "
 
