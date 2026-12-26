@@ -141,7 +141,7 @@ Dev-only flags:
 
 | Flag | Effect |
 |---|---|
-| `--mode dev` | Switch from standalone-install mode to in-repo dev mode. |
+| `--mode dev` | Set up the in-repo development mode, in a folder without an installation. See [`upgrade.md`](upgrade.md#one-folder-one-mode). |
 | `--dev-domain <host>` | Hostname the dev stack binds (Traefik-routed). Defaults to `localhost:<port>` in standalone proxy mode. |
 | `--pma-port <N>` | Host port phpMyAdmin binds. Default 50011. |
 | `--mariadb-root-password <pw>` | Root DB password for the bundled MariaDB. Random when omitted. |
@@ -180,4 +180,5 @@ authoritative translation table.
 ## Related
 
 - [`upgrade.md`](upgrade.md) — updating to a new webtrees release,
-  switching between standalone / dev mode, choosing a webtrees line.
+  keeping an installation and a development setup apart, choosing a
+  webtrees line.

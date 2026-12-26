@@ -339,8 +339,8 @@ What the run takes over from the existing file depends on the mode:
 - `--mode standalone` keeps the value of `ENFORCE_HTTPS` in standalone proxy
   mode.
 - `--mode dev` uses many of the values as defaults of its prompts and also
-  keeps the values of `ENFORCE_HTTPS` and `EDITION`. A run without prompts
-  keeps the value of `ENFORCE_HTTPS` only.
+  keeps the value of `ENFORCE_HTTPS`. A run without prompts keeps the value
+  of `ENFORCE_HTTPS` only.
 
 In both modes `--no-https` takes precedence over the value in the file.
 
@@ -369,4 +369,5 @@ default + any naming collisions worth knowing) see
 ## Related
 
 - [`upgrade.md`](upgrade.md) — updating to a new webtrees release,
-  switching between standalone / dev mode, choosing a webtrees line.
+  keeping an installation and a development setup apart, choosing a
+  webtrees line.

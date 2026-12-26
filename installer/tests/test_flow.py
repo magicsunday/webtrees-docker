@@ -1495,7 +1495,7 @@ def test_print_banner_standalone_raises_when_app_port_unresolved() -> None:
 def test_print_banner_includes_what_next_section() -> None:
     """The post-install banner must end with the re-entry guide so an
     operator who lost the launcher (curl-pipe-bash leaves no script
-    behind) can still find the install and switch commands and upgrade status.
+    behind) can still find the install command and upgrade status.
     Pins issue #119's integration contract — a refactor that drops
     the helper call from _print_banner breaks this test.
 
@@ -1517,7 +1517,6 @@ def test_print_banner_includes_what_next_section() -> None:
     text = out.getvalue()
     assert "/install | bash" in text
     assert "Upgrades are temporarily disabled" in text
-    assert "/switch | bash" in text
 
 
 def test_wait_for_phpfpm_seed_raises_actionable_error_on_timeout(

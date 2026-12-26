@@ -306,7 +306,8 @@ def test_print_what_next_section_warns_against_unsafe_upgrade() -> None:
     text = out.getvalue()
     base = "https://raw.githubusercontent.com/magicsunday/webtrees-docker/main"
     assert f"curl -fsSL {base}/install" in text
-    assert f"curl -fsSL {base}/switch" in text
+    assert "/switch" not in text
+    assert "--edition" not in text
     assert "Upgrades are temporarily disabled" in text
     assert "Do not remove the app volume" in text
     assert "https://github.com/magicsunday/webtrees-docker/blob/main/docs/upgrade.md" in text

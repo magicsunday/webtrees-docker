@@ -1,13 +1,14 @@
 name: ci:test
 
 # Runs `make ci-test` and the shared copy-paste detection. Runs on pushes to
-# main, on pull requests that target main and when started by hand.
+# main and next, on pull requests that target one of them and when started by
+# hand.
 
 on:
     push:
-        branches: [main]
+        branches: [main, next]
     pull_request:
-        branches: [main]
+        branches: [main, next]
     workflow_dispatch:
 
 permissions:

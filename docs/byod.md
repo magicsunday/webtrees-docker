@@ -203,6 +203,7 @@ the override manually via `compose.override.yaml`.
 ## Related
 
 - [`upgrade.md`](upgrade.md) — updating to a new webtrees release,
-  switching between standalone / dev mode, choosing a webtrees line.
+  keeping an installation and a development setup apart, choosing a
+  webtrees line.
 - [`diy.md`](diy.md) — assembling your own compose stack without the
   wizard at all.

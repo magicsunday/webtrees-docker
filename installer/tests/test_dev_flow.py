@@ -37,7 +37,6 @@ def _args(**overrides) -> DevArgs:
     defaults = dict(
         work_dir=None,
         interactive=False,
-        edition="full",
         proxy_mode="standalone",
         dev_domain="webtrees.localhost:50010",
         app_port=50010,
@@ -836,7 +835,6 @@ def test_print_dev_banner_includes_what_next_section() -> None:
     text = out.getvalue()
     assert "/install | bash" in text
     assert "Upgrades are temporarily disabled" in text
-    assert "/switch | bash" in text
 
 
 def test_print_dev_banner_emits_lan_url_when_host_lan_ip_set() -> None:
@@ -912,39 +910,16 @@ def test_render_dev_env_rejects_standalone_without_ports(
                        generated_at=datetime(2026, 5, 12, 12, 0, 0))
 
 
-# ──────────────────────────────────────────────────────────────────────
-# EDITION persistence (GH-114 F: survive a ./switch dev round-trip)
-# ──────────────────────────────────────────────────────────────────────
-
-
-def test_render_dev_env_persists_edition(tmp_path: Path, catalog: Catalog) -> None:
-    """The dev .env carries EDITION so `./switch standalone` can restore it."""
-    args = _args(work_dir=tmp_path, edition="core")
+def test_dev_env_drops_the_edition_of_an_older_env(tmp_path: Path, catalog: Catalog) -> None:
+    """An older .env with EDITION still gives its other values, the new one has no edition."""
+    args = collect_dev_inputs(
+        work_dir=tmp_path, force=False,
+        existing={"EDITION": "core", "MARIADB_USER": "family"},
+        host_info=_HOST,
+        stdin=StringIO("\n" * 16), stdout=StringIO(),
+    )
     render_dev_env(args, catalog=catalog, target_dir=tmp_path,
                    generated_at=datetime(2026, 5, 12, 12, 0, 0))
     env_text = (tmp_path / ".env").read_text()
-    assert "EDITION=core" in env_text
-
-
-def test_collect_dev_inputs_carries_existing_edition_forward() -> None:
-    """A prior .env's EDITION is preserved (not reset) through the dev flow."""
-    stdin = StringIO("\n" * 16)
-    args = collect_dev_inputs(
-        work_dir=Path("/work"), force=False,
-        existing={"EDITION": "core"},
-        host_info=_HOST,
-        stdin=stdin, stdout=StringIO(),
-    )
-    assert args.edition == "core"
-
-
-def test_collect_dev_inputs_defaults_edition_to_full_when_absent() -> None:
-    """No prior EDITION (fresh dev install) defaults to full."""
-    stdin = StringIO("\n" * 16)
-    args = collect_dev_inputs(
-        work_dir=Path("/work"), force=False,
-        existing={},
-        host_info=_HOST,
-        stdin=stdin, stdout=StringIO(),
-    )
-    assert args.edition == "full"
+    assert "MARIADB_USER=family" in env_text
+    assert "EDITION=" not in env_text

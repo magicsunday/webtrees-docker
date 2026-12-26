@@ -1,6 +1,6 @@
-"""The project name of the launchers, of the installer and of Docker Compose.
+"""The project name of the launcher, of the installer and of Docker Compose.
 
-The launchers run as single files, so each holds its own copy of the rule.
+The launcher runs as a single file, so it holds its own copy of the rule.
 The secrets volume carries the project name. A derivation that differs from
 the one of Docker Compose seeds a volume the stack never mounts.
 """
@@ -64,11 +64,11 @@ def project_dir(
 
 
 def _run_launcher_derivation(
-    repo_root: Path, launcher: str, cwd: Path,
+    repo_root: Path, cwd: Path,
 ) -> subprocess.CompletedProcess[str]:
-    """Run the derivation of a launcher and print the exported name."""
-    block = _DERIVATION_BLOCK.search((repo_root / launcher).read_text(encoding="utf-8"))
-    assert block is not None, f"{launcher}: derivation of the project name not found"
+    """Run the derivation of the launcher and print the exported name."""
+    block = _DERIVATION_BLOCK.search((repo_root / "install").read_text(encoding="utf-8"))
+    assert block is not None, "derivation of the project name not found"
 
     return subprocess.run(
         ["bash", "-euo", "pipefail", "-c", f"{block[0]}\nprintenv COMPOSE_PROJECT_NAME"],
@@ -87,13 +87,12 @@ def test_installer_derives_the_name_of_docker_compose(project_dir: Path, expecte
     assert _COMPOSE_PROJECT_NAME_RE.match(expected)
 
 
-@pytest.mark.parametrize("launcher", ["install", "switch"])
 @pytest.mark.parametrize(("name", "expected"), _DERIVED_NAMES)
 def test_launcher_derives_the_name_of_docker_compose(
-    validated_repo_root: Path, project_dir: Path, launcher: str, expected: str,
+    validated_repo_root: Path, project_dir: Path, expected: str,
 ) -> None:
     """The code of the launcher itself gives the expected name."""
-    result = _run_launcher_derivation(validated_repo_root, launcher, project_dir)
+    result = _run_launcher_derivation(validated_repo_root, project_dir)
 
     assert (result.returncode, result.stdout) == (0, f"{expected}\n"), result.stderr
 
@@ -105,13 +104,12 @@ def test_installer_refuses_an_empty_name(project_dir: Path) -> None:
         _compose_project_name(project_dir)
 
 
-@pytest.mark.parametrize("launcher", ["install", "switch"])
 @pytest.mark.parametrize("name", _EMPTY_NAMES)
 def test_launcher_refuses_an_empty_name(
-    validated_repo_root: Path, project_dir: Path, launcher: str,
+    validated_repo_root: Path, project_dir: Path,
 ) -> None:
     """A name without a letter or digit stops the launcher with a message."""
-    result = _run_launcher_derivation(validated_repo_root, launcher, project_dir)
+    result = _run_launcher_derivation(validated_repo_root, project_dir)
 
     assert (result.returncode, result.stdout) == (1, "")
     assert "empty after normalisation" in result.stderr
