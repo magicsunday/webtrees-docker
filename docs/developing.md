@@ -47,6 +47,10 @@ sufficiently equipped.
 
 ### Bootstrap
 
+On a host with a webtrees installation, read
+[One folder, one mode](upgrade.md#one-folder-one-mode) first. Setups with
+the same project name share their data.
+
 Clone the repo and run the wizard in dev mode through the bundled
 launcher — it injects `--local-user-id $(id -u)` / `--local-user-name
 $(id -un)` so the rendered `.env` carries the host UID (the wizard runs
@@ -71,11 +75,8 @@ and stores it in `.env` as `DEV_DOMAIN`. Re-run the install flow at
 any point with the same value to roll the change without touching the
 DB.
 
-Use `./switch standalone` to flip back to the self-host stack for
-browser testing without losing your dev DB creds. The switch keeps
-`ENFORCE_HTTPS` from `.env`. With `TRUE`, the value of a fresh dev setup
-behind Traefik, the self-host stack redirects to HTTPS. Set it to `FALSE`
-before the switch to open that stack directly in the browser.
+To try the self-host stack, install it in a folder of its own. See
+[`upgrade.md`](upgrade.md#one-folder-one-mode).
 
 ### Iterating on entrypoint or nginx config
 

@@ -279,15 +279,13 @@ ci-shared-scripts-tests: .logo ## Failure-path tests for the scripts under scrip
 	# self-test, or the ALLOW_MISSING_PIN downgrade would ship green.
 	./tests/test-shared-scripts.sh
 
-ci-launchers-tests: .logo ## Behaviour tests for the root operator launchers (install/upgrade/switch + scripts/configuration).
+ci-launchers-tests: .logo ## Behaviour tests for the root operator launchers (install/upgrade + scripts/configuration).
 	echo -e "${FBLUE}▶ operator-launcher tests${FRESET}"
 	# Pins the fixes of the operator launchers: scripts/configuration's sed-escaping +
 	# required-var validation, the composer-* APP_DIR guard, the upgrade
-	# launcher's refusal to touch Docker or fetch an installer, and
-	# switch's env_value parsing (CRLF / quotes / export-prefix) +
-	# edition persistence, and the start of install under the bash of
-	# macOS. A regression in any of these, such as dropping the escape,
-	# re-hard-coding `--edition full` or letting the upgrade launcher
+	# launcher's refusal to touch Docker or fetch an installer, and the
+	# start of install under the bash of macOS. A regression in any of
+	# these, such as dropping the escape or letting the upgrade launcher
 	# reach Docker, fails a test here instead of silently mis-serving
 	# operators.
 	./tests/test-launchers.sh

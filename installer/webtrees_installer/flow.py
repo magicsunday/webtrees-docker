@@ -133,7 +133,6 @@ class StandaloneArgs:
 # Mirrors (keep in lockstep when bumping — run `grep -rn 2808`
 # across the repo to catch any new sites for either port):
 #   - compose.publish.yaml      `${APP_PORT:-28080}`
-#   - switch                    `env_value APP_PORT 28080`
 #   - install                   `--port 28080` (usage comment)
 #   - README.md                 quickstart
 #                               (default), troubleshooting (fallback)
@@ -643,8 +642,7 @@ def _print_banner(
         print(f"{term.info('•')} Starting the stack now (docker compose up -d).", file=stdout)
 
     # Re-entry guide so an operator who closes the terminal can still find
-    # the commands for re-running the wizard and switching edition or proxy
-    # mode, and the upgrade status (issue #119).
+    # the command for re-running the wizard and the upgrade status (issue #119).
     print_what_next_section(stdout=stdout, term=term)
 
     print(term.bold(bar), file=stdout)

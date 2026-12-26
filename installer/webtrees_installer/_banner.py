@@ -197,12 +197,11 @@ def print_standalone_enforce_https_warning(
     )
 
 
-# Canonical upstream URLs: the curl-pipe-bash launchers and the upgrade guide.
+# Canonical upstream URLs: the curl-pipe-bash launcher and the upgrade guide.
 # Centralised so a future repo rename (or branch flip) is one edit.
 _REPO_RAW = "https://raw.githubusercontent.com/magicsunday/webtrees-docker/main"
 _INSTALL_URL = f"{_REPO_RAW}/install"
 _UPGRADE_DOCS_URL = "https://github.com/magicsunday/webtrees-docker/blob/main/docs/upgrade.md"
-_SWITCH_URL = f"{_REPO_RAW}/switch"
 
 
 def print_what_next_section(
@@ -214,10 +213,10 @@ def print_what_next_section(
 
     A `curl … | bash` install leaves no launcher script behind in the
     install dir — the bootstrap is piped from stdin and discarded.
-    Three days later, an operator who wants to add an admin user, bump
-    the webtrees image, or switch between core and full edition has no
-    in-terminal signal for where the entry points live. This section
-    prints the available launcher commands and the upgrade status.
+    Three days later, an operator who wants to add an admin user or bump
+    the webtrees image has no in-terminal signal for where the entry
+    points live. This section prints the command that runs the wizard
+    again and the upgrade status.
 
     Args:
         stdout: open writable text stream.
@@ -237,8 +236,3 @@ def print_what_next_section(
         file=stdout,
     )
     print(f"    {_UPGRADE_DOCS_URL}", file=stdout)
-    print(
-        f"{term.info('•')} To switch edition or proxy mode in-place:",
-        file=stdout,
-    )
-    print(f"    curl -fsSL {_SWITCH_URL} | bash -s -- --edition core", file=stdout)

@@ -409,5 +409,5 @@ bump is a manual PR:
 
 ## Related
 
-- [`upgrade.md`](upgrade.md) — operator-facing upgrade / switch / line
+- [`upgrade.md`](upgrade.md) — operator-facing upgrade / mode / line
   procedures (this doc covers maintainer-side pin bumping).
