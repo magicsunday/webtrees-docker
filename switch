@@ -294,9 +294,14 @@ finish_switch() {
     {
         echo ""
         echo "The switch to $target mode did not finish. The files of the $current mode are back in place."
-        echo "Start the $current stack again:"
-        echo "    ${name_prefix}docker compose up -d"
-        echo "Or solve the problem above and repeat the switch:"
+        # Compose can refuse the written files of a dev setup.
+        if [ "$current" = "$target" ]; then
+            echo "Solve the problem above and repeat the switch:"
+        else
+            echo "Start the $current stack again:"
+            echo "    ${name_prefix}docker compose up -d"
+            echo "Or solve the problem above and repeat the switch:"
+        fi
         echo "    ${name_prefix}./switch $target"
     } >&2
 }

@@ -546,7 +546,10 @@ mkdir -p "$wd/app/vendor"
 : > "$wd/app/vendor/autoload.php"
 stub_into "$wd/stub" docker 'exit 1'
 out=$(run_switch "$wd" dev) && rc=0 || rc=$?
-check "switch dev: a dev setup with rendered files that does not stop" "$rc" 1 "did not finish"
+check "switch dev: a dev setup with rendered files that does not stop" "$rc" 1 "did not finish" \
+    $'Solve the problem above and repeat the switch:\n    COMPOSE_PROJECT_NAME=family ./switch dev'
+# Compose can refuse the files that are back in place.
+check_absent "switch dev: no start with rendered files" "$rc" 1 "docker compose up -d"
 out=$(cat "$wd/compose.yaml" "$wd/Makefile")
 check "switch dev: a dev setup that does not stop keeps its files" 0 0 "old compose" "old makefile"
 
