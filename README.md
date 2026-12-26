@@ -206,13 +206,13 @@ Full guide: [`docs/customizing.md`](docs/customizing.md) — covers
 `compose.override.yaml` patterns (PHP limits, custom nginx snippets,
 external database, third-party modules) plus Backup / Restore.
 
-## Upgrades, mode switches, line choice
+## Upgrades, modes, line choice
 
 - **Updating to a new webtrees release** (upgrades are temporarily
   disabled, see the warning)
   → [`docs/upgrade.md`](docs/upgrade.md#updating-to-a-new-webtrees-release)
-- **Switching between standalone and dev mode**
-  → [`docs/upgrade.md`](docs/upgrade.md#switching-modes)
+- **Keeping an installation and a development setup apart**
+  → [`docs/upgrade.md`](docs/upgrade.md#one-folder-one-mode)
 - **Choosing which webtrees line your install tracks** (2.1 LTS vs
   2.2 current) → [`docs/upgrade.md`](docs/upgrade.md#choosing-a-webtrees-line)
 

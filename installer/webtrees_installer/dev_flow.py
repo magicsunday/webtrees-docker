@@ -63,15 +63,6 @@ class DevArgs:
     work_dir: Path | None
     interactive: bool
 
-    # Persisted only. The dev stack builds webtrees from the module-dev
-    # source, so the running container ignores the image edition — but the
-    # operator's standalone edition choice (core vs full) must survive a
-    # `./switch dev` → `./switch standalone` round-trip, which overwrites
-    # the standalone .env with the dev one. Carrying EDITION through the
-    # dev .env is the only durable place to keep it, so `switch` can read
-    # it back instead of hard-coding `--edition full`.
-    edition: str
-
     proxy_mode: str
     dev_domain: str
 
@@ -157,7 +148,6 @@ def render_dev_env(
     context = {
         "installer_version": catalog.installer_version,
         "generated_at": generated_at.isoformat(),
-        "edition": args.edition,
         "compose_file_chain": build_compose_chain(
             proxy_mode=args.proxy_mode, use_external_db=args.use_external_db,
         ),
@@ -337,9 +327,6 @@ def collect_dev_inputs(
     return DevArgs(
         work_dir=work_dir,
         interactive=True,
-        # Not prompted in dev mode; carried forward from the prior .env so
-        # a later `./switch standalone` restores the operator's edition.
-        edition=existing.get("EDITION") or "full",
         proxy_mode=proxy_mode,
         dev_domain=dev_domain,
         app_port=app_port,
@@ -646,7 +633,7 @@ def _print_dev_banner(*, stdout: IO[str], args: DevArgs) -> None:
 
     # Re-entry guide — same operator-friendliness rationale as the
     # production banner (issue #119): the dev wizard can also be
-    # re-run / switched via the curl-pipe-bash launchers even though
+    # re-run via the curl-pipe-bash launcher even though
     # dev-mode users normally have the repo checkout at hand.
     print_what_next_section(stdout=stdout, term=term)
 

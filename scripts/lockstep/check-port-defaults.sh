@@ -18,7 +18,7 @@ echo "  canonical default: $default_port, fallback: $fallback_port"
 
 # The upgrade launcher is disabled until issue 300 is resolved and has no
 # port default. Add it back to this inventory when it reads one again.
-default_sites="compose.publish.yaml install switch README.md docs/customizing.md docs/developing.md docs/env-vars.md templates/portainer/compose.yaml"
+default_sites="compose.publish.yaml install README.md docs/customizing.md docs/developing.md docs/env-vars.md templates/portainer/compose.yaml"
 fallback_sites="README.md"
 
 missing=""

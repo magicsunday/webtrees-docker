@@ -117,7 +117,7 @@ def test_read_env_file_refuses_a_value_in_another_encoding(tmp_path: Path) -> No
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        pytest.param("export KEY=a\n", {"KEY": "a"}, id="exported, as switch reads it"),
+        pytest.param("export KEY=a\n", {"KEY": "a"}, id="exported"),
         pytest.param("export\tKEY=a\n", {"KEY": "a"}, id="exported with a tab"),
         pytest.param("exportKEY=a\n", {"exportKEY": "a"}, id="name that starts with export"),
         pytest.param("KEY=a=b\n", {"KEY": "a=b"}, id="value with an equals sign"),
