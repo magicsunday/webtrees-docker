@@ -212,7 +212,7 @@ unset LAUNCHER_TEST_CALLS
 # `switch dev` (current=standalone) hands the dev install the snapshotted
 # .env values, so the recorded flags reveal exactly what env_value parsed.
 switch_dev_flags() {
-    # switch_dev_flags <env-file-contents>  -> echoes the install flag line
+    # switch_dev_flags <env-file-contents>  -> echoes the install flags and the passwords
     local env_contents=$1 wd
     wd=$(new_workdir)
     printf '%s' "$env_contents" > "$wd/.env"
@@ -220,7 +220,8 @@ switch_dev_flags() {
     : > "$wd/Dockerfile"   # dev mode requires a webtrees-docker clone
     cp "$repo_root/compose.development.yaml" "$wd/"
     stub_into "$wd/stub" docker ':'
-    # The launcher calls ./install by its relative path, the stub prints the flags.
+    # The launcher calls ./install by its relative path, the stub prints the flags
+    # and the passwords.
     # shellcheck disable=SC2016  # expansions belong to the generated install stub
     stub_into "$wd" install 'echo "$*"; echo "passwords: $DEV_DB_ROOT_PASSWORD $DEV_DB_PASSWORD"'
     (cd "$wd" && PATH="$wd/stub:$PATH" "$repo_root/switch" dev 2>&1)
@@ -428,6 +429,8 @@ check "switch dev: a dev setup with the committed files" "$rc" 0 "Already in dev
 
 # A standalone installation has written files and no ./app.
 wd=$(unfinished_switch_dir production)
+# shellcheck disable=SC2016  # expansions belong to the generated docker stub
+stub_into "$wd/stub" docker 'echo "docker $*" >> docker.log'
 out=$(run_switch "$wd" standalone) && rc=0 || rc=$?
 check "switch standalone: an installation in standalone mode" "$rc" 0 "Already in standalone mode"
 out=$(ls -A "$wd"; cat "$wd/compose.yaml")
@@ -470,11 +473,15 @@ wd=$(unfinished_switch_dir production)
 printf '%s\n' ENVIRONMENT=development "WORK_DIR=\"$wd/\"" > "$wd/.env"
 out=$(run_switch "$wd" dev) && rc=0 || rc=$?
 check "switch dev: an .env that names the folder with a slash at the end" "$rc" 0 "docker compose up -d"
+check_docker_calls "switch dev: an .env with a slash at the end installs the application" \
+    "docker compose down --remove-orphans with committed compose.yaml
+docker compose run --rm -T -e COMPOSER_AUTH buildbox ./scripts/build/install-application.sh with committed compose.yaml"
 
 wd=$(unfinished_switch_dir production)
-printf '%s\n' ENVIRONMENT=development "WORK_DIR=\"$wd/moved\"" > "$wd/.env"
+mkdir -p "$wd/original/app"
+printf '%s\n' ENVIRONMENT=development "WORK_DIR=\"$wd/original\"" > "$wd/.env"
 out=$(run_switch "$wd" dev) && rc=0 || rc=$?
-check "switch dev: an .env of a clone that was moved" "$rc" 1 "WORK_DIR in .env does not name this folder"
+check "switch dev: an .env of a copied clone" "$rc" 1 "WORK_DIR in .env does not name this folder"
 
 # The volumes would keep a folder that the host does not have.
 wd=$(unfinished_switch_dir production)
@@ -506,7 +513,7 @@ old_dev_volumes_dir() {
     # shellcheck disable=SC2016  # expansions belong to the generated docker stub
     stub_into "$wd/stub" docker '
         case "$1 $2" in
-            "compose config") sed "s/^/            device: /" devices; exit "$(cat config-rc)" ;;
+            "compose config") echo "        source: /clone/other"; sed "s/^/            device: /" devices; exit "$(cat config-rc)" ;;
             "compose down") echo "$*" >> docker.log ;;
             "volume ls") [ "$3" = -q ] && cut -d " " -f 1 volumes; exit "$(cat ls-rc)" ;;
             "volume inspect")
@@ -515,7 +522,7 @@ old_dev_volumes_dir() {
                 sed -n "s/^$5 //p" volumes ;;
             "volume rm") echo "$*" >> docker.log; exit "$(cat rm-rc)" ;;
         esac'
-    printf '%s\n' /clone/app "\"/my photos\"" "'/it # media'" /clone/persistent/database > "$wd/devices"
+    printf '%s\n' "/[old]/media" /clone/app "\"/my photos\"" "'/it # media'" /clone/persistent/database > "$wd/devices"
     echo 0 | tee "$wd/rm-rc" "$wd/config-rc" "$wd/inspect-rc" > "$wd/ls-rc"
     printf '%s\n' "$wd"
 }
@@ -528,15 +535,28 @@ check "switch standalone: a clone with old dev volumes" "$rc" 0 "install --" \
 check_docker_calls "switch standalone: old dev volumes are removed after the stop" \
     $'compose down\nvolume rm family_app\nvolume rm family_media\nvolume rm family_database'
 
-for folder in "/it # media" /work/persistent/media; do
+for folder in "/it # media" "/[old]/media" /work/persistent/media; do
     wd=$(old_dev_volumes_dir development)
     echo "family_media $folder" > "$wd/volumes"
     out=$(run_switch "$wd" standalone) && rc=0 || rc=$?
     check_docker_calls "switch standalone: an old dev volume on $folder is removed" $'compose down\nvolume rm family_media'
 done
 
+# The .env can name another media folder than the one of the old dev setup.
 wd=$(old_dev_volumes_dir development)
-printf 'family_%s\n' "app /clone/app2" "media " "database /clone" > "$wd/volumes"
+printf 'family_%s\n' "app /clone/app" "media /old photos" "database " > "$wd/volumes"
+out=$(run_switch "$wd" standalone) && rc=0 || rc=$?
+check_docker_calls "switch standalone: an old dev setup with another media folder" \
+    $'compose down\nvolume rm family_app\nvolume rm family_media'
+
+wd=$(old_dev_volumes_dir development)
+echo "family_media $wd/persistent/media" > "$wd/volumes"
+out=$(run_switch "$wd" standalone) && rc=0 || rc=$?
+check_docker_calls "switch standalone: an old dev volume on the default media folder" \
+    $'compose down\nvolume rm family_media'
+
+wd=$(old_dev_volumes_dir development)
+printf 'family_%s\n' "app /clone/app2" "media /clone/other" "database /clone" > "$wd/volumes"
 echo "other_app /clone/app" >> "$wd/volumes"
 out=$(run_switch "$wd" standalone) && rc=0 || rc=$?
 check "switch standalone: a clone without old dev volumes" "$rc" 0 "install --"
@@ -579,15 +599,21 @@ for key in app media database; do
     echo "family_$key $folder" > "$wd/volumes"
     out=$(run_switch "$wd" dev) && rc=0 || rc=$?
     check "switch dev: names a standalone installation on the dev folders ($key)" "$rc" 0 \
-        "Copy these folders before you go on" "install --"
+        "Copy them before you go on" "          $folder"$'\n' "install --"
     check_docker_calls "switch dev: no volume is removed ($key)" "compose down"
 done
+
+wd=$(old_dev_volumes_dir production)
+printf 'family_%s\n' "app $wd/app" "media /photos" "database " > "$wd/volumes"
+out=$(run_switch "$wd" dev) && rc=0 || rc=$?
+check "switch dev: names the real media folder of a standalone installation" "$rc" 0 \
+    "          $wd/app"$'\n'"          /photos"$'\n'"      Copy them"
 
 wd=$(old_dev_volumes_dir production)
 printf 'family_%s\n' "app " "media /photos" "database " > "$wd/volumes"
 out=$(run_switch "$wd" dev) && rc=0 || rc=$?
 check "switch dev: a standalone installation with its own data" "$rc" 0 \
-    "stays in the Docker volumes family_*." "Dev mode does not use it" "Keep them"
+    "stays in the Docker volumes family_*." "Dev mode does not use it" "Keep the volumes"
 
 # The .env of the standalone mode has no credentials of the dev database.
 wd=$(unfinished_switch_dir development)

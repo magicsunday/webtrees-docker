@@ -47,19 +47,18 @@ Each mode has its own data, and a switch copies nothing. The standalone
 mode keeps its data in the Docker volumes `<project>_app`,
 `<project>_media`, `<project>_database` and `<project>_secrets`. The dev
 mode works on the folders `./app` and `./persistent`. A switch back finds
-the data of that mode again. Compose can print a warning that suggests to
-remove the volumes of the standalone mode. Keep them, they hold the data of
-that installation. The launcher keeps the `.env` of the dev mode
-as `.env.dev` and takes the database credentials and the port of phpMyAdmin
-from it. Copy other values that you had changed there, for example
+the data of that mode again. Compose can print a warning that suggests
+removing the volumes of the standalone mode. Keep them, they hold the data of
+that installation. The launcher keeps the `.env` of the dev mode as `.env.dev`
+and takes the database credentials and the port of phpMyAdmin from it. Copy other values that you had changed there, for example
 `MEDIA_DIR`, `DEV_DOMAIN` or the settings of an external database, back by
 hand.
 
 A standalone installation that an older launcher started in a clone can run
-on the folders `./app` and `./persistent` as well. `./switch dev` says so. Copy
-these folders before you work in the dev mode if you need the data of the
-installation, because the next switch to the standalone mode starts with empty
-volumes.
+on the folders of the dev mode as well, a former `MEDIA_DIR` included.
+`./switch dev` says so and names them. Copy these folders before you work in
+the dev mode if you need the data of the installation, because the next switch
+to the standalone mode starts with empty volumes.
 
 Switching INTO dev mode requires an up-to-date git clone of this repo in the
 current directory. In an older clone the dev mode would use the volumes of the
@@ -83,9 +82,9 @@ committed `compose.yaml` and `Makefile` back in place of the ones that the
 standalone mode wrote. Changes that you made to the written files are lost.
 If the clone is already in dev mode but still has the written files, `./switch
 dev` stops the stack and puts the committed files back. If webtrees is missing
-in `./app`, it installs it there and leaves your `.env` as it is. If the
-`WORK_DIR` in `.env` names another folder, it stops and names the command that
-writes a new `.env`.
+in `./app`, it installs it there and leaves your `.env` as it is. It stops
+before that if the `WORK_DIR` in `.env` names another folder, and names the
+command that writes a new `.env`.
 
 ## Choosing a webtrees line
 

@@ -219,7 +219,7 @@ done
 dev_folders=$(printf '%s\n' "$PWD/app" "$PWD/persistent/media" "$PWD/persistent/database")
 if [ "$target" = "standalone" ]; then
     dev_folders=$(
-        echo /work/persistent/media
+        printf '%s\n' "$dev_folders" /work/persistent/media
         docker compose config \
             | sed -nE "s/^ +device: (\"(.*)\"|'(.*)'|(.*))\$/\\2\\3\\4/p"
     ) || {
@@ -348,15 +348,22 @@ put_committed_back
 # volume only points to a folder of the dev mode, and its removal leaves the
 # files there. If it stayed, the standalone stack would run on the dev data.
 shared=""
+# Only a dev setup gives the volume of the application a folder. The other
+# volumes with a folder are from the same setup then, also on a former MEDIA_DIR.
+old_setup=""
 volumes=$(docker volume ls -q)
 for key in app media database; do
     volume="${COMPOSE_PROJECT_NAME}_$key"
     grep -qxF -- "$volume" <<<"$volumes" || continue
     folder=$(docker volume inspect --format '{{index .Options "device"}}' "$volume")
-    if [ -z "$folder" ] || ! grep -qxF -- "$folder" <<<"$dev_folders"; then
+    if [ -z "$folder" ]; then
+        continue
+    elif grep -qxF -- "$folder" <<<"$dev_folders"; then
+        [ "$key" != app ] || old_setup=1
+    elif [ -z "$old_setup" ]; then
         continue
     fi
-    shared=1
+    shared+="          $folder"$'\n'
     if [ "$target" = "standalone" ]; then
         docker volume rm "$volume" >/dev/null
     fi
@@ -367,14 +374,14 @@ if [ "$target" = "standalone" ]; then
     echo "NOTE: The dev data stays in the folders of the dev mode. Standalone mode does"
     echo "      not use it, its data is in the Docker volumes ${COMPOSE_PROJECT_NAME}_*."
 elif [ -n "$shared" ]; then
-    echo "NOTE: The standalone installation ran on the folders ./app and ./persistent,"
-    echo "      and dev mode uses them too. Copy these folders before you go on if you"
-    echo "      need the data of the installation. The next switch to standalone mode"
-    echo "      starts with empty volumes."
+    echo "NOTE: The standalone installation ran on these folders of the dev mode:"
+    printf '%s' "$shared"
+    echo "      Copy them before you go on if you need the data of the installation."
+    echo "      The next switch to standalone mode starts with empty volumes."
 else
     echo "NOTE: The standalone data stays in the Docker volumes ${COMPOSE_PROJECT_NAME}_*."
-    echo "      Keep them, also when Compose suggests to remove them."
     echo "      Dev mode does not use it, its data is in ./app and ./persistent."
+    echo "      Keep the volumes, also when Compose suggests removing them."
 fi
 echo ""
 
