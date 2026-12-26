@@ -82,10 +82,12 @@ services:
             - ./modules:/var/www/html/vendor/fisharebest/webtrees/modules_v4:ro
 ```
 
-The `full` edition's image already bundles the Magic-Sunday charts under
-that path. A bind-mount fully shadows the directory, so when you go
-this route you become responsible for shipping every module yourself —
-including the ones the image used to provide.
+The `full` edition also brings the Magic-Sunday charts, in a folder of its
+own at `/var/www/html/bundled_modules/`. They stay available next to your
+modules. A copy of such a chart in your `modules` directory replaces the
+bundled one, so you can run a newer version. An app volume that has no such
+folder holds the charts below `vendor/`. On webtrees 2.1 the bind-mount hides
+them there, and on webtrees 2.2 they win over your copy.
 
 ## Backup
 
@@ -213,7 +215,7 @@ The wizard writes some of them. Add the others by hand when you need them:
 | `WEBTREES_VERSION` | The webtrees version, written by the wizard. Editing it on an existing installation upgrades nothing, upgrades are temporarily disabled, see [`upgrade.md`](upgrade.md). |
 | `EXTERNAL_DB_*` | Five-key set (`HOST`, `PORT`, `NAME`, `USER`, `PASSWORD_FILE`) populated when the install was run with `--use-external-db`. The bundled `db` service is dropped from `compose.yaml`; phpfpm reads these via `${EXTERNAL_DB_*}` substitution. See [`byod.md`](byod.md). |
 | `APP_PORT` | Host port published by the standalone overlay (default `28080` — the 28k range stays out of the 80/8080 drive-by-scan band; override with `--port`). |
-| `WEBTREES_REWRITE_URLS` | `1` enables webtrees pretty URLs (`/tree/.../individual/...` instead of `?route=...`); `0` keeps query-string routing. The wizard wires this from `--pretty-urls`. The entrypoint applies it on first boot only (gated on the `.webtrees-bootstrapped` marker inside the app volume); webtrees has no admin-UI toggle for `rewrite_urls`. To flip the value post-install, run `docker compose exec phpfpm php /var/www/html/public/index.php config-ini --rewrite-urls` (or `--no-rewrite-urls`) — the same CLI the entrypoint invokes. |
+| `WEBTREES_REWRITE_URLS` | `1` enables webtrees pretty URLs (`/tree/.../individual/...` instead of `?route=...`); `0` keeps query-string routing. The wizard wires this from `--pretty-urls`. The entrypoint applies it on first boot only (gated on the `.webtrees-bootstrapped` marker inside the app volume); webtrees has no admin-UI toggle for `rewrite_urls`. To flip the value post-install, run `docker compose exec phpfpm php /var/www/html/public/index.php config-ini --rewrite-urls` (or `--no-rewrite-urls`). This needs webtrees 2.2 or later. On the 2.1 line set `rewrite_urls` in `data/config.ini.php` to `1` or `0`. |
 | `MARIADB_HOST` / `MARIADB_PORT` | Override when you point at an external database (see above). |
 
 ### Switching HTTPS on or off after install

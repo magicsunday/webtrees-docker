@@ -7,7 +7,7 @@
 #   * Source-and-call for the pure helpers (apply_config_value,
 #     validate_environment) so the escaping / validation contract is
 #     pinned directly.
-#   * End-to-end-with-stubs for `upgrade`: a throwaway work dir holds the
+#   * End-to-end-with-stubs for `upgrade`. A throwaway work dir holds the
 #     .env / compose.yaml fixtures and a PATH-shimmed stub dir mocks
 #     docker/curl, which proves that the launcher touches neither. `install`
 #     runs the same way inside a container with the bash of macOS.

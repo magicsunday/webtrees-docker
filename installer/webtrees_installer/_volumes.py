@@ -38,7 +38,7 @@ def _compose_project_name(work_dir: Path) -> str:
 
     The wizard runs inside the installer container with cwd `/work`, so
     its idea of "cwd basename" is the mount point — not the user's
-    install directory. The launchers therefore export
+    install directory. The `install` launcher therefore exports
     `COMPOSE_PROJECT_NAME` derived from the host's cwd before invoking
     the wizard; this helper honours that env var first so the pre-seed
     volume and the runtime compose stack agree on the project name even
@@ -46,7 +46,7 @@ def _compose_project_name(work_dir: Path) -> str:
     symlink hops, or contains characters compose strips. `.resolve()` is
     deliberately NOT called on `work_dir`: compose v2 derives its name
     from the logical (PWD) cwd basename, not the realpath, and the
-    bash launchers use `basename "$(pwd)"` for the same reason — keep
+    `install` launcher uses `basename "$(pwd)"` for the same reason. Keep
     the three derivations symmetrical.
     """
     env_name = os.environ.get("COMPOSE_PROJECT_NAME")

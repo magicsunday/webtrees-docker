@@ -198,9 +198,7 @@ def print_standalone_enforce_https_warning(
 
 
 # Canonical upstream URLs: the curl-pipe-bash launcher and the upgrade guide.
-# Centralised so a future repo rename (or branch flip) is one edit.
-_REPO_RAW = "https://raw.githubusercontent.com/magicsunday/webtrees-docker/main"
-_INSTALL_URL = f"{_REPO_RAW}/install"
+_INSTALL_URL = "https://raw.githubusercontent.com/magicsunday/webtrees-docker/main/install"
 _UPGRADE_DOCS_URL = "https://github.com/magicsunday/webtrees-docker/blob/main/docs/upgrade.md"
 
 
@@ -208,20 +206,21 @@ def print_what_next_section(
     *,
     stdout: IO[str],
     term: Term,
+    rerun_flags: str = "<flags>",
 ) -> None:
     """Emit the operator re-entry guide at the end of the banner.
 
     A `curl … | bash` install leaves no launcher script behind in the
-    install dir — the bootstrap is piped from stdin and discarded.
-    Three days later, an operator who wants to add an admin user or bump
-    the webtrees image has no in-terminal signal for where the entry
-    points live. This section prints the command that runs the wizard
-    again and the upgrade status.
+    install dir, because the bootstrap is piped from stdin and discarded.
+    This section prints the command that runs the wizard again and the
+    upgrade status.
 
     Args:
         stdout: open writable text stream.
         term: the caller-resolved Term (color/no-color decided once
             at the call site).
+        rerun_flags: the flags of the printed command. The development
+            setup names its mode here, because the default is the other one.
     """
     print(file=stdout)
     print(
@@ -229,7 +228,7 @@ def print_what_next_section(
         f"(preserves data; rewrites compose.yaml + .env):",
         file=stdout,
     )
-    print(f"    curl -fsSL {_INSTALL_URL} | bash -s -- <flags>", file=stdout)
+    print(f"    curl -fsSL {_INSTALL_URL} | bash -s -- {rerun_flags}", file=stdout)
     print(
         f"{term.info('•')} Upgrades are temporarily disabled. "
         "Do not remove the app volume.",

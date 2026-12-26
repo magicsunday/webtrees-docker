@@ -972,8 +972,8 @@ def test_compose_project_name_preserves_symlink_basename(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Compose v2 derives its project name from the logical cwd basename
-    (PWD env), NOT the realpath. The launchers use `basename "$(pwd)"`
-    for the same reason. Calling `.resolve()` inside the wizard would
+    (PWD env), NOT the realpath. The `install` launcher uses
+    `basename "$(pwd)"` for the same reason. Calling `.resolve()` inside the wizard would
     desync the pre-seeded secrets volume from the volume compose mounts
     whenever the install path includes a symlink hop — e.g. user
     installs from /srv/webtrees -> /volume2/docker/foo: compose sees

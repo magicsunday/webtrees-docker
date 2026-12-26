@@ -286,6 +286,9 @@ AI coding agents start at [`AGENTS.md`](AGENTS.md).
 
 Comprehensive guide: [`docs/developing.md`](docs/developing.md).
 
+Does the host already have an installation? Then read
+[One folder, one mode](docs/upgrade.md#one-folder-one-mode) first.
+
 Module developers run the wizard in `--mode dev` against a `git clone`
 of this repo:
 
