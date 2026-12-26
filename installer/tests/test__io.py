@@ -8,8 +8,12 @@ coverage.
 
 from __future__ import annotations
 
+import os
 import pathlib
+import stat
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -47,6 +51,78 @@ def test_atomic_write_replace_failure_preserves_original(
     assert target.read_text() == "ORIGINAL"
 
 
+def _write_all(path: Path, content: str) -> None:
+    atomic_write_all([(path, content)])
+
+
+@pytest.mark.parametrize("write", [atomic_write, _write_all])
+def test_a_private_file_stays_private(
+    tmp_path: Path, write: Callable[[Path, str], None]
+) -> None:
+    """The .env holds passwords, and its owner can have closed it to others."""
+    target = tmp_path / ".env"
+    target.write_text("old, and longer than the new content")
+    target.chmod(0o600)
+
+    write(target, "new")
+
+    assert target.read_text() == "new"
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+
+
+@pytest.mark.skipif(os.geteuid() != 0, reason="only root can give a file away")
+@pytest.mark.parametrize("write", [atomic_write, _write_all])
+def test_a_rewritten_file_keeps_its_owner(
+    tmp_path: Path, write: Callable[[Path, str], None]
+) -> None:
+    """The installer runs as root, and a private file of root shuts the caller out."""
+    target = tmp_path / ".env"
+    target.write_text("old")
+    os.chown(target, 1234, 5678)
+
+    write(target, "new")
+
+    assert (target.stat().st_uid, target.stat().st_gid) == (1234, 5678)
+
+
+def test_a_private_file_is_private_before_the_content_is_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without a swap the temporary file is what another account could read."""
+    target = tmp_path / ".env"
+    target.write_text("old")
+    target.chmod(0o600)
+
+    def fail(self: Path, _target: Path) -> Path:
+        raise OSError(f"no swap for {self.name}")
+
+    monkeypatch.setattr(Path, "replace", fail)
+    with pytest.raises(OSError, match="no swap"):
+        atomic_write(target, "new")
+
+    assert stat.S_IMODE((tmp_path / ".env.tmp").stat().st_mode) == 0o600
+
+
+def test_a_file_that_cannot_be_given_away_is_written_with_the_default_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A private file of another owner would shut the caller out."""
+    fresh = tmp_path / "fresh"
+    fresh.write_text("")
+    target = tmp_path / ".env"
+    target.write_text("old")
+    target.chmod(0o600)
+
+    def refuse(*_arguments: int) -> None:
+        raise PermissionError("not permitted")
+
+    monkeypatch.setattr(os, "fchown", refuse)
+    atomic_write(target, "new")
+
+    assert target.read_text() == "new"
+    assert target.stat().st_mode == fresh.stat().st_mode
+
+
 def test_atomic_write_all_writes_every_file(tmp_path: Path) -> None:
     files = [
         (tmp_path / "compose.yaml", "compose"),
@@ -79,14 +155,14 @@ def test_atomic_write_all_writes_all_temps_before_any_swap(
     b.write_text("ORIG-B")
     c.write_text("ORIG-C")
 
-    real_write_text = pathlib.Path.write_text
+    real_open = pathlib.Path.open
 
-    def boom(self: Path, *args: object, **kwargs: object) -> int:
+    def boom(self: Path, *args: Any, **kwargs: Any) -> Any:
         if self.name == ".env.tmp":
             raise OSError("simulated write failure")
-        return real_write_text(self, *args, **kwargs)
+        return real_open(self, *args, **kwargs)
 
-    monkeypatch.setattr(pathlib.Path, "write_text", boom)
+    monkeypatch.setattr(pathlib.Path, "open", boom)
 
     with pytest.raises(OSError, match="simulated write failure"):
         atomic_write_all([(a, "NEW-A"), (b, "NEW-B"), (c, "NEW-C")])

@@ -9,21 +9,40 @@ also share the reader for the `.env` of an earlier run.
 
 from __future__ import annotations
 
+import contextlib
+import os
 import re
+import stat
 from pathlib import Path
+
+
+def _write_temporary(path: Path, content: str) -> Path:
+    """Write content to the sibling .tmp file of path and return that file.
+
+    An existing file passes its owner and its mode on, so that a private
+    `.env` stays private and readable for its owner.
+    """
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with tmp.open("w") as handle:
+        # The mode changes only after the owner did. A private file of root
+        # would shut the caller out.
+        with contextlib.suppress(OSError):
+            current = path.stat()
+            os.fchown(handle.fileno(), current.st_uid, current.st_gid)
+            os.fchmod(handle.fileno(), stat.S_IMODE(current.st_mode))
+        handle.write(content)
+    return tmp
 
 
 def atomic_write(path: Path, content: str) -> None:
     """Write content to path via a sibling .tmp file + os.replace swap.
 
-    A Ctrl-C between `Path.write_text` and `Path.replace` leaves the
+    A Ctrl-C between the write and `Path.replace` leaves the
     half-written content in `<path>.tmp`, not at `<path>` itself, so a
     follow-up `docker compose ...` always sees either the prior good
     file or the fully-rendered new one.
     """
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(content)
-    tmp.replace(path)
+    _write_temporary(path, content).replace(path)
 
 
 def atomic_write_all(files: list[tuple[Path, str]]) -> None:
@@ -46,11 +65,7 @@ def atomic_write_all(files: list[tuple[Path, str]]) -> None:
     half-swapped real file — no ``replace`` has run yet. The orphans are
     benign (compose never reads ``*.tmp``; the next run overwrites them).
     """
-    staged: list[tuple[Path, Path]] = []
-    for path, content in files:
-        tmp = path.with_suffix(path.suffix + ".tmp")
-        tmp.write_text(content)
-        staged.append((tmp, path))
+    staged = [(_write_temporary(path, content), path) for path, content in files]
     for tmp, path in staged:
         tmp.replace(path)
 
