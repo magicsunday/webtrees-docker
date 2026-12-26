@@ -133,6 +133,7 @@ ci-entrypoint: .logo ## Runs the entrypoint and database health check tests.
 	IMAGE="ghcr.io/magicsunday/webtrees-php:$(LATEST_PHP_TAG)"; \
 		./scripts/lib/pull-or-fail.sh "$$IMAGE" && \
 		TEST_IMAGE="$$IMAGE" ./tests/test-entrypoint.sh && \
+		TEST_IMAGE="$$IMAGE" ./tests/test-code-replacement.sh && \
 		TEST_IMAGE="$$IMAGE" ./tests/test-external-db-health.sh && \
 		for test in test-seed-preservation test-seed-defaults; do \
 			docker run --rm --network none -v "$(CURDIR)":/repo:ro --entrypoint bash \

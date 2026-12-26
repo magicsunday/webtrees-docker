@@ -53,7 +53,7 @@ them explicitly).
 | Variable | Required | Purpose |
 |---|---|---|
 | `WEBTREES_VERSION` | yes | Image-baked version. On boot the entrypoint compares this string against the `app:` volume's marker file. A mismatch logs a warning and continues — the value drives the seed state machine, it is not an authorisation check. |
-| `WEBTREES_AUTO_SEED` | no (default `false`) | When `true`, first boot extracts `/var/www/html` from the image into the `app:` volume. Required only for the very first boot; subsequent boots short-circuit via the marker file. |
+| `WEBTREES_AUTO_SEED` | no (default `false`) | When `true`, first boot extracts `/var/www/html` from the image into the `app:` volume. Required only for the very first boot; subsequent boots short-circuit via the marker file. With `/var/www/data` and `/var/www/modules` as mounts of their own, each boot replaces `/var/www/html` when the image holds other code. |
 | `MARIADB_HOST` | no (default `db`) | Hostname of the MariaDB / MySQL server (compose service name for bundled, FQDN/IP for external). The default matches the bundled-DB service name; set it when your stack deviates. |
 | `MARIADB_USER` | no (default `webtrees`) | DB user webtrees connects as. |
 | `MARIADB_DATABASE` | no (default `webtrees`) | Database name. The image does NOT run `CREATE DATABASE` — pre-create it. |

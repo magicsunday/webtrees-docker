@@ -143,9 +143,10 @@ write_marker() (
 )
 
 # Copies the bundled defaults that the data directory lacks. Entry by entry,
-# because BusyBox `cp -n` does not merge into an existing directory.
+# because BusyBox `cp -n` does not merge into an existing directory. An owner
+# as third argument gets the new entries only.
 seed_missing_data() {
-    local source_dir="$1" target_dir="$2" default target
+    local source_dir="$1" target_dir="$2" owner="${3:-}" default target
     # A default is copied under a temporary name first, so a failed or killed
     # copy never leaves a partial file under the final name.
     local staging="$target_dir/.webtrees-seed-staging"
@@ -156,8 +157,134 @@ seed_missing_data() {
         [[ -e "$target" || -L "$target" ]] && continue
         rm -rf "$staging" || return 1
         cp -a "$default" "$staging" || return 1
+        [[ -z "$owner" ]] || chown -R "$owner" "$staging" || return 1
         mv "$staging" "$target" || return 1
     done
+}
+
+# Puts the code of the image in place. Opt-in via WEBTREES_AUTO_SEED=true, which
+# compose.development.yaml turns off, so ./app on the host is never touched.
+#
+# With /var/www/data as a mount of its own the code belongs to the image and
+# follows it. Otherwise the volume holds code and data together and is only
+# seeded once.
+setup_webtrees_code() {
+    if [[ "${WEBTREES_AUTO_SEED:-false}" == "true" ]] && mountpoint -q /var/www/data; then
+        replace_webtrees_code
+    else
+        setup_webtrees_dist
+    fi
+}
+
+# Replaces <www>/html by the code of the image when its id differs, and links
+# data/ and the modules directory to the mounts next to it. The id file says
+# "replacing" during the work, so a start after a break repeats all of it.
+replace_webtrees_code() {
+    local www_dir="${1:-/var/www}" dist_dir="${2:-/opt/webtrees-dist}"
+    local code_dir="$www_dir/html" id_file="$www_dir/html/.webtrees-code-id"
+    local bundled_id installed_id="" mounted entry
+    local modules_link="$code_dir/vendor/fisharebest/webtrees/modules_v4"
+
+    if ! bundled_id=$(cat "$dist_dir/code-id" 2>/dev/null) || [[ -z "$bundled_id" ]]; then
+        log_error "The image holds no webtrees code with an id"
+        return 1
+    fi
+
+    if ! mountpoint -q "$www_dir/modules"; then
+        log_error "$www_dir/data is a mount but $www_dir/modules is not. Mount both, otherwise your modules get lost with the container."
+        return 1
+    fi
+
+    mounted=$(awk -v prefix="$code_dir/" 'index($5, prefix) == 1 { print $5 }' /proc/self/mountinfo) || return 1
+    if [[ -n "$mounted" ]]; then
+        log_error "The code directory is replaced with each image, so nothing may be mounted in it: $mounted"
+        return 1
+    fi
+
+    refuse_linked_marker "$id_file" || return 1
+
+    if [[ -f "$id_file" ]]; then
+        installed_id=$(cat "$id_file") || return 1
+    elif [[ -n "$(ls -A "$code_dir" 2>/dev/null)" ]]; then
+        log_error "$code_dir holds files that this image did not put there, for example an older installation with its data. Nothing was changed. Use an empty volume for the code."
+        return 1
+    fi
+
+    if [[ "$installed_id" != "$bundled_id" ]]; then
+        log_success "Installing the webtrees code of the image"
+        # A new volume takes the open rights of the directory in the PHP image.
+        if ! { mkdir -p "$code_dir" \
+            && chown root:root "$code_dir" \
+            && chmod 0755 "$code_dir" \
+            && write_marker "$id_file" replacing \
+            && find "$code_dir" -mindepth 1 -maxdepth 1 ! -path "$id_file" -exec rm -rf {} + \
+            && ln -s "$www_dir/data" "$code_dir/data"; }; then
+            log_error "Failed to clear $code_dir"
+            return 1
+        fi
+
+        for entry in "$dist_dir"/html/*; do
+            [[ "${entry##*/}" != data ]] || continue
+            cp -a "$entry" "$code_dir/" || {
+                log_error "Failed to copy $entry to $code_dir. Check the free space. The next start tries again."
+                return 1
+            }
+        done
+
+        if ! { rm -rf "$modules_link" \
+            && ln -s "$www_dir/modules" "$modules_link" \
+            && write_marker "$id_file" "$bundled_id"; }; then
+            log_error "Failed to finish the code in $code_dir. The next start tries again."
+            return 1
+        fi
+    fi
+
+    prepare_mounts "$www_dir" "$dist_dir"
+}
+
+# Runs a shell command as the user of php-fpm. The further arguments are its
+# $1, $2 and so on.
+as_www_data() {
+    su -s /bin/sh -c "$1" www-data sh "${@:2}"
+}
+
+# Gives www-data the mounts that nobody owns yet, and adds the default files.
+# An owner that somebody has set is kept, because it is the one of a user on
+# the host, who would lose the access to the own files.
+prepare_mounts() {
+    local www_dir="$1" dist_dir="$2" owner entries
+    owner="$(id -u www-data):$(id -g www-data)" || return 1
+
+    if [[ "$(stat -c %u "$www_dir/data")" == 0 ]]; then
+        chown "$owner" "$www_dir/data" || return 1
+    fi
+
+    # shellcheck disable=SC2016 # The inner shell expands the variable.
+    if ! as_www_data 'test -w "$1" && test -x "$1"' "$www_dir/data"; then
+        log_error "webtrees (user id ${owner%:*}) cannot write its data directory. Set LOCAL_USER_ID and LOCAL_GROUP_ID to the owner of the directory on the host, or run there: chown -R $owner <data directory>"
+        return 1
+    fi
+
+    seed_missing_data "$dist_dir/html/data" "$www_dir/data" "$owner" || {
+        log_error "Failed to add the default files to $www_dir/data"
+        return 1
+    }
+
+    # shellcheck disable=SC2016 # The inner shell expands the variables.
+    entries=$(as_www_data 'for entry in "$1"/*; do test -w "$entry" || echo "$entry"; done' "$www_dir/data")
+    [[ -z "$entries" ]] \
+        || log_warn "webtrees (user id ${owner%:*}) cannot write: ${entries//$'\n'/, }. If this is not intended, run on the host: chown -R $owner <data directory>"
+
+    # A module directory only needs to be readable. The new one of a volume
+    # still belongs to root.
+    if [[ "$(stat -c %u "$www_dir/modules")" == 0 && -z "$(ls -A "$www_dir/modules")" ]]; then
+        chown "$owner" "$www_dir/modules" 2>/dev/null || true
+    fi
+    # shellcheck disable=SC2016 # The inner shell expands the variable.
+    as_www_data 'test -r "$1" && test -x "$1"' "$www_dir/modules" \
+        || log_warn "webtrees (user id ${owner%:*}) cannot read $www_dir/modules, so your modules are missing. Run on the host: chmod -R a+rX <modules directory>"
+
+    return 0
 }
 
 # Seed /var/www from the bundled webtrees release on first run.
@@ -995,6 +1122,32 @@ setup_smtp_prefs() {
     return 0
 }
 
+# Gives www-data the ids of LOCAL_USER_ID and LOCAL_GROUP_ID, so that files in
+# directories of the host belong to the user there. The account files are written
+# directly, because addgroup refuses an id that a group of the image has already,
+# for example 100, which many NAS systems use.
+remap_www_data() {
+    local user_id="${LOCAL_USER_ID:-}" group_id="${LOCAL_GROUP_ID:-82}"
+
+    [[ -n "$user_id" && "$user_id" != 0 ]] || return 0
+
+    if [[ ! "$user_id" =~ ^[0-9]+$ || ! "$group_id" =~ ^[0-9]+$ ]]; then
+        log_error "LOCAL_USER_ID and LOCAL_GROUP_ID must be numbers, see the output of the command id on the host"
+        return 1
+    fi
+
+    [[ "$(id -u www-data 2>/dev/null):$(id -g www-data 2>/dev/null)" != "$user_id:$group_id" ]] || return 0
+
+    if ! { sed -i '/^www-data:/d' /etc/passwd /etc/group \
+        && echo "www-data:x:$user_id:$group_id::/home/www-data:/sbin/nologin" >> /etc/passwd \
+        && echo "www-data:x:$group_id:www-data" >> /etc/group; }; then
+        log_error "Failed to give www-data the ids $user_id:$group_id"
+        return 1
+    fi
+
+    log_success "Remapped www-data to UID:GID $user_id:$group_id"
+}
+
 # Main function
 main() {
     printf "\033[0;34m[+] Setting up NGINX, PHP and Mail configuration\033[0m\n"
@@ -1012,32 +1165,15 @@ main() {
         log_success "No ENVIRONMENT specified, defaulting to production"
     fi
 
-    # Remap www-data UID/GID to match host user (set by the installer wizard).
-    # Required on NAS systems where bind-mounted directories enforce host permissions.
     # Skip when user-entrypoint.sh follows (buildbox) to avoid UID collision.
-    if [[ -n "${LOCAL_USER_ID:-}" ]] && [[ "${LOCAL_USER_ID}" != "0" ]] \
-        && [[ "$(id -u www-data 2>/dev/null)" != "${LOCAL_USER_ID}" ]] \
-        && [[ "${1:-}" != */user-entrypoint.sh ]]; then
-        # Note: adduser/deluser flags are Alpine/BusyBox-specific.
-        # If switching to a Debian-based image, replace with useradd/groupadd.
-        deluser www-data 2>/dev/null || true
-        delgroup www-data 2>/dev/null || true
-        addgroup -g "${LOCAL_GROUP_ID:-82}" -S www-data 2>/dev/null || true
-        adduser -u "${LOCAL_USER_ID}" -G www-data -s /sbin/nologin -D -H www-data 2>/dev/null || true
-
-        if [[ "$(id -u www-data 2>/dev/null)" != "${LOCAL_USER_ID}" ]]; then
-            log_error "Failed to remap www-data to UID ${LOCAL_USER_ID} — media uploads may fail"
-        else
-            sed -i "s/^user = .*/user = www-data/" /usr/local/etc/php-fpm.d/www.conf 2>/dev/null || true
-            sed -i "s/^group = .*/group = www-data/" /usr/local/etc/php-fpm.d/www.conf 2>/dev/null || true
-            log_success "Remapped www-data to UID:GID ${LOCAL_USER_ID}:${LOCAL_GROUP_ID:-82}"
-        fi
+    if [[ "${1:-}" != */user-entrypoint.sh ]] && ! remap_www_data; then
+        exit 1
     fi
 
     # Seed bundled webtrees into the app volume when configured to (production
     # mode, first run). Fail fast on copy errors so php-fpm does not start
     # against a broken tree.
-    if ! setup_webtrees_dist; then
+    if ! setup_webtrees_code; then
         log_error "Webtrees first-run initialisation failed — refusing to start"
         exit 1
     fi
