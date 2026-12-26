@@ -12,6 +12,7 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." >/dev/null && pwd)
 
 docker run --rm -i --network none --entrypoint bash \
     -v "$repo/setup/setup.php:/setup.php:ro" \
+    -v "$repo/tests/lib/check.sh:/check.sh:ro" \
     "${TEST_IMAGE:?name the image to test}" -s <<'CHECKS'
 set -o nounset
 cp -a /opt/webtrees-dist/html/. /var/www/html/
@@ -19,16 +20,8 @@ chown -R www-data:www-data /var/www/html/data
 data=/var/www/html/data
 config=$data/config.ini.php
 
-fail=0
-check() {
-    if "${@:2}"; then
-        echo "PASS  $1"
-    else
-        echo "FAIL  $1" >&2
-        head -5 /tmp/out >&2
-        fail=1
-    fi
-}
+# shellcheck source=/dev/null
+source /check.sh
 # setup <VARIABLE=value>... -- <step>...
 setup() {
     local variables=()
@@ -50,7 +43,7 @@ accounts() {
     sql 'SELECT * FROM wt_user_setting ORDER BY user_id, setting_name'
 }
 signs_in() {
-    php -r 'exit(password_verify($argv[1], $argv[2]) ? 0 : 1);' "$2" "$(sql "SELECT password FROM wt_user WHERE user_name = '$1'")"
+    php -r 'exit(password_verify($argv[1], $argv[2]) ? 0 : 1);' -- "$2" "$(sql "SELECT password FROM wt_user WHERE user_name = '$1'")"
 }
 is_admin() {
     [[ "$(sql "SELECT count(*) FROM wt_user JOIN wt_user_setting USING (user_id) WHERE user_name = '$1'
@@ -69,21 +62,17 @@ check "only webtrees can read the file" test "$(stat -c %a:%U "$config")" = 600:
 check "the first line hides the file from a browser" test "$(head -1 "$config")" = '; <?php return; ?> DO NOT DELETE THIS LINE'
 check "the defaults are complete" test "$(key dbtype) $(key dbhost) $(key dbport) $(key dbname) $(key tblpfx)" = "mysql db 3306 webtrees wt_"
 printf '%s\n' 'mysql_utf8mb4 = "1"' 'own_key = "own value"' >> "$config"
-check "single values are changed" setup WEBTREES_BASE_URL=https://example.org/tree/ WEBTREES_REWRITE_URLS=true \
-    WEBTREES_BLOCK_ASN=64496 WEBTREES_TRUSTED_PROXIES=10.0.0.1 WEBTREES_TRUSTED_HEADERS=X-Forwarded-For -- config
-check "pretty URLs are switched off" setup WEBTREES_REWRITE_URLS=0 -- config
-check "the switch arrives" test "$(key rewrite_urls)" = 0
-check "pretty URLs are switched on" setup WEBTREES_REWRITE_URLS=1 -- config
-check "the values arrive" test "$(key base_url) $(key rewrite_urls) $(key block_asn) $(key trusted_proxies) $(key trusted_headers)" \
-    = "https://example.org/tree 1 64496 10.0.0.1 X-Forwarded-For"
+check "single values are changed" setup WEBTREES_BASE_URL=https://example.org/tree/ -- config
+check "the base URL arrives" test "$(key base_url)" = https://example.org/tree
+for switch in 1:1 0:0 true:1 false:0 TRUE:1 FALSE:0 1:1 yes:1; do
+    check "WEBTREES_REWRITE_URLS=${switch%:*} is fine" setup WEBTREES_REWRITE_URLS="${switch%:*}" -- config
+    check "WEBTREES_REWRITE_URLS=${switch%:*} leaves rewrite_urls at ${switch#*:}" test "$(key rewrite_urls)" = "${switch#*:}"
+done
 check "another database is set" setup MARIADB_PASSWORD="$secret" MARIADB_HOST=db.example.org MARIADB_PORT=3307 \
     MARIADB_DATABASE=family WEBTREES_TABLE_PREFIX=own_ -- config
 check "the other database arrives" test "$(key dbhost) $(key dbport) $(key dbname) $(key tblpfx)" = "db.example.org 3307 family own_"
 check "all other keys are kept" test "$(key own_key) $(key mysql_utf8mb4) $(key dbuser)" = "own value 1 own user"
 check "the password survives a further write" test "$(key dbpass)" = "$secret"
-check "the certificates are set" setup MARIADB_PASSWORD="$secret" WEBTREES_DB_KEY=k.pem WEBTREES_DB_CERT=c.pem WEBTREES_DB_CA=a.pem \
-    WEBTREES_DB_VERIFY=1 -- config
-check "the certificates arrive" test "$(key dbkey) $(key dbcert) $(key dbca) $(key dbverify)" = "k.pem c.pem a.pem 1"
 echo '; own comment' >> "$config"
 check "the same values change nothing" setup MARIADB_PASSWORD="$secret" WEBTREES_BASE_URL= WEBTREES_REWRITE_URLS=1 -- config
 check "the file of the user is not rewritten" grep -q 'own comment' "$config"
@@ -98,6 +87,10 @@ echo 'dbpass="broken-secret' >> "$config"
 check "a broken file is refused" refused MARIADB_HOST=other -- config
 check "a broken file is not quoted" silent_about broken-secret
 rm "$config"
+check "a database in a file is written" setup SQLITE_DBNAME=webtrees -- config
+check "a change to MariaDB is written" setup MARIADB_PASSWORD=x MARIADB_DATABASE=family -- config
+check "the change arrives" test "$(key dbtype) $(key dbname)" = "mysql family"
+rm "$config" "$data/webtrees.sqlite"
 check "no file is left behind" test -z "$(find "$data" -name 'config.ini.php*')"
 chown root:root "$data"
 check "a data directory without write access is refused" refused MARIADB_PASSWORD=x -- config
@@ -141,6 +134,10 @@ check "a name that is too long is refused" refused_named "$(printf 'x%.0s' {1..3
 check "the message names the limit" says 'WT_ADMIN_USER is longer than the 32'
 check "an internal account is refused" refused_named DEFAULT_USER pass default@example.org
 check "the accounts are unchanged" test "$(accounts)" = "$before"
+check "an administrator with a real name is created" setup WT_ADMIN_USER=-first WT_ADMIN_PASSWORD=-pass \
+    WT_ADMIN_EMAIL=first@example.org WT_ADMIN_REAL_NAME='First Name' -- named-admin
+check "the real name arrives" test "$(sql "SELECT real_name FROM wt_user WHERE user_name = '-first'")" = 'First Name'
+check "a name and a password with a leading dash work" signs_in -first -pass
 check "a further administrator is created" named second pass second@example.org
 check "the further administrator has the role" is_admin second
 id=$(sql "SELECT user_id FROM wt_user WHERE user_name = 'second'")
@@ -195,11 +192,14 @@ before=$(mail)
 check "a start without WT_SMTP_HOST completes" setup -- mail
 check "the settings of the control panel stay" test "$(mail)" = "$before"
 for wrong in WT_SMTP_PORT=abc WT_SMTP_PORT=0 WT_SMTP_PORT=65536 WT_SMTP_PORT=99999999999999999999 WT_SMTP_SSL=yes \
-    WT_SMTP_HOST=' ' $'WT_SMTP_HOST=a\nb' $'WT_SMTP_HELO=a\nb' $'WT_SMTP_FROM_NAME=a\rb' $'WT_SMTP_AUTH_USER=a\tb' WT_SMTP_AUTH_USER=me; do
+    WT_SMTP_HOST=' ' $'WT_SMTP_HOST=a\nb' $'WT_SMTP_HELO=a\nb' $'WT_SMTP_FROM_NAME=a\rb' $'WT_SMTP_AUTH_USER=a\tb' \
+    $'WT_SMTP_AUTH_PASSWORD=a\nb' $'WT_SMTP_PORT=25\n' WT_SMTP_AUTH_USER=me; do
     check "$(printf %q "$wrong") is refused" refused WT_SMTP_HOST=mail.example.org "$wrong" -- mail
     check "$(printf %q "$wrong"): the message names the variable" says "${wrong%%=*}"
 done
 check "the settings are unchanged" test "$(mail)" = "$before"
+check "a server with SMTPS is stored" setup WT_SMTP_HOST=relay WT_SMTP_PORT=465 WT_SMTP_SSL=ssl -- mail
+check "SMTPS arrives" test "$(sql "SELECT setting_value FROM wt_site_setting WHERE setting_name = 'SMTP_SSL'")" = ssl
 check "a server without a login is stored" setup WT_SMTP_HOST=relay WT_SMTP_PORT=65535 -- mail
 check "the earlier login is removed" test "$(mail)" = "SMTP_ACTIVE|external SMTP_AUTH|0 SMTP_AUTH_PASS| SMTP_AUTH_USER| SMTP_FROM_NAME| SMTP_HELO| SMTP_HOST|relay SMTP_PORT|65535 SMTP_SSL|none "
 

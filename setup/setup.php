@@ -32,7 +32,6 @@ use function addcslashes;
 use function array_diff_assoc;
 use function array_slice;
 use function bin2hex;
-use function ctype_digit;
 use function error_reporting;
 use function fclose;
 use function file_exists;
@@ -70,7 +69,7 @@ error_reporting(E_ALL & ~E_DEPRECATED);
 require '/var/www/html/vendor/autoload.php';
 
 /**
- * A problem that the user can solve. The message names the variable, never its value.
+ * A problem that the user can solve. The message contains no password.
  *
  * @author  Rico Sonntag <mail@ricosonntag.de>
  * @license https://opensource.org/licenses/MIT
@@ -152,12 +151,7 @@ final class Setup
             'rewrite_urls' => '0',
         ];
 
-        $variables = [
-            'tblpfx'          => 'WEBTREES_TABLE_PREFIX',
-            'block_asn'       => 'WEBTREES_BLOCK_ASN',
-            'trusted_headers' => 'WEBTREES_TRUSTED_HEADERS',
-            'trusted_proxies' => 'WEBTREES_TRUSTED_PROXIES',
-        ];
+        $variables = ['tblpfx' => 'WEBTREES_TABLE_PREFIX'];
 
         $sqliteName = $this->environment('SQLITE_DBNAME');
 
@@ -185,25 +179,20 @@ final class Setup
                 'dbuser' => 'MARIADB_USER',
                 'dbpass' => 'MARIADB_PASSWORD',
                 'dbname' => 'MARIADB_DATABASE',
-                'dbkey'  => 'WEBTREES_DB_KEY',
-                'dbcert' => 'WEBTREES_DB_CERT',
-                'dbca'   => 'WEBTREES_DB_CA',
             ];
         } elseif ($stored === []) {
             throw new SetupException('MARIADB_PASSWORD is empty. Set it, or MARIADB_PASSWORD_FILE, or SQLITE_DBNAME for a database in a file.');
         }
 
         foreach ($variables as $key => $variable) {
-            $config[$key] = $this->environment($variable) ?? $config[$key] ?? '';
+            $config[$key] = $this->environment($variable) ?? $config[$key];
         }
 
-        foreach (['rewrite_urls' => 'WEBTREES_REWRITE_URLS', 'dbverify' => 'WEBTREES_DB_VERIFY'] as $key => $variable) {
-            $config[$key] = match ($this->environment($variable)) {
-                '1', 'true', 'TRUE'   => '1',
-                '0', 'false', 'FALSE' => '0',
-                default               => $config[$key] ?? '0',
-            };
-        }
+        $config['rewrite_urls'] = match ($this->environment('WEBTREES_REWRITE_URLS')) {
+            '1', 'true', 'TRUE'   => '1',
+            '0', 'false', 'FALSE' => '0',
+            default               => $config['rewrite_urls'],
+        };
 
         $baseUrl = $this->environment('WEBTREES_BASE_URL');
 
@@ -431,8 +420,8 @@ final class Setup
     }
 
     /**
-     * Returns whether only an interrupted start can have left the account. Everything that
-     * a person does with an account adds a setting or changes one.
+     * Returns whether the account can come from an interrupted start. It has the password
+     * of the environment and no trace of use.
      *
      * @param User   $user     The account
      * @param string $password The password of the environment
@@ -478,7 +467,7 @@ final class Setup
             return;
         }
 
-        foreach (['HOST', 'PORT', 'HELO', 'FROM_NAME', 'AUTH_USER', 'AUTH_PASSWORD'] as $name) {
+        foreach (['HELO', 'FROM_NAME', 'AUTH_USER', 'AUTH_PASSWORD'] as $name) {
             if (preg_match('/[[:cntrl:]]/', $this->environment('WT_SMTP_' . $name) ?? '') === 1) {
                 throw new SetupException('WT_SMTP_' . $name . ' contains control characters');
             }
@@ -488,20 +477,13 @@ final class Setup
             throw new SetupException('WT_SMTP_HOST contains whitespace or characters that a host name cannot have');
         }
 
-        $port = $this->environment('WT_SMTP_PORT') ?? '25';
-
-        if (!ctype_digit($port)) {
-            throw new SetupException('WT_SMTP_PORT is not numeric');
-        }
-
-        $port = ltrim($port, '0');
+        $port = ltrim($this->environment('WT_SMTP_PORT') ?? '25', '0');
 
         if (
-            ($port === '')
-            || (strlen($port) > 5)
+            (preg_match('/^\d{1,5}$/D', $port) !== 1)
             || ((int) $port > 65535)
         ) {
-            throw new SetupException('WT_SMTP_PORT must be between 1 and 65535');
+            throw new SetupException('WT_SMTP_PORT must be a number between 1 and 65535');
         }
 
         $encryption = $this->environment('WT_SMTP_SSL') ?? 'none';

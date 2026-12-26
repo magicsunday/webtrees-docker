@@ -44,12 +44,17 @@ value and restarting the container has **no effect** on the running
 stack. Rows tagged `(first-boot only)` below carry this semantic.
 
 With `/var/www/data` and `/var/www/modules` as mounts of their own there
-is no marker. Each start writes the variables that are set to
+is no marker, and the tag `(first-boot only)` does not count for the
+settings. Each start writes the variables that are set to
 `config.ini.php` and keeps all other keys. An empty variable keeps the
 stored value. The database variables count only together with
 `MARIADB_PASSWORD`. The admin is created only while webtrees has none. The
 first start needs `WT_ADMIN_USER` and its password, without them the
 container does not start.
+
+webtrees knows further keys, for example `dbkey`, `dbcert`, `dbca` and
+`dbverify` for an encrypted connection to the database. No variable sets
+them. Write them to `data/config.ini.php` yourself, the setup keeps them.
 
 With an external database the health check of phpfpm reads
 `MARIADB_HOST` and `MARIADB_PORT` as well until `config.ini.php` exists.
@@ -70,8 +75,8 @@ depend on `WT_ADMIN_USER`:
 - An account that a broken first start left behind is completed and
   becomes admin. An account counts as such when it has the password
   `WT_ADMIN_PASSWORD` and its stored settings are only those of a new
-  account. A sign-in, a registration, a role in a tree
-  and a withdrawn approval all rule it out. An unused account that you
+  account. A sign-in, a registration, a role in a tree and an approval
+  that was withdrawn in the control panel all rule it out. An unused account that you
   made on the webtrees command line fits as well.
 - Any other account of that name stops the container start with an
   error.
@@ -102,7 +107,7 @@ container start, so they do not carry the first-boot tag.
 | `WEBTREES_NGINX_VERSION` | image build-arg, no runtime fallback | `compose.yaml`, `Dockerfile` | Selects the prebuilt nginx image tag (`<base>-r<config-revision>`). |
 | `DOCKER_SERVER` | `ghcr.io/magicsunday` | `compose.yaml`, `compose.development.yaml`, `Dockerfile` | Registry namespace for all `${DOCKER_SERVER}/webtrees-*` image pulls. |
 | `ENVIRONMENT` | entrypoint defaults to `production` if unset | `compose.yaml`, `rootfs/docker-entrypoint.sh` | Selects the PHP ini bundle (`development` / `production`). |
-| `ENFORCE_HTTPS` | `FALSE` | `compose.yaml`, `rootfs/docker-entrypoint.sh`, `rootfs/etc/nginx/...` | `TRUE` in any spelling enables the nginx HTTP→HTTPS redirect, any other value switches it off. See `docs/customizing.md` → *HTTPS trust gate* for which proxies are allowed to flip the redirect off via `X-Forwarded-Proto`. |
+| `ENFORCE_HTTPS` | `FALSE` | `compose.yaml`, `rootfs/etc/nginx/...` | `TRUE` in any spelling enables the nginx HTTP→HTTPS redirect, any other value switches it off. See `docs/customizing.md` → *HTTPS trust gate* for which proxies are allowed to flip the redirect off via `X-Forwarded-Proto`. |
 | `NGINX_TRUSTED_PROXIES` | empty (only the baked default CIDRs are trusted) | `compose.yaml`, `rootfs/docker-entrypoint.d/35-trust-proxy-extra.sh`, `rootfs/etc/nginx/includes/trust-proxy-extra.conf` | Comma-separated CIDR list extending the X-Forwarded-Proto trust gate; the entrypoint rewrites `trust-proxy-extra.conf` on every container start. Wildcards (`*/0`) and characters outside the CIDR alphabet are refused. See `docs/customizing.md` → *HTTPS trust gate*. |
 | `APP_PORT` | compose default `28080` (in `compose.publish.yaml`); installer wizard default lives in `installer/webtrees_installer/flow.py` | `compose.publish.yaml` | Host port nginx binds when the publish overlay is active. The 28k range stays out of the 80/8080 drive-by-scan band. |
 | `PMA_PORT` | compose default `50011` (in `compose.development.yaml`) | `compose.development.yaml` | Host port the phpMyAdmin overlay binds (dev-mode only). `compose.pma.yaml` only sets an in-container `PMA_PORT` for phpMyAdmin to use as the DB port; that's a different knob. |
@@ -116,10 +121,10 @@ container start, so they do not carry the first-boot tag.
 | `MARIADB_ROOT_PASSWORD_FILE` | none | `compose.yaml` (bundled MariaDB image) | Docker-secrets-style path to a file whose content becomes `MARIADB_ROOT_PASSWORD`. Preferred over the plaintext form when the operator drives secrets via compose `secrets:` blocks. |
 | `SQLITE_DBNAME` | unset | `compose.yaml` (rendered when `--db sqlite`), `rootfs/docker-entrypoint.sh` | Basename of the SQLite database webtrees should use (`webtrees` by default). NOT a path — webtrees' `DB::connect` resolves it to `data/<value>.sqlite` under its own `ROOT_DIR`, which the image redirects to `/var/www/html/data/` via a symlink. The resolved on-disk path is therefore `/var/www/html/data/<SQLITE_DBNAME>.sqlite`, inside the `app` volume. When this variable is present the entrypoint switches `config.ini.php` to `dbtype = sqlite` and ignores the `MARIADB_*` variables. Mutually exclusive with the MariaDB / external-db paths — `--db sqlite` is the wizard-side switch that activates it. |
 | `WT_SMTP_HOST` | none (entrypoint skips site_setting write) | `compose.yaml`, `rootfs/docker-entrypoint.sh` | SMTP relay hostname for webtrees' built-in SMTP transport (Symfony Mailer). Drives `SMTP_HOST` + flips `SMTP_ACTIVE=external` in the `site_setting` table. Handles auth + STARTTLS + connection pooling. Unset leaves existing site_setting rows untouched, so settings from the control panel stay. This also holds after you remove the variable, so switch the mail server off in the control panel then. |
-| `WT_SMTP_PORT` | `25` | `compose.yaml`, `rootfs/docker-entrypoint.sh` | Numeric SMTP port. Common values: 25 (plaintext / opportunistic STARTTLS), 465 (SMTPS), 587 (submission with STARTTLS). The container refuses to start on a value outside of 1 to 65535. |
+| `WT_SMTP_PORT` | `25` | `compose.yaml`, `rootfs/docker-entrypoint.sh` | Numeric SMTP port. Common values: 25 (plaintext / opportunistic STARTTLS), 465 (SMTPS), 587 (submission with STARTTLS). With `WT_SMTP_HOST` set the container refuses to start on a value outside of 1 to 65535. |
 | `WT_SMTP_HELO` | container hostname | `compose.yaml`, `rootfs/docker-entrypoint.sh` | HELO/EHLO identity sent to the relay. Set when the relay enforces strict-HELO policy. |
 | `WT_SMTP_FROM_NAME` | none | `compose.yaml`, `rootfs/docker-entrypoint.sh` | Visible-name portion of the From: header webtrees sets on outgoing mail (e.g. `"webtrees genealogy"`). |
-| `WT_SMTP_AUTH_USER` | none → SMTP_AUTH=0 in site_setting | `compose.yaml`, `rootfs/docker-entrypoint.sh` | Username for SMTP auth. Setting this auto-flips `SMTP_AUTH=1` in the database; clearing it sets `SMTP_AUTH=0` so an old auth config from a previous boot doesn't survive against a new auth-less relay. The container refuses to start when a username has no password. |
+| `WT_SMTP_AUTH_USER` | none → SMTP_AUTH=0 in site_setting | `compose.yaml`, `rootfs/docker-entrypoint.sh` | Username for SMTP auth. Setting this auto-flips `SMTP_AUTH=1` in the database; clearing it sets `SMTP_AUTH=0` so an old auth config from a previous boot doesn't survive against a new auth-less relay. With `WT_SMTP_HOST` set the container refuses to start when a username has no password. |
 | `WT_SMTP_AUTH_PASSWORD` | none | `compose.yaml`, `rootfs/docker-entrypoint.sh` | Plaintext SMTP password — prefer `WT_SMTP_AUTH_PASSWORD_FILE` for the Docker-secrets pattern. |
 | `WT_SMTP_AUTH_PASSWORD_FILE` | none | `compose.yaml`, `rootfs/docker-entrypoint.sh` (`*_FILE` expansion) | Docker-secrets-style path to a file whose content becomes `WT_SMTP_AUTH_PASSWORD`. |
 | `WT_SMTP_SSL` | `none` | `compose.yaml`, `rootfs/docker-entrypoint.sh` | Transport encryption: `ssl` (SMTPS / implicit TLS on 465), `tls` (STARTTLS on 587), or `none` (cleartext — not for credentialed relays). Webtrees compares strictly to `ssl`; anything else falls through to STARTTLS-if-available. |
@@ -132,10 +137,6 @@ container start, so they do not carry the first-boot tag.
 | `WEBTREES_TABLE_PREFIX` | entrypoint default `wt_` | `compose.yaml`, `rootfs/docker-entrypoint.sh` | DB table prefix (first-boot only). Translates to webtrees' `tblpfx` config-ini key (different spelling, identical meaning). |
 | `WEBTREES_REWRITE_URLS` | `.env.dist` ships `0`; the production installer renders `1`/`0` from `--pretty-urls` | `scripts/configuration` (dev install path), `setup/setup.php` (production headless bootstrap) | URL-rewrite toggle (first-boot only). Both paths write the value into `config.ini.php`'s `rewrite_urls=` so tree pages serve as `/tree/.../individual/...` rather than `?route=...`. |
 | `WEBTREES_BASE_URL` | unset; the production installer renders it in Traefik mode from `--domain` and the HTTPS setting, in standalone mode from `--base-url` | `setup/setup.php` (production headless bootstrap) | Public base URL (first-boot only), `http://` or `https://` without whitespace, anything else stops the bootstrap. It lands in `config.ini.php`'s `base_url=`, which webtrees uses for absolute links such as those in mails. Without `--base-url` the standalone installer mode leaves it unset because it only knows a host port. |
-| `WEBTREES_DB_KEY`, `WEBTREES_DB_CERT`, `WEBTREES_DB_CA` | unset | `setup/setup.php` | File names of the client key, the client certificate and the certificate authority for an encrypted connection to the database (first-boot only). webtrees reads them from `data/` and encrypts only when all of them are set. |
-| `WEBTREES_DB_VERIFY` | unset | `setup/setup.php` | `1` checks the certificate of the database server (first-boot only). |
-| `WEBTREES_BLOCK_ASN` | unset | `setup/setup.php` | Numbers of the networks whose visitors webtrees turns away, written to `block_asn` (first-boot only). |
-| `WEBTREES_TRUSTED_HEADERS`, `WEBTREES_TRUSTED_PROXIES` | unset | `setup/setup.php` | Names the header with the address of the visitor and the proxies that may send it, written to `trusted_headers` and `trusted_proxies` (first-boot only). |
 | `WEBTREES_AUTO_SEED` | `compose.yaml` sets `true`; `compose.development.yaml` overrides to `false` | `rootfs/docker-entrypoint.sh` | Triggers the first-run seed of `/var/www/html` from the bundled webtrees-dist. When `/var/www/data` and `/var/www/modules` are mounts of their own, each start replaces the code if the image holds another one. The wizard pins the value via the chosen compose chain. |
 | `WT_ADMIN_USER` | none | `compose.yaml`, `rootfs/docker-entrypoint.sh` | Headless admin bootstrap: username (first-boot only). Consumed only by `setup/setup.php`. |
 | `WT_ADMIN_PASSWORD` | none — prefer `WT_ADMIN_PASSWORD_FILE` | `compose.yaml`, `rootfs/docker-entrypoint.sh` | Headless admin bootstrap: password (first-boot only, same lineage as `WT_ADMIN_USER`). |
@@ -155,7 +156,7 @@ container start, so they do not carry the first-boot tag.
 | `DEV_DOMAIN` | none | `compose.traefik.yaml`, `scripts/configuration`, `Make/application.mk` (display), `Make/docker.mk` (PROJECT_URL substitution) | Reverse-proxy hostname (Traefik) AND the dev-install's `base_url`. Name is historical, see "Naming notes" below. |
 | `LOCAL_USER_ID` | none | `compose.yaml`, `rootfs/docker-entrypoint.sh` (UID remap on bind-mounts), `rootfs/opt/user-entrypoint.sh` (buildbox user creation), buildbox scripts | Operator UID. Remap fires whenever this is set; wizard-rendered production stacks typically leave it unset. |
 | `LOCAL_USER_NAME` | none | `rootfs/opt/user-entrypoint.sh` (buildbox `useradd`), `Make/application.mk` (display) | Operator username. Buildbox-only. |
-| `LOCAL_GROUP_ID` | `82` | `compose.yaml`, `rootfs/docker-entrypoint.sh`, `rootfs/opt/user-entrypoint.sh`, buildbox scripts | Operator GID, paired with `LOCAL_USER_ID`. Any id works, also one that a group of the image has already, such as `100`. |
+| `LOCAL_GROUP_ID` | `82` | `compose.yaml`, `rootfs/docker-entrypoint.sh`, `rootfs/opt/user-entrypoint.sh`, buildbox scripts | Operator GID, paired with `LOCAL_USER_ID`. Any id above 0 works, also one that a group of the image has already, such as `100`. |
 | `LOCAL_GROUP_NAME` | `www-data` | `rootfs/opt/user-entrypoint.sh` (buildbox `groupadd`), `scripts/build/update-languages.sh` (setfacl), `Make/application.mk` (display) | Operator group name. Buildbox-only. |
 | `USE_EXISTING_DB` | unset → scripts treat as `1` | `scripts/build/install-application.sh` | Dev-mode toggle: assume an already-initialised DB, write `config.ini.php` from `.env`. |
 | `WORK_DIR` | `$PWD` host-side | `compose.development.yaml`, `installer/webtrees_installer/*`, `install` launcher, `.github/workflows/build.yml` | Host cwd used as the bind-mount source. |

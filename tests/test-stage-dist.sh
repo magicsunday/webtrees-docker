@@ -12,18 +12,12 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." >/dev/null && pwd)
 
 # The checks run inside the image that the Dockerfile uses for the build.
 docker run --rm -i --network none --entrypoint bash -e COMPOSER_ALLOW_SUPERUSER=1 \
-    -v "$repo/setup/stage-dist.sh:/stage-dist.sh:ro" composer:2 -s <<'CHECKS'
+    -v "$repo/setup/stage-dist.sh:/stage-dist.sh:ro" \
+    -v "$repo/tests/lib/check.sh:/check.sh:ro" composer:2 -s <<'CHECKS'
 set -o errexit -o nounset -o pipefail
 
-fail=0
-check() {
-    if "${@:2}"; then
-        echo "PASS  $1"
-    else
-        echo "FAIL  $1" >&2
-        fail=1
-    fi
-}
+# shellcheck source=/dev/null
+source /check.sh
 
 # fixture <dir> <install path of the module, relative to vendor/composer>
 fixture() {
