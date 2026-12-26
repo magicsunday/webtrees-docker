@@ -369,6 +369,7 @@ COPY rootfs/usr/local/etc/php-fpm.d/*.conf /usr/local/etc/php-fpm.d/
 
 # Entrypoint
 COPY rootfs/docker-entrypoint.sh /docker-entrypoint.sh
+COPY setup/setup.php /opt/webtrees-setup/setup.php
 RUN chmod +x /docker-entrypoint.sh
 
 ENTRYPOINT ["/docker-entrypoint.sh"]

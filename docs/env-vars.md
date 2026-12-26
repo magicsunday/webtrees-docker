@@ -22,13 +22,18 @@ the same reason.
 ## First-boot-only semantics
 
 A subset of the runtime variables is consumed only on the first
-container start, when `setup_webtrees_bootstrap` (in
-`rootfs/docker-entrypoint.sh`) writes `config.ini.php` and creates the
-admin user. Once written, the entrypoint drops a marker file
+container start, when the entrypoint lets `setup/setup.php` write
+`config.ini.php` and create the admin user. Once written, the entrypoint drops a marker file
 (`/var/www/html/.webtrees-bootstrapped`) and short-circuits the
 bootstrap on every subsequent start — editing the matching `.env`
 value and restarting the container has **no effect** on the running
 stack. Rows tagged `(first-boot only)` below carry this semantic.
+
+With `/var/www/data` and `/var/www/modules` as mounts of their own there
+is no marker. Each start writes the variables that are set to
+`config.ini.php` and keeps all other keys. An empty variable keeps the
+stored value. The admin is created only while webtrees has none.
+
 With an external database the health check of phpfpm reads
 `MARIADB_HOST` and `MARIADB_PORT` as well until `config.ini.php` exists.
 
@@ -41,16 +46,16 @@ docker compose up -d --force-recreate phpfpm
 ```
 
 After a marker wipe, the *DB / table-prefix / rewrite-urls* settings
-re-render in `config.ini.php` from the current `.env`. The accounts
+are written to `config.ini.php` again from the current `.env`. The accounts
 depend on `WT_ADMIN_USER`:
 
 - An existing admin of that name keeps password, email and real name.
 - An account that a broken first start left behind is completed and
   becomes admin. An account counts as such when it has the password
-  `WT_ADMIN_PASSWORD` and its stored settings are only those that
-  `user --create` writes. A sign-in, a registration, a role in a tree
+  `WT_ADMIN_PASSWORD` and its stored settings are only those of a new
+  account. A sign-in, a registration, a role in a tree
   and a withdrawn approval all rule it out. An unused account that you
-  made with `user --create` fits as well.
+  made on the webtrees command line fits as well.
 - Any other account of that name stops the container start with an
   error.
 - A name that no account has adds a further admin. It needs a
@@ -95,7 +100,7 @@ boot), so it does not carry the first-boot tag.
 | `MARIADB_ROOT_PASSWORD` | none | `compose.yaml` | Root password for the bundled MariaDB container; required for the `db` service to start. |
 | `MARIADB_ROOT_PASSWORD_FILE` | none | `compose.yaml` (bundled MariaDB image) | Docker-secrets-style path to a file whose content becomes `MARIADB_ROOT_PASSWORD`. Preferred over the plaintext form when the operator drives secrets via compose `secrets:` blocks. |
 | `SQLITE_DBNAME` | unset | `compose.yaml` (rendered when `--db sqlite`), `rootfs/docker-entrypoint.sh` | Basename of the SQLite database webtrees should use (`webtrees` by default). NOT a path — webtrees' `DB::connect` resolves it to `data/<value>.sqlite` under its own `ROOT_DIR`, which the image redirects to `/var/www/html/data/` via a symlink. The resolved on-disk path is therefore `/var/www/html/data/<SQLITE_DBNAME>.sqlite`, inside the `app` volume. When this variable is present the entrypoint switches `config.ini.php` to `dbtype = sqlite` and ignores the `MARIADB_*` variables. Mutually exclusive with the MariaDB / external-db paths — `--db sqlite` is the wizard-side switch that activates it. |
-| `WT_SMTP_HOST` | none (entrypoint skips site_setting write) | `compose.yaml`, `rootfs/docker-entrypoint.sh` | SMTP relay hostname for webtrees' built-in SMTP transport (Symfony Mailer). Needs webtrees 2.2 or later, a 2.1 container stops with an error. Drives `SMTP_HOST` + flips `SMTP_ACTIVE=external` in the `site_setting` table. Handles auth + STARTTLS + connection pooling. Unset leaves existing site_setting rows untouched (operators who configured via the Control panel UI keep their config). |
+| `WT_SMTP_HOST` | none (entrypoint skips site_setting write) | `compose.yaml`, `rootfs/docker-entrypoint.sh` | SMTP relay hostname for webtrees' built-in SMTP transport (Symfony Mailer). Drives `SMTP_HOST` + flips `SMTP_ACTIVE=external` in the `site_setting` table. Handles auth + STARTTLS + connection pooling. Unset leaves existing site_setting rows untouched, so settings from the control panel stay. This also holds after you remove the variable, so switch the mail server off in the control panel then. |
 | `WT_SMTP_PORT` | none → site_setting omitted | `compose.yaml`, `rootfs/docker-entrypoint.sh` | Numeric SMTP port. Common values: 25 (plaintext / opportunistic STARTTLS), 465 (SMTPS), 587 (submission with STARTTLS). The container refuses to start on a value outside of 1 to 65535. |
 | `WT_SMTP_HELO` | container hostname | `compose.yaml`, `rootfs/docker-entrypoint.sh` | HELO/EHLO identity sent to the relay. Set when the relay enforces strict-HELO policy. |
 | `WT_SMTP_FROM_NAME` | none | `compose.yaml`, `rootfs/docker-entrypoint.sh` | Visible-name portion of the From: header webtrees sets on outgoing mail (e.g. `"webtrees genealogy"`). |
@@ -110,10 +115,14 @@ boot), so it does not carry the first-boot tag.
 | `PHP_POST_MAX_SIZE` | bundled php.ini value | `compose.yaml`, `rootfs/docker-entrypoint.sh` | PHP ini setting. The wizard ships `128M`. |
 | `UPLOAD_LIMIT` | `.env.dist` ships `32M`; phpMyAdmin's own default applies when unset | `compose.pma.yaml` | phpMyAdmin's max SQL-file upload size. |
 | `WEBTREES_TABLE_PREFIX` | entrypoint default `wt_` | `compose.yaml`, `rootfs/docker-entrypoint.sh` | DB table prefix (first-boot only). Translates to webtrees' `tblpfx` config-ini key (different spelling, identical meaning). |
-| `WEBTREES_REWRITE_URLS` | `.env.dist` ships `0`; the production installer renders `1`/`0` from `--pretty-urls` | `scripts/configuration` (dev install path), `rootfs/docker-entrypoint.sh` (production headless bootstrap, forwards `--rewrite-urls` / `--no-rewrite-urls` to webtrees' `config-ini` CLI) | URL-rewrite toggle (first-boot only). Both paths write the value into `config.ini.php`'s `rewrite_urls=` so tree pages serve as `/tree/.../individual/...` rather than `?route=...`. |
-| `WEBTREES_BASE_URL` | unset; the production installer renders it in Traefik mode from `--domain` and the HTTPS setting, in standalone mode from `--base-url` | `rootfs/docker-entrypoint.sh` (production headless bootstrap, forwards `--base-url` to webtrees' `config-ini` CLI) | Public base URL (first-boot only), `http://` or `https://` without whitespace, anything else stops the bootstrap. It lands in `config.ini.php`'s `base_url=`, which webtrees uses for absolute links such as those in mails. Without `--base-url` the standalone installer mode leaves it unset because it only knows a host port. |
+| `WEBTREES_REWRITE_URLS` | `.env.dist` ships `0`; the production installer renders `1`/`0` from `--pretty-urls` | `scripts/configuration` (dev install path), `setup/setup.php` (production headless bootstrap) | URL-rewrite toggle (first-boot only). Both paths write the value into `config.ini.php`'s `rewrite_urls=` so tree pages serve as `/tree/.../individual/...` rather than `?route=...`. |
+| `WEBTREES_BASE_URL` | unset; the production installer renders it in Traefik mode from `--domain` and the HTTPS setting, in standalone mode from `--base-url` | `setup/setup.php` (production headless bootstrap) | Public base URL (first-boot only), `http://` or `https://` without whitespace, anything else stops the bootstrap. It lands in `config.ini.php`'s `base_url=`, which webtrees uses for absolute links such as those in mails. Without `--base-url` the standalone installer mode leaves it unset because it only knows a host port. |
+| `WEBTREES_DB_KEY`, `WEBTREES_DB_CERT`, `WEBTREES_DB_CA` | unset | `setup/setup.php` | File names of the client key, the client certificate and the certificate authority for an encrypted connection to the database (first-boot only). webtrees reads them from `data/` and encrypts only when all of them are set. |
+| `WEBTREES_DB_VERIFY` | unset | `setup/setup.php` | `1` checks the certificate of the database server (first-boot only). |
+| `WEBTREES_BLOCK_ASN` | unset | `setup/setup.php` | Numbers of the networks whose visitors webtrees turns away, written to `block_asn` (first-boot only). |
+| `WEBTREES_TRUSTED_HEADERS`, `WEBTREES_TRUSTED_PROXIES` | unset | `setup/setup.php` | Names the header with the address of the visitor and the proxies that may send it, written to `trusted_headers` and `trusted_proxies` (first-boot only). |
 | `WEBTREES_AUTO_SEED` | `compose.yaml` sets `true`; `compose.development.yaml` overrides to `false` | `rootfs/docker-entrypoint.sh` | Triggers the first-run seed of `/var/www/html` from the bundled webtrees-dist. When `/var/www/data` and `/var/www/modules` are mounts of their own, each start replaces the code if the image holds another one. The wizard pins the value via the chosen compose chain. |
-| `WT_ADMIN_USER` | none | `compose.yaml`, `rootfs/docker-entrypoint.sh` | Headless admin bootstrap: username (first-boot only). Needs webtrees 2.2 or later, a 2.1 container stops with an error. Consumed only by this stack's `setup_webtrees_bootstrap` entrypoint step, which feeds the value to webtrees' upstream `php index.php user --create` CLI. |
+| `WT_ADMIN_USER` | none | `compose.yaml`, `rootfs/docker-entrypoint.sh` | Headless admin bootstrap: username (first-boot only). Consumed only by `setup/setup.php`. |
 | `WT_ADMIN_PASSWORD` | none — prefer `WT_ADMIN_PASSWORD_FILE` | `compose.yaml`, `rootfs/docker-entrypoint.sh` | Headless admin bootstrap: password (first-boot only, same lineage as `WT_ADMIN_USER`). |
 | `WT_ADMIN_PASSWORD_FILE` | none | `compose.yaml`, `rootfs/docker-entrypoint.sh` (`*_FILE` expansion) | Docker-secrets-style path to a file whose content becomes `WT_ADMIN_PASSWORD` (first-boot only). |
 | `WT_ADMIN_EMAIL` | `admin@example.org` | `compose.yaml`, `rootfs/docker-entrypoint.sh` | Headless admin bootstrap: email (first-boot only). |
@@ -143,15 +152,15 @@ boot), so it does not carry the first-boot tag.
 
 This section is the second half of [issue #36](https://github.com/magicsunday/webtrees-docker/issues/36) — for every name that overlaps with conventions other webtrees / general container stacks use, either confirm the semantics align or note the divergence so a migrating operator isn't caught by surprise.
 
-* **`MARIADB_*` block** — aligned with the MariaDB official image's own envs (`MARIADB_USER`, `MARIADB_PASSWORD`, `MARIADB_DATABASE`, `MARIADB_ROOT_PASSWORD`). Webtrees itself reads DB settings from `config.ini.php` (`dbhost`, `dbuser`, `dbpass`, `dbname`); the entrypoint translates the `MARIADB_*` envs into those keys via `php index.php config-ini`. Operators migrating from stacks that talk to the MariaDB image directly keep their secret names.
-* **`WT_ADMIN_*` block** — this stack's own spelling, not an upstream webtrees convention. The variables are consumed only by `setup_webtrees_bootstrap` in `rootfs/docker-entrypoint.sh`, which passes them to webtrees' `php index.php user --create` CLI. Operators migrating from stacks that talk to webtrees directly (via `config.ini.php` or the upstream HTTP setup wizard) won't have these names pre-existing.
+* **`MARIADB_*` block** — aligned with the MariaDB official image's own envs (`MARIADB_USER`, `MARIADB_PASSWORD`, `MARIADB_DATABASE`, `MARIADB_ROOT_PASSWORD`). Webtrees itself reads DB settings from `config.ini.php` (`dbhost`, `dbuser`, `dbpass`, `dbname`); `setup/setup.php` writes the `MARIADB_*` envs to those keys. Operators migrating from stacks that talk to the MariaDB image directly keep their secret names.
+* **`WT_ADMIN_*` block** — this stack's own spelling, not an upstream webtrees convention. The variables are consumed only by `setup/setup.php`, which creates the account. Operators migrating from stacks that talk to webtrees directly (via `config.ini.php` or the upstream HTTP setup wizard) won't have these names pre-existing.
 * **`WEBTREES_TABLE_PREFIX`** — aligned with webtrees' `tblpfx` config-ini key (different spelling, identical meaning).
 * **`ENFORCE_HTTPS`** — case-insensitive `TRUE` enables the nginx redirect, anything else disables. Compatible with the common pattern in nginx-fronted webtrees stacks.
 * **`COMPOSE_FILE` / `COMPOSE_PROJECT_NAME`** — these ARE Docker Compose's own variables, used here for their stock semantics. No collision.
 * **`PHP_*` block** — these end up in `php.ini` as the same-named directives. Aligned.
 * **`LOCAL_USER_ID` / `LOCAL_GROUP_ID`** — *naming friction*. Many community-built container images use `PUID` / `PGID` for the host-UID-remap concept. This stack uses `LOCAL_USER_ID` / `LOCAL_GROUP_ID` instead; the semantics are the same (host UID/GID the in-container user gets remapped to) but the spelling differs. The toggle name is sticky now because it ships in every existing operator's `.env`; renaming requires a deprecation window across at least one minor release. Tracking: this remains the spelling; PUID/PGID will not be silently picked up.
 * **`DEV_DOMAIN`** — *naming friction*. The historical name suggests "development", but the variable is also consumed by `compose.traefik.yaml` (the Traefik production overlay) as the public Host-header value. Renaming to a neutral `PUBLIC_DOMAIN` is the right move for a future major bump; the name is preserved here until the wizard's compatibility window allows the migration.
-* **`WT_SMTP_*` block** — names mirror webtrees' own `SMTP_*` site_setting keys (`WT_SMTP_HOST` → `SMTP_HOST`, etc.) with the `WT_` prefix that this image uses across every webtrees-bridging env var. The entrypoint's `setup_smtp_prefs` step writes them into the `site_setting` table via `php index.php site-setting`; webtrees' EmailService (Symfony Mailer) picks them up automatically. Operators who prefer to configure SMTP via webtrees' Control panel UI leave `WT_SMTP_HOST` unset; the entrypoint won't touch the site_setting rows in that case.
+* **`WT_SMTP_*` block** — names mirror webtrees' own `SMTP_*` site_setting keys (`WT_SMTP_HOST` → `SMTP_HOST`, etc.) with the `WT_` prefix that this image uses across every webtrees-bridging env var. `setup/setup.php` writes them into the `site_setting` table; webtrees' EmailService (Symfony Mailer) picks them up automatically. Operators who prefer to configure SMTP via webtrees' Control panel UI leave `WT_SMTP_HOST` unset; the entrypoint won't touch the site_setting rows in that case.
 * **`DOCKER_SERVER`** — unique to this repo's image-pull substitution; not a name another stack uses. No collision risk.
 
 ## Renaming policy

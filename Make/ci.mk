@@ -111,8 +111,9 @@ ci-cpd: .logo ## Copy-paste detection with jscpd.
 # Resolve the rolling-`latest` image tag (e.g. `2.2.6-php8.5`) from the
 # version manifest. Containerised so the aggregate honours the "docker only"
 # contract of this file — no jq / python / yq host install required.
-LATEST_PHP_TAG = $$($(CI_RUN_JQ) \
-	-r '.[] | select(.tags | index("latest")) | "\(.webtrees)-php\(.php)"' versions.json)
+PHP_TAG_WITH = $$($(CI_RUN_JQ) \
+	-r '.[] | select(.tags | index("$(1)")) | "\(.webtrees)-php\(.php)"' versions.json)
+LATEST_PHP_TAG = $(call PHP_TAG_WITH,latest)
 
 # Runs on the host: the script spawns ephemeral docker containers and
 # volumes directly via the docker CLI. Wrapping it in buildbox would
@@ -134,11 +135,17 @@ ci-entrypoint: .logo ## Runs the entrypoint and database health check tests.
 		./scripts/lib/pull-or-fail.sh "$$IMAGE" && \
 		TEST_IMAGE="$$IMAGE" ./tests/test-entrypoint.sh && \
 		TEST_IMAGE="$$IMAGE" ./tests/test-code-replacement.sh && \
+		TEST_IMAGE="$$IMAGE" ./tests/test-start-setup.sh && \
+		TEST_IMAGE="$$IMAGE" ./tests/test-setup-php.sh && \
 		TEST_IMAGE="$$IMAGE" ./tests/test-external-db-health.sh && \
 		for test in test-seed-preservation test-seed-defaults; do \
 			docker run --rm --network none -v "$(CURDIR)":/repo:ro --entrypoint bash \
 				"$$IMAGE" "/repo/tests/$$test.sh" || exit 1; \
 		done
+	# The 2.1 line has other classes behind the same setup script.
+	IMAGE="ghcr.io/magicsunday/webtrees-php:$(call PHP_TAG_WITH,2.1)"; \
+		./scripts/lib/pull-or-fail.sh "$$IMAGE" && \
+		TEST_IMAGE="$$IMAGE" ./tests/test-setup-php.sh
 
 ci-nginx-config: .logo ## Runs the nginx config syntax + trust-gate regression tests.
 	echo -e "${FBLUE}▶ nginx config tests${FRESET}"
