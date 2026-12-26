@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import pathlib
+import resource
 import stat
 from collections.abc import Callable
 from pathlib import Path
@@ -85,22 +86,23 @@ def test_a_rewritten_file_keeps_its_owner(
     assert (target.stat().st_uid, target.stat().st_gid) == (1234, 5678)
 
 
-def test_a_private_file_is_private_before_the_content_is_written(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Without a swap the temporary file is what another account could read."""
+def test_a_private_file_is_private_before_the_content_is_written(tmp_path: Path) -> None:
+    """A full disk leaves a part of the content in the temporary file."""
     target = tmp_path / ".env"
     target.write_text("old")
     target.chmod(0o600)
 
-    def fail(self: Path, _target: Path) -> Path:
-        raise OSError(f"no swap for {self.name}")
+    limits = resource.getrlimit(resource.RLIMIT_FSIZE)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (4, limits[1]))
+    try:
+        with pytest.raises(OSError, match="File too large"):
+            atomic_write(target, "a password")
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, limits)
 
-    monkeypatch.setattr(Path, "replace", fail)
-    with pytest.raises(OSError, match="no swap"):
-        atomic_write(target, "new")
-
-    assert stat.S_IMODE((tmp_path / ".env.tmp").stat().st_mode) == 0o600
+    left = tmp_path / ".env.tmp"
+    assert left.read_text() == "a pa"
+    assert stat.S_IMODE(left.stat().st_mode) == 0o600
 
 
 def test_a_file_that_cannot_be_given_away_is_written_with_the_default_mode(

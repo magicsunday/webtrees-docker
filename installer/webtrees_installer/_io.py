@@ -20,7 +20,8 @@ def _write_temporary(path: Path, content: str) -> Path:
     """Write content to the sibling .tmp file of path and return that file.
 
     An existing file passes its owner and its mode on, so that a private
-    `.env` stays private and readable for its owner.
+    `.env` stays private and readable for its owner. When the owner cannot
+    be set, the file gets the default mode.
     """
     tmp = path.with_suffix(path.suffix + ".tmp")
     with tmp.open("w") as handle:
