@@ -29,7 +29,7 @@ def run_docker(
     cwd: Path | None = None,
     check: bool = False,
     timeout: float = DOCKER_COMMAND_TIMEOUT_S,
-    input: str | None = None,
+    input: str = "",
 ) -> subprocess.CompletedProcess[str]:
     """Run ``docker <args>`` and return the CompletedProcess.
 
@@ -48,7 +48,9 @@ def run_docker(
                  That ends the docker client only, a container it started
                  can go on running.
     ``input``    String fed to the command's stdin (e.g. a secret piped
-                 into a ``docker run -i`` helper).
+                 into a ``docker run -i`` helper). It is empty by default
+                 and never the terminal, because nobody sees a question
+                 in the captured output.
     """
     return subprocess.run(
         ["docker", *args],

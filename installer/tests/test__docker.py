@@ -17,7 +17,10 @@ from webtrees_installer._docker import DOCKER_COMMAND_TIMEOUT_S, run_docker
 
 def test_run_docker_prepends_docker_and_pins_capture_text() -> None:
     """The binary is always `docker`, always in captured text mode, and
-    the optional knobs default to no-cwd / no-raise / short-timeout / no-stdin."""
+    the optional knobs default to no-cwd / no-raise / short-timeout / empty-stdin.
+
+    With the terminal as its input, Compose would wait for the answer to a
+    question that the captured output hides."""
     with patch("webtrees_installer._docker.subprocess.run") as mock_run:
         run_docker(["volume", "ls"])
 
@@ -28,7 +31,7 @@ def test_run_docker_prepends_docker_and_pins_capture_text() -> None:
     assert kwargs["cwd"] is None
     assert kwargs["check"] is False
     assert kwargs["timeout"] == DOCKER_COMMAND_TIMEOUT_S
-    assert kwargs["input"] is None
+    assert kwargs["input"] == ""
 
 
 def test_run_docker_forwards_optional_kwargs() -> None:

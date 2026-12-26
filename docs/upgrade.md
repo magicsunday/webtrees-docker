@@ -49,10 +49,13 @@ mode keeps its data in the Docker volumes `<project>_app`,
 mode works on the folders `./app` and `./persistent`. A switch back finds
 the data of that mode again. Compose can print a warning that suggests
 removing the volumes of the standalone mode. Keep them, they hold the data of
-that installation. The launcher keeps the `.env` of the dev mode as `.env.dev`
-and takes the database credentials and the port of phpMyAdmin from it. Copy other values that you had changed there, for example
-`MEDIA_DIR`, `DEV_DOMAIN` or the settings of an external database, back by
-hand.
+that installation. After a switch `docker compose up` can ask whether to
+recreate a volume that has a folder of its own, set with `MEDIA_DIR`,
+`--media-path` or `--db-data-path`. Answer no, which keeps the volume. The
+launcher keeps the `.env` of the dev mode as `.env.dev` and takes the database
+credentials and the port of phpMyAdmin from it. Copy other values that you had
+changed there, for example `MEDIA_DIR`, `DEV_DOMAIN` or the settings of an
+external database, back by hand.
 
 A standalone installation that an older launcher started in a clone can run
 on the folders of the dev mode as well, a former `MEDIA_DIR` included.
@@ -78,8 +81,8 @@ mv -f written/* . && rmdir written
 ```
 
 An older clone in dev mode can still have the files that the installer wrote,
-because a former `./switch dev` left them there. `git pull` refuses to overwrite
-them, so put the committed ones back first:
+because a former `./switch dev` left them there. `git pull` can refuse to
+overwrite them, so put the committed ones back first:
 
 ```bash
 git checkout HEAD -- compose.yaml Makefile
