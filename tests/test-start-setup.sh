@@ -11,8 +11,8 @@ set -o errexit -o nounset -o pipefail
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." >/dev/null && pwd)
 fail=0
 
-# checks <together|apart> [<docker option>...], where data/ lies in the volume of the
-# code or in one of its own
+# checks <together|apart|data-only> [<docker option>...], where data/ lies in the volume
+# of the code, in a mount like the modules, or in a mount without one for the modules
 checks() {
     docker run --rm -i --network none --entrypoint bash \
         -e LAYOUT="$1" -e WEBTREES_AUTO_SEED=true -e WEBTREES_VERSION=2.2.6 "${@:2}" \
@@ -64,9 +64,17 @@ if [[ "$LAYOUT" == apart ]]; then
         check "the $time start runs all steps" ran 'config database admin mail as www-data'
     done
     check "no marker is written" test ! -e "$marker"
+    check "webtrees uses the data mount" test $html/vendor/fisharebest/webtrees/data -ef /var/www/data
+    check "the code is the one of the image" cmp $html/.webtrees-code-id /opt/webtrees-dist/code-id
     echo 1 > /tmp/status
     check "a failure stops the start" refused
     rm /tmp/status
+elif [[ "$LAYOUT" == data-only ]]; then
+    check "a start without the modules mount is refused" refused
+    check "the message names the modules mount" says /var/www/modules
+    check "no step runs" ran ''
+    check "no code is copied" test -z "$(ls -A $html)"
+    exit "$fail"
 else
     check "a start without an administrator completes" start
     check "a start without an administrator runs no step" ran ''
@@ -158,5 +166,6 @@ CHECKS
 }
 
 checks together
+checks data-only --tmpfs /var/www/data:mode=0755
 checks apart --tmpfs /var/www/data:mode=0755 --tmpfs /var/www/modules:mode=0755
 exit "$fail"

@@ -160,7 +160,14 @@ echo config > /t/old/html/data/config.ini.php
 refuses "a volume that holds its data" /t/old
 echo mine > /t/unknown/html/index.php
 refuses "a volume with unknown files" /t/unknown
-refuses "a mount below the code" /t/below
+# The code of an earlier image lies there, so nothing but the mount stops the replacement.
+cp -a /one/html/. /t/below/html/
+echo one > /t/below/html/.webtrees-code-id
+echo photo > /t/below/html/data/media/photo.jpg
+check "a mount below the code stops another image" refused replace_webtrees_code /t/below /two
+check "the message names the mount" says "nothing may be mounted in it: /t/below/html/data/media"
+check "the files in the mount are kept" test "$(cat /t/below/html/data/media/photo.jpg)" = photo
+check "the code around the mount is kept" test "$(cat /t/below/html/public/index.php)" = "front one"
 refuses "a missing modules mount" /t/nomodules
 ln -s /t/linked/target /t/linked/html/.webtrees-code-id
 refuses "a linked id file" /t/linked
