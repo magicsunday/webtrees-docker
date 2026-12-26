@@ -5,4 +5,5 @@
 /version
 /persistent
 /app
+/setup/vendor
 !.env.dist

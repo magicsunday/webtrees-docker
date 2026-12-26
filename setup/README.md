@@ -17,6 +17,8 @@ instead of synthesised at build time.
 | `patches/skip-empty-response-compression.patch` | Leaves an empty response uncompressed, because a compressed 204 response is a protocol error over HTTP/2. Referenced from every manifest (applies to every webtrees line). | `extra.patches` in all composer manifests |
 | `patches/add-vendor-module-service.patch` | Adds `app/Services/Composer/VendorModuleService.php` and a `vendorModules()` hook in `ModuleService`. Bridges Composer's `InstalledVersions` API to webtrees' module registry. Referenced only from `composer-*-2.2.json` — webtrees 2.1.x lacks the `ModuleService` shape this patch's context anchors expect. | `extra.patches` in `composer-{core,full}-2.2.json` |
 | `patches/skip-cached-family-members.patch` | Backport of the webtrees change that loads only the members of a family that are not in the request cache yet. Referenced only from `composer-*-2.2.json`, the 2.1 line does not get it. | `extra.patches` in `composer-{core,full}-2.2.json` |
+| `patches/prefer-own-modules-<major.minor>.patch` | Lets an own module in `modules_v4` win over the one that the image brings along. The image keeps its modules in `bundled_modules/`, see `stage-dist.sh`. One file per line, because the surrounding code differs. | `extra.patches` in `composer-{core,full}-<major.minor>.json` |
+| `stage-dist.sh` | Turns the finished `composer install` into the code tree of the image. Compiles the translations, moves the bundled modules to `bundled_modules/` and writes the id of the code. | `Dockerfile` (both build stages) |
 | `public/index.php` | Front-controller wrapper that bootstraps autoload and calls the entry point of the installed line. The 2.2.x line goes through `Webtrees::new()->run(PHP_SAPI)`. The 2.1.x line serves web requests only and has no command line. | Copied into the image at `/var/www/html/public/index.php` |
 | `vendor/fisharebest/webtrees/data/config.ini.php` | Empty `config.ini.php` scaffold the entrypoint copies into `data/` for the browser-setup-wizard path. Real values are written at first boot. | `scripts/configuration` (dev bootstrap), entrypoint |
 
@@ -39,7 +41,7 @@ these keys:
 * `require["fisharebest/webtrees"]` — `~2.1.0` vs `~2.2.7`, the first 2.2 release that contains the census check
 * `require["magicsunday/webtrees-*"]` — full carries chart deps, core does not
 * `config.allow-plugins["magicsunday/webtrees-module-installer-plugin"]`: 2.1 enables the installer-plugin (legacy module-wiring path), and 2.2 disables it (modules wire via VendorModuleService instead)
-* `extra.patches`: only 2.2 carries the VendorModuleService and the family member entries, and only 2.1 carries the census class entry
+* `extra.patches`: only 2.2 carries the VendorModuleService and the family member entries, and only 2.1 carries the census class entry. The entry for own modules names the patch file of its line
 
 Every other key (authors, license, type, sort-packages, preferred-install, …)
 MUST match byte-identically across all four manifests.
@@ -81,6 +83,9 @@ Each invariant is enforced by a `ci-*-lockstep` Make target.
 * `skip-cached-family-members.patch` is **transitional** in the same way as
   `validate-census-class.patch`, for the 2.2 line only. Its test is
   `tests/lib/family-members-check.php`.
+* `prefer-own-modules-<major.minor>.patch` is **permanent**, because the
+  folder `bundled_modules/` exists in this image only. Its test is
+  `tests/lib/own-modules-check.php`.
 * `add-vendor-module-service.patch` is **transitional**. When webtrees
   core lands an equivalent service, drop the reference from
   `composer-*-2.2.json` (and any future 2.x manifest that picks it up);

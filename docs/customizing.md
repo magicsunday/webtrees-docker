@@ -82,10 +82,12 @@ services:
             - ./modules:/var/www/html/vendor/fisharebest/webtrees/modules_v4:ro
 ```
 
-The `full` edition's image already bundles the Magic-Sunday charts under
-that path. A bind-mount fully shadows the directory, so when you go
-this route you become responsible for shipping every module yourself —
-including the ones the image used to provide.
+The `full` edition also brings the Magic-Sunday charts, in a folder of its
+own at `/var/www/html/bundled_modules/`. They stay available next to your
+modules. A copy of such a chart in your `modules` directory replaces the
+bundled one, so you can run a newer version. An app volume that has no such
+folder holds the charts below `vendor/`. On webtrees 2.1 the bind-mount hides
+them there, and on webtrees 2.2 they win over your copy.
 
 ## Backup
 
