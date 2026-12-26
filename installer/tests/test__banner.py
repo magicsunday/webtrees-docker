@@ -299,6 +299,24 @@ def test_print_standalone_http_url_lines_labels_distinguish_localhost_vs_lan() -
     assert "another machine" in text
 
 
+def test_print_what_next_section_offers_no_edition_or_mode_change() -> None:
+    """The section prints no command that changes the edition or the mode."""
+    out = StringIO()
+    print_what_next_section(stdout=out, term=Term.for_stream(out))
+    text = out.getvalue()
+    assert "/switch" not in text
+    assert "--edition" not in text
+
+
+def test_print_what_next_section_prints_the_given_flags() -> None:
+    """The printed command carries the flags of the caller."""
+    out = StringIO()
+    print_what_next_section(
+        stdout=out, term=Term.for_stream(out), rerun_flags="--mode dev <flags>",
+    )
+    assert "| bash -s -- --mode dev <flags>\n" in out.getvalue()
+
+
 def test_print_what_next_section_warns_against_unsafe_upgrade() -> None:
     """Operators get the current upgrade status, not a destructive command."""
     out = StringIO()
@@ -306,8 +324,6 @@ def test_print_what_next_section_warns_against_unsafe_upgrade() -> None:
     text = out.getvalue()
     base = "https://raw.githubusercontent.com/magicsunday/webtrees-docker/main"
     assert f"curl -fsSL {base}/install" in text
-    assert "/switch" not in text
-    assert "--edition" not in text
     assert "Upgrades are temporarily disabled" in text
     assert "Do not remove the app volume" in text
     assert "https://github.com/magicsunday/webtrees-docker/blob/main/docs/upgrade.md" in text

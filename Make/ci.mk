@@ -24,7 +24,7 @@
 # ci-repository-checks stays serial to keep the output of its checks apart.
 .NOTPARALLEL: ci-test ci-repository-checks
 
-.PHONY: ci-test ci-long-checks ci-repository-checks ci-prereqs ci-pytest ci-ruff ci-mypy ci-vulture ci-cpd ci-entrypoint ci-nginx-config ci-hadolint ci-shellcheck ci-alpine-lockstep ci-images-lockstep ci-readme-badge-lockstep ci-php-versions-lockstep ci-nginx-tag-derivation-lockstep ci-php-digests-lockstep ci-versions-latest-semver-max-lockstep ci-env-dist-pins-lockstep ci-compose-chains-lockstep ci-remote-adds-lockstep ci-dockerfile-arg-defaults-lockstep ci-composer-patches-lockstep ci-patches-apply-lockstep ci-webtrees-patches ci-portainer-templates-lockstep ci-healthcheck-lockstep ci-port-default-lockstep ci-tls-verify-lockstep ci-diy-env-vars-lockstep ci-notify-needs-lockstep ci-cron-poll-perms-lockstep ci-cache-ignore-error-lockstep ci-lockstep-tests ci-shared-scripts-tests ci-launchers-tests ci-host-lan-ip-detect-tests
+.PHONY: ci-test ci-long-checks ci-repository-checks ci-prereqs ci-pytest ci-ruff ci-mypy ci-vulture ci-cpd ci-entrypoint ci-nginx-config ci-hadolint ci-shellcheck ci-alpine-lockstep ci-images-lockstep ci-readme-badge-lockstep ci-php-versions-lockstep ci-nginx-tag-derivation-lockstep ci-php-digests-lockstep ci-versions-latest-semver-max-lockstep ci-env-dist-pins-lockstep ci-compose-chains-lockstep ci-remote-adds-lockstep ci-dockerfile-arg-defaults-lockstep ci-composer-patches-lockstep ci-patches-apply-lockstep ci-webtrees-patches ci-stage-dist ci-portainer-templates-lockstep ci-healthcheck-lockstep ci-port-default-lockstep ci-tls-verify-lockstep ci-diy-env-vars-lockstep ci-notify-needs-lockstep ci-cron-poll-perms-lockstep ci-cache-ignore-error-lockstep ci-lockstep-tests ci-shared-scripts-tests ci-launchers-tests ci-host-lan-ip-detect-tests
 
 # Naming note: documentation and tracking issues call this aggregate
 # `ci:test`. Makefile targets cannot contain `:` in their names, so the
@@ -37,7 +37,7 @@ ci-long-checks: ## Runs the entrypoint tests at the same time as the checks and 
 	# group writes a file, container or volume that the other one uses.
 	./tests/lib/run-parallel.sh "$(MAKE) ci-repository-checks" "$(MAKE) ci-entrypoint"
 
-ci-repository-checks: ci-alpine-lockstep ci-images-lockstep ci-readme-badge-lockstep ci-php-versions-lockstep ci-nginx-tag-derivation-lockstep ci-php-digests-lockstep ci-versions-latest-semver-max-lockstep ci-env-dist-pins-lockstep ci-compose-chains-lockstep ci-remote-adds-lockstep ci-dockerfile-arg-defaults-lockstep ci-composer-patches-lockstep ci-patches-apply-lockstep ci-webtrees-patches ci-portainer-templates-lockstep ci-healthcheck-lockstep ci-port-default-lockstep ci-tls-verify-lockstep ci-diy-env-vars-lockstep ci-notify-needs-lockstep ci-cron-poll-perms-lockstep ci-cache-ignore-error-lockstep ci-lockstep-tests ci-shared-scripts-tests ci-launchers-tests ci-host-lan-ip-detect-tests ci-nginx-config ## Runs the lockstep, patch, script, launcher and nginx checks one after the other.
+ci-repository-checks: ci-alpine-lockstep ci-images-lockstep ci-readme-badge-lockstep ci-php-versions-lockstep ci-nginx-tag-derivation-lockstep ci-php-digests-lockstep ci-versions-latest-semver-max-lockstep ci-env-dist-pins-lockstep ci-compose-chains-lockstep ci-remote-adds-lockstep ci-dockerfile-arg-defaults-lockstep ci-composer-patches-lockstep ci-patches-apply-lockstep ci-webtrees-patches ci-stage-dist ci-portainer-templates-lockstep ci-healthcheck-lockstep ci-port-default-lockstep ci-tls-verify-lockstep ci-diy-env-vars-lockstep ci-notify-needs-lockstep ci-cron-poll-perms-lockstep ci-cache-ignore-error-lockstep ci-lockstep-tests ci-shared-scripts-tests ci-launchers-tests ci-host-lan-ip-detect-tests ci-nginx-config ## Runs the lockstep, patch, script, launcher and nginx checks one after the other.
 
 ci-prereqs: .logo ## Verifies the host-side tools the ci-test pipeline, make help, and the bundled shell scripts shell out to.
 	echo -e "${FBLUE}▶ host toolchain check${FRESET}"
@@ -111,8 +111,9 @@ ci-cpd: .logo ## Copy-paste detection with jscpd.
 # Resolve the rolling-`latest` image tag (e.g. `2.2.6-php8.5`) from the
 # version manifest. Containerised so the aggregate honours the "docker only"
 # contract of this file — no jq / python / yq host install required.
-LATEST_PHP_TAG = $$($(CI_RUN_JQ) \
-	-r '.[] | select(.tags | index("latest")) | "\(.webtrees)-php\(.php)"' versions.json)
+PHP_TAG_WITH = $$($(CI_RUN_JQ) \
+	-r '.[] | select(.tags | index("$(1)")) | "\(.webtrees)-php\(.php)"' versions.json)
+LATEST_PHP_TAG = $(call PHP_TAG_WITH,latest)
 
 # Runs on the host: the script spawns ephemeral docker containers and
 # volumes directly via the docker CLI. Wrapping it in buildbox would
@@ -133,11 +134,19 @@ ci-entrypoint: .logo ## Runs the entrypoint and database health check tests.
 	IMAGE="ghcr.io/magicsunday/webtrees-php:$(LATEST_PHP_TAG)"; \
 		./scripts/lib/pull-or-fail.sh "$$IMAGE" && \
 		TEST_IMAGE="$$IMAGE" ./tests/test-entrypoint.sh && \
+		TEST_IMAGE="$$IMAGE" ./tests/test-code-replacement.sh && \
+		TEST_IMAGE="$$IMAGE" ./tests/test-start-setup.sh && \
+		TEST_IMAGE="$$IMAGE" ./tests/test-fpm-environment.sh && \
+		TEST_IMAGE="$$IMAGE" ./tests/test-setup-php.sh && \
 		TEST_IMAGE="$$IMAGE" ./tests/test-external-db-health.sh && \
 		for test in test-seed-preservation test-seed-defaults; do \
 			docker run --rm --network none -v "$(CURDIR)":/repo:ro --entrypoint bash \
 				"$$IMAGE" "/repo/tests/$$test.sh" || exit 1; \
 		done
+	# The 2.1 line has other classes behind the same setup script.
+	IMAGE="ghcr.io/magicsunday/webtrees-php:$(call PHP_TAG_WITH,2.1)"; \
+		./scripts/lib/pull-or-fail.sh "$$IMAGE" && \
+		TEST_IMAGE="$$IMAGE" ./tests/test-setup-php.sh
 
 ci-nginx-config: .logo ## Runs the nginx config syntax + trust-gate regression tests.
 	echo -e "${FBLUE}▶ nginx config tests${FRESET}"
@@ -227,6 +236,11 @@ ci-webtrees-patches: .logo ## Tests the code that the webtrees patches change, f
 		./scripts/lib/pull-or-fail.sh "ghcr.io/magicsunday/webtrees-php:$$tag" || exit 1; \
 	done && \
 	./tests/test-webtrees-patches.sh $$tags
+
+ci-stage-dist: .logo ## Tests the script that builds the code tree of the image.
+	echo -e "${FBLUE}▶ stage-dist tests${FRESET}"
+	./scripts/lib/pull-or-fail.sh composer:2
+	./tests/test-stage-dist.sh
 
 ci-portainer-templates-lockstep: .logo ## Asserts templates/portainer/{compose.yaml,.env.example} mirror a fresh render of the installer Jinja sources.
 	$(call lockstep,portainer templates lockstep,check-portainer-templates.sh)

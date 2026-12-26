@@ -53,7 +53,7 @@ them explicitly).
 | Variable | Required | Purpose |
 |---|---|---|
 | `WEBTREES_VERSION` | yes | Image-baked version. On boot the entrypoint compares this string against the `app:` volume's marker file. A mismatch logs a warning and continues — the value drives the seed state machine, it is not an authorisation check. |
-| `WEBTREES_AUTO_SEED` | no (default `false`) | When `true`, first boot extracts `/var/www/html` from the image into the `app:` volume. Required only for the very first boot; subsequent boots short-circuit via the marker file. |
+| `WEBTREES_AUTO_SEED` | no (default `false`) | When `true`, first boot extracts `/var/www/html` from the image into the `app:` volume. Required only for the very first boot; subsequent boots short-circuit via the marker file. With `/var/www/data` and `/var/www/modules` as mounts of their own, each boot replaces `/var/www/html` when the image holds other code. |
 | `MARIADB_HOST` | no (default `db`) | Hostname of the MariaDB / MySQL server (compose service name for bundled, FQDN/IP for external). The default matches the bundled-DB service name; set it when your stack deviates. |
 | `MARIADB_USER` | no (default `webtrees`) | DB user webtrees connects as. |
 | `MARIADB_DATABASE` | no (default `webtrees`) | Database name. The image does NOT run `CREATE DATABASE` — pre-create it. |
@@ -61,26 +61,28 @@ them explicitly).
 | `MARIADB_PORT` | no (default `3306`) | Override for non-standard ports. |
 | `ENFORCE_HTTPS` | no (default `FALSE`) | When `TRUE`, webtrees emits 301 redirects from http to https. Trust gate via `X-Forwarded-Proto: https` from a trusted proxy. |
 | `ENVIRONMENT` | no (default `production`) | Sets webtrees' debug behaviour. Use `development` only behind firewalls. |
-| `WEBTREES_REWRITE_URLS` | no (default `0`) | `1` activates webtrees' pretty-URLs feature. **Effective only on the headless-bootstrap path** (when `WT_ADMIN_USER` is set); operators relying on webtrees' browser setup wizard configure pretty-URLs in the UI instead. |
-| `WEBTREES_BASE_URL` | no (default unset) | Public base URL such as `https://wt.example.com`, written to `base_url` in `config.ini.php`. **Effective only on the headless-bootstrap path** (when `WT_ADMIN_USER` is set). Must start with `http://` or `https://`. |
+| `WEBTREES_REWRITE_URLS` | no (default `0`) | `1` activates webtrees' pretty-URLs feature. With one volume it takes effect only when `WT_ADMIN_USER` is set. |
+| `WEBTREES_BASE_URL` | no (default unset) | Public base URL such as `https://wt.example.com`, written to `base_url` in `config.ini.php`. With one volume it takes effect only when `WT_ADMIN_USER` is set. Must start with `http://` or `https://`. |
 
 Headless admin-bootstrap (writes `config.ini.php`, runs the schema
 migration, creates an admin user — wizard-default behaviour). Setting
 `WT_ADMIN_USER` is the **switch** that turns the headless bootstrap
 on; leave it unset to let webtrees' own browser-based setup wizard
-take over after first boot. The headless bootstrap and the `WT_SMTP_*`
-variables need webtrees 2.2 or later. A 2.1 container stops with an
-error when either is requested.
+take over after first boot. All of this works on webtrees 2.2 and 2.1.
+
+With `/var/www/data` and `/var/www/modules` as mounts of their own the
+browser wizard is not used. The container starts only when webtrees has an
+administrator, so set `WT_ADMIN_USER` and its password for the first start.
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `WT_ADMIN_USER` | optional | Username for the first admin account. Setting this also enables the headless config.ini.php + schema-migration chain. Without it the browser wizard writes the configuration and sets up the DB schema. |
+| `WT_ADMIN_USER` | optional, required with `/var/www/data` as a mount of its own | Username for the first admin account. Setting this also enables the headless config.ini.php + schema-migration chain. Without it and with one volume the browser wizard writes the configuration and sets up the DB schema. |
 | `WT_ADMIN_EMAIL` | optional | Email for the first admin account. |
 | `WT_ADMIN_PASSWORD_FILE` | optional | Path inside the container to a file containing the admin password. Trailing newlines are removed. |
 
 Optional SMTP — covered in full in `env-vars.md` under the `WT_SMTP_*`
 prefix. Set `WT_SMTP_HOST` to activate; the entrypoint writes the
-corresponding rows into webtrees' `site_setting` table on first boot.
+corresponding rows into webtrees' `site_setting` table on every boot.
 
 ### `nginx` (image: `ghcr.io/magicsunday/webtrees-nginx`)
 
@@ -187,12 +189,14 @@ What the `phpfpm` entrypoint actually does on each boot, in order
    mismatch logs a warning and continues with the existing code.
    Do not remove the app volume. See the [upgrade warning](upgrade.md).
 2. **Headless bootstrap** (gated on `WT_ADMIN_USER` being set):
-   write `data/config.ini.php` from the `MARIADB_*` envs, run the
-   webtrees schema migration CLI, and create the admin account with
+   write `data/config.ini.php` from the `MARIADB_*` envs, create the
+   tables of webtrees, and create the admin account with
    the password from `WT_ADMIN_PASSWORD_FILE`, stored as a hash.
    Without `WT_ADMIN_USER` this entire step is a no-op — webtrees'
    built-in browser setup wizard takes over for the schema + admin
-   creation.
+   creation. With `/var/www/data` and `/var/www/modules` as mounts of
+   their own this step runs on every boot, and it stops the start while
+   webtrees has no administrator and `WT_ADMIN_USER` is not set.
 3. **Default rows** (gated on an empty marker file
    `/var/www/html/.webtrees-bootstrapped`, which the headless
    bootstrap of an early image left, or which you emptied after a
@@ -205,10 +209,8 @@ What the `phpfpm` entrypoint actually does on each boot, in order
    path config.ini.php already exists from step 2, so SMTP rows
    land on first boot. On the browser-setup path config.ini.php
    doesn't exist until the operator finishes the wizard, so the
-   first SMTP write is deferred to the boot AFTER that. With
-   webtrees 2.2 or later the `WT_SMTP_HOST` env can be present from
-   day one without error. A 2.1 container with `WT_SMTP_HOST` set
-   stops with an error.
+   first SMTP write is deferred to the boot AFTER that. The
+   `WT_SMTP_HOST` env can be present from day one without error.
 
 Do not wipe the `app:` volume to force a fresh seed. It also holds
 `data/` with `config.ini.php` and, for a SQLite installation, the

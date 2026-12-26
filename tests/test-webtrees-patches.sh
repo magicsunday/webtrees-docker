@@ -56,6 +56,10 @@ for tag in "$@"; do
         "only the offered census classes are accepted"
     run_check "$tag" "$source_dir" empty-response-check.php \
         "an empty response announces no content"
+    run_check "$tag" "$source_dir" upgrade-wizard-check.php \
+        "no request reaches the upgrade wizard"
+    run_check "$tag" "$source_dir" own-modules-check.php \
+        "an own module wins over the bundled one"
 
     # The 2.1 line does not get this patch.
     if [[ "$version" != 2.1.* ]]; then

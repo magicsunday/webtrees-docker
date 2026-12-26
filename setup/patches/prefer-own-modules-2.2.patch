@@ -1,0 +1,45 @@
+Let an own module in modules_v4/ win over the one that the image brings.
+
+The image keeps its modules in bundled_modules/ next to vendor/. They load
+after the own modules, so an own copy keeps its classes, and a bundled module
+is left out when an own folder has its name or holds the same package.
+
+--- a/app/Services/ModuleService.php
++++ b/app/Services/ModuleService.php
+@@ -677,6 +677,28 @@
+     }
+ 
+     /**
++     * The modules that the image brings along, without those that an own module replaces.
++     *
++     * @param Collection<int,string> $own
++     *
++     * @return Collection<int,string>
++     */
++    private static function bundledModules(Collection $own): Collection
++    {
++        $names = static function (string $filename): array {
++            $manifest = dirname($filename) . '/composer.json';
++            $package  = is_file($manifest) ? json_decode((string) file_get_contents($manifest), true) : null;
++
++            return [basename(dirname($filename)), $package['name'] ?? null];
++        };
++
++        $replaced = $own->flatMap($names)->filter();
++
++        return Collection::make(glob(Webtrees::ROOT_DIR . '../../../bundled_modules/*/module.php'))
++            ->reject(static fn (string $filename): bool => $replaced->intersect($names($filename))->isNotEmpty());
++    }
++
++    /**
+      * All custom modules in the system.  Custom modules are defined in modules_v4/
+      *
+      * @return Collection<int,ModuleCustomInterface>
+@@ -700,6 +722,7 @@
+ 
+                 return strlen($module_name) <= 30;
+             })
++            ->pipe(static fn (Collection $own): Collection => $own->merge(self::bundledModules($own)))
+             ->map(static function (string $filename): ModuleCustomInterface|null {
+                 $module = self::load($filename);
+ 

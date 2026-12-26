@@ -11,6 +11,20 @@ make_kept_volume "$app"
 mkdir -p "$app/vendor/modules_v4"
 printf 'user module\n' > "$app/vendor/modules_v4/mine.php"
 
+# Every file of the code is there.
+assert_complete() {
+    local file
+    for file in public/index.php vendor/autoload.php composer.json; do
+        cmp "$dist/html/$file" "$1/$file"
+    done
+    test -f "$1/data/.htaccess"
+}
+
+assert_seeded() {
+    assert_complete "$1"
+    test "$(cat "$1/.webtrees-bundled-version")" = "$WEBTREES_VERSION"
+}
+
 # Fail on the final code entry, after public/ and data/ have been copied.
 # shellcheck disable=SC2329  # called by the sourced seed function
 cp() {
@@ -164,8 +178,58 @@ if setup_webtrees_dist "$tmp/failed" "$dist"; then
     exit 1
 fi
 unset -f cp mv
-test -f "$tmp/failed/public/index.php"
+test ! -e "$tmp/failed/public/index.php"
 test -z "$(find "$tmp/failed" -maxdepth 1 -name '.webtrees-bundled-version*')"
+setup_webtrees_dist "$tmp/failed" "$dist"
+assert_seeded "$tmp/failed"
+
+# A failed change of the owner is repeated by the next start.
+make_kept_volume "$tmp/unowned"
+printf '%s\n' '#!/bin/sh' 'exit 1' > "$tmp/bin/chown"
+if setup_webtrees_dist "$tmp/unowned" "$dist"; then
+    echo "Expected the seed to fail when the owner cannot be changed" >&2
+    exit 1
+fi
+printf '%s\n' '#!/bin/sh' "printf '%s\\n' \"\$*\" >> '$tmp/owned'" > "$tmp/bin/chown"
+test ! -e "$tmp/unowned/public/index.php"
+setup_webtrees_dist "$tmp/unowned" "$dist"
+assert_seeded "$tmp/unowned"
+assert_data_kept "$tmp/unowned"
+# The front controller already has its owner when it is put in place.
+grep -q 'www-data:www-data .*unowned/.webtrees-front-controller' "$tmp/owned"
+
+# A start that is killed at any copy or rename is completed by the next one.
+for step in cp mv; do
+    for call in 1 2 3 4 5 6 7 8; do
+        volume="$tmp/killed-$step-$call"
+        make_kept_volume "$volume"
+        status=0
+        (
+            count=0
+            # shellcheck disable=SC2329  # called through the function made here
+            stop_at_call() {
+                count=$((count + 1))
+                ((count != call)) || exit 9
+                command "$@"
+            }
+            eval "$step() { stop_at_call $step \"\$@\"; }"
+            setup_webtrees_dist "$volume" "$dist"
+        ) || status=$?
+        [[ "$status" -eq 9 ]] || break
+        # A kill between the front controller and the marker leaves a complete tree.
+        setup_webtrees_dist "$volume" "$dist"
+        assert_complete "$volume"
+        assert_data_kept "$volume"
+    done
+    test "$call" -gt 1
+done
+
+# An entry of the user is never removed because of its name.
+make_kept_volume "$tmp/staged"
+printf 'mine\n' > "$tmp/staged/data/.webtrees-seed-staging"
+setup_webtrees_dist "$tmp/staged" "$dist"
+test "$(cat "$tmp/staged/data/.webtrees-seed-staging")" = mine
+test -z "$(find "$tmp/staged/data" -maxdepth 1 -name '.webtrees-seed-staging.*')"
 # A directory at the marker path fails the seed and receives no stray file.
 mkdir -p "$tmp/occupied/.webtrees-bundled-version"
 if setup_webtrees_dist "$tmp/occupied" "$dist"; then

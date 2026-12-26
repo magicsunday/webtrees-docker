@@ -3,9 +3,8 @@
 # documented site. Invoked by `make ci-port-default-lockstep`.
 #
 # Source of truth: installer/webtrees_installer/flow.py:_DEFAULT_PORT
-# and _FALLBACK_PORT. The mirror block at flow.py:74-82 documents
-# every file that must carry the same literal; this target enforces
-# the discipline programmatically.
+# and _FALLBACK_PORT. The comment above _DEFAULT_PORT lists the mirrors
+# for a reader, default_sites and fallback_sites below are checked.
 
 # shellcheck source=scripts/lib/lockstep.sh
 source "$(dirname "$0")/../lib/lockstep.sh"

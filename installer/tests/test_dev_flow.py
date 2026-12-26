@@ -833,7 +833,7 @@ def test_print_dev_banner_includes_what_next_section() -> None:
     out = StringIO()
     _print_dev_banner(stdout=out, args=_args(enforce_https=False, proxy_mode="standalone"))
     text = out.getvalue()
-    assert "/install | bash" in text
+    assert "/install | bash -s -- --mode dev <flags>" in text
     assert "Upgrades are temporarily disabled" in text
 
 
@@ -911,7 +911,7 @@ def test_render_dev_env_rejects_standalone_without_ports(
 
 
 def test_dev_env_drops_the_edition_of_an_older_env(tmp_path: Path, catalog: Catalog) -> None:
-    """An older .env with EDITION still gives its other values, the new one has no edition."""
+    """An older .env with EDITION still gives its other values, but the new one has no edition."""
     args = collect_dev_inputs(
         work_dir=tmp_path, force=False,
         existing={"EDITION": "core", "MARIADB_USER": "family"},
