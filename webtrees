@@ -76,7 +76,8 @@ in_database() {
 }
 
 # The arguments of the MariaDB programs and the tables of webtrees as a list. Another
-# application can share the database, so only the tables with the prefix count.
+# application can share the database, so only the tables with the prefix count. A server
+# can store all names in lower case, otherwise WT_ is another prefix than wt_.
 # shellcheck disable=SC2016 # The shell in the container expands it.
 readonly CONNECT='
     set -o errexit
@@ -87,7 +88,8 @@ readonly CONNECT='
     tables=$(mariadb "$@" --batch --skip-column-names "$MARIADB_DATABASE" --execute="
         SELECT table_name FROM information_schema.tables
         WHERE table_schema = DATABASE() AND table_type = '\''BASE TABLE'\''
-            AND LEFT(table_name, CHAR_LENGTH('\''$prefix'\'')) = '\''$prefix'\''")
+            AND CAST(LEFT(table_name, CHAR_LENGTH('\''$prefix'\'')) AS BINARY)
+                = IF(@@lower_case_table_names = 1, LOWER('\''$prefix'\''), '\''$prefix'\'')")
     for table in $tables; do
         case "$table" in
             "$prefix"?*site_setting)

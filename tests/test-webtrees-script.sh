@@ -300,14 +300,16 @@ cd /site || exit 1
 touch .env
 
 sql "CREATE TABLE wt_site_setting (v INT); INSERT INTO wt_site_setting VALUES (1);
-    CREATE TABLE other_app (v INT); INSERT INTO other_app VALUES (1)"
+    CREATE TABLE other_app (v INT); INSERT INTO other_app VALUES (1);
+    CREATE TABLE WT_app (v INT); INSERT INTO WT_app VALUES (1)"
 check "a backup ends well" ./webtrees backup --database-only
 saved=$(echo backup/*)
-sql "UPDATE wt_site_setting SET v = 2; UPDATE other_app SET v = 2; CREATE TABLE wt_new (v INT)"
+sql "UPDATE wt_site_setting SET v = 2; UPDATE other_app SET v = 2; UPDATE WT_app SET v = 2; CREATE TABLE wt_new (v INT)"
 check "its restore ends well" ./webtrees restore "$saved" --yes --skip-backup
 check "the table of webtrees is back" test "$(sql "SELECT v FROM wt_site_setting")" = 1
 check "a newer table of webtrees is gone" test -z "$(sql "SHOW TABLES LIKE 'wt_new'")"
 check "the table of another application stays as it is" test "$(sql "SELECT v FROM other_app")" = 2
+check "a prefix in capitals is another one" test "$(sql "SELECT v FROM WT_app")" = 2
 
 sql "CREATE TABLE wt_anna_site_setting (v INT)"
 refused() { ! ./webtrees "$@" > /tmp/out 2>&1; }
