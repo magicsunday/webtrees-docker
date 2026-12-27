@@ -122,13 +122,6 @@ done
 installation
 refused FAIL_ON=mariadb-dump backup
 check "the message of the failed program is shown" says "made-up failure"
-installation
-run backup --database-only
-saved=$(folder)
-check "a backup with another prefix is refused" refused PREFIX=test_ restore "$saved" --yes
-check "the message names the table" says "holds the table wt_user, but the tables of this installation begin with test_"
-check "webtrees is not stopped for it" never "compose stop"
-check "a backup of a server that stores names in lower case is taken" run PREFIX=WT_ restore "$saved" --yes
 check "a prefix that is no name is refused" refused "PREFIX=wt';" backup
 check "the message names the prefix" says "unusual table prefix"
 installation
@@ -236,6 +229,9 @@ check "equal settings are not mentioned" bash -c "! grep -q differ /tmp/out"
 echo "OTHER=1" >> .env
 check "a restore can leave that out" run FAIL_ON=mariadb-dump restore "${saved##*/}" --yes --skip-backup
 check "other settings are mentioned" says "differ"
+check "a restore with a stopped database ends well" run RUNNING= restore "$saved" --yes --skip-backup
+check "the database starts before its tables are compared" \
+    test "$(grep -oE 'no-recreate db|exec -T db|stop nginx' /tmp/calls | head -n 3 | tr '\n' ',')" = "no-recreate db,exec -T db,stop nginx,"
 check "a restore that breaks off ends with an error" refused FAIL_ON="DROP TABLE" restore "$saved" --yes
 check "the message says how to go on" says "Run the same command again"
 
@@ -310,6 +306,7 @@ sql() { MYSQL_PWD=made-up mariadb --user=webtrees --batch --skip-column-names we
 mkdir /stand-in /site
 cat > /stand-in/docker <<'DOCKER'
 #!/bin/bash
+echo "$*" >> /tmp/calls
 case "$*" in
     *parse_ini_file*) printf 'mysql\nwebtrees\n%s\n' "${PREFIX:-wt_}" ;;
     *"config --services"* | *"ps --services"*) echo db ;;
@@ -337,16 +334,31 @@ check "a prefix in capitals is another one" test "$(sql "SELECT v FROM WT_app")"
 refused() { ! ./webtrees "$@" > /tmp/out 2>&1; }
 sql "UPDATE wt_site_setting SET v = 3"
 export PREFIX=WT_
+: > /tmp/calls
 check "the backup of another webtrees is refused" refused restore "$saved" --yes --skip-backup
-check "the message says that the database is unchanged" grep -q 'wt_site_setting, .* The database was not changed' /tmp/out
+check "the message names the table and the prefix" grep -q 'holds the table wt_site_setting, but .* begin with WT_\.' /tmp/out
+check "the message says that nothing is changed" grep -q 'Nothing was changed' /tmp/out
+check "webtrees is not stopped for it" bash -c "! grep -q 'compose stop' /tmp/calls"
 check "its table stays as it is" test "$(sql "SELECT v FROM wt_site_setting")" = 3
 check "the table of the present webtrees stays" test "$(sql "SELECT v FROM WT_app")" = 2
+export PREFIX=wt_test_
+sql "CREATE TABLE wt_test_site_setting (v INT)"
+./webtrees backup --database-only > /tmp/out 2>&1
+longer=$(sed -n 's/^Saved to //p' /tmp/out)
+sql "DROP TABLE wt_test_site_setting"
 export PREFIX=wt_
+: > /tmp/calls
+check "a backup with a longer prefix is refused" refused restore "$longer" --yes --skip-backup
+check "the message names its table" grep -q wt_test_site_setting /tmp/out
+check "webtrees is not stopped for the longer prefix" bash -c "! grep -q 'compose stop' /tmp/calls"
+check "the table of the installation stays" test "$(sql "SELECT v FROM wt_site_setting")" = 3
 
 sql "CREATE TABLE wt_anna_site_setting (v INT)"
+: > /tmp/calls
 check "a backup with the tables of another webtrees is refused" refused backup --database-only
 check "the message names the table" grep -q wt_anna_site_setting /tmp/out
 check "a restore is refused" refused restore "$saved" --yes --skip-backup
+check "webtrees is not stopped for the other tables" bash -c "! grep -q 'compose stop' /tmp/calls"
 check "the tables of the other webtrees stay" test -n "$(sql "SHOW TABLES LIKE 'wt_anna_site_setting'")"
 
 kill %1

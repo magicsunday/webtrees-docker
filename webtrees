@@ -93,7 +93,7 @@ readonly CONNECT='
         SELECT table_name FROM information_schema.tables
         WHERE table_schema = DATABASE() AND table_type = '\''BASE TABLE'\''
             AND CAST(LEFT(table_name, CHAR_LENGTH('\''$prefix'\'')) AS BINARY) = '\''$prefix'\''")
-    for table in $tables; do
+    for table in $tables $restored; do
         case "$table" in
             "$prefix"?*site_setting)
                 echo "The table $table belongs to another webtrees, whose prefix begins with $prefix as well. Only the prefix tells the tables apart." >&2
@@ -105,7 +105,7 @@ readonly CONNECT='
         case "$table" in
             "$prefix"*) ;;
             *)
-                echo "The backup holds the table $table, but the tables of this installation begin with $prefix. The database was not changed." >&2
+                echo "The backup holds the table $table, but the tables of this installation begin with $prefix. See WEBTREES_TABLE_PREFIX in docs/byod.md." >&2
                 exit 1
                 ;;
         esac
@@ -414,13 +414,13 @@ restore_database() {
                 echo "SET FOREIGN_KEY_CHECKS = 0;"
                 for table in $tables; do echo "DROP TABLE \`$table\`;"; done
                 cat
-            } | mariadb "$@" "$MARIADB_DATABASE"' "$prefix" "$restored"
+            } | mariadb "$@" "$MARIADB_DATABASE"' "$prefix"
     fi
 }
 
 # restore <folder> <skip the backup: yes or empty> <do not ask: yes or empty>
 restore() {
-    local file image name restored="" answer=""
+    local file image name restored answer=""
     source="backup/${1##*/}"
     if [[ "$1" == */ ]]; then
         source="${1%/}"
@@ -446,14 +446,13 @@ restore() {
     [[ "$database" == sqlite && -f "$source/database.sqlite.gz" ]] \
         || [[ "$database" != sqlite && -f "$source/database.sql.gz" ]] \
         || fail "The backup comes from the other kind of database (SQLite or MariaDB)."
+
+    hint="Nothing was changed."
     if [[ "$database" != sqlite ]]; then
         # shellcheck disable=SC2016 # The backticks belong to the names in the dump.
-        restored=$(gzip -dc "$source/database.sql.gz" | sed -n 's/^CREATE TABLE `\([^`]*\)`.*/\1/p')
-        for name in $restored; do
-            # A server that stores names in lower case wrote them that way into the backup.
-            [[ "$name" == "$prefix"* || "$name" == "$(tr '[:upper:]' '[:lower:]' <<<"$prefix")"* ]] \
-                || fail "The backup holds the table $name, but the tables of this installation begin with $prefix. See WEBTREES_TABLE_PREFIX in docs/byod.md. Nothing was changed."
-        done
+        restored=$(gzip -dc "$source/database.sql.gz" | LC_ALL=C sed -n 's/^CREATE TABLE `\([^`]*\)`.*/\1/p')
+        start_database
+        quiet in_database "$CONNECT" "$prefix" "$restored" </dev/null
     fi
 
     if [[ -z "$3" ]]; then
@@ -461,10 +460,9 @@ restore() {
         say "The family trees and settings of this installation are replaced by those of $source."
         printf 'Go on? [y/N] ' >/dev/tty
         read -r answer </dev/tty
-        [[ "$answer" == [yY]* ]] || fail "Nothing was changed."
+        [[ "$answer" == [yY]* ]] || exit 1
     fi
 
-    hint="Nothing was changed."
     if [[ -z "$2" ]]; then
         hint="Nothing was changed. If the present database is broken, add --skip-backup."
         backup database
