@@ -206,8 +206,8 @@ check "the message names the mount" says "nothing may be mounted in it: /t/below
 check "the files in the mount are kept" test "$(cat /t/below/html/data/media/photo.jpg)" = photo
 check "the code around the mount is kept" test "$(cat /t/below/html/public/index.php)" = "front one"
 refuses "a missing modules mount" /t/nomodules
-mkdir /t/named/html/.webtrees-code-id.backup
-echo mine > /t/named/html/.webtrees-code-id.backup/file
+mkdir /t/named/html/.webtrees-code-id.1backup
+echo mine > /t/named/html/.webtrees-code-id.1backup/file
 refuses "a directory with a name like the id file" /t/named
 ln -s /t/linked/target /t/linked/html/.webtrees-code-id
 refuses "a linked id file" /t/linked

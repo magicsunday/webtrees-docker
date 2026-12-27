@@ -94,6 +94,7 @@ password=$(sed -n 's/^Password:  //p' /tmp/out)
 check "the password of the administrator is shown" test "${#password}" -eq 20
 check "the setup gets it with the defaults" grep -q "phpfpm true admin admin@example.org $password" /tmp/passed
 check "it is in no argument" never "$password"
+check "the containers that stay do not get it" grep -qx "compose up --detach --wait   unset" /tmp/passed
 check "it is not stored" bash -c "! grep -rq '$password' /home/tree"
 check "the image is loaded before the port is checked" test "$(grep -oE '^pull|-p 28080:80' /tmp/calls | tr '\n' ' ')" = "pull -p 28080:80 "
 check "webtrees starts" called "compose up --detach --wait"
