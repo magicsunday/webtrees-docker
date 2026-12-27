@@ -214,7 +214,7 @@ replace_webtrees_code() {
     if [[ -f "$id_file" ]]; then
         installed_id=$(cat "$id_file") || return 1
     # A first start that was killed can leave a new id file under its random name.
-    elif [[ -n "$(find "$code_dir" -mindepth 1 -maxdepth 1 ! -name '.webtrees-code-id.*' 2>/dev/null)" ]]; then
+    elif [[ -n "$(find "$code_dir" -mindepth 1 -maxdepth 1 ! \( -type f -name '.webtrees-code-id.[0-9]*' \) 2>/dev/null)" ]]; then
         log_error "$code_dir holds files that this image did not put there, for example an older installation with its data. Nothing was changed. Use an empty volume for the code."
         return 1
     fi
@@ -581,8 +581,8 @@ remap_www_data() {
 
     [[ -n "$user_id" && "$user_id" != 0 ]] || return 0
 
-    if [[ ! "$user_id" =~ ^[1-9][0-9]*$ || ! "$group_id" =~ ^[1-9][0-9]*$ ]]; then
-        log_error "LOCAL_USER_ID and LOCAL_GROUP_ID must be numbers above 0, see the output of the command id on the host"
+    if [[ ! "$user_id" =~ ^[1-9][0-9]{0,8}$ || ! "$group_id" =~ ^[1-9][0-9]{0,8}$ ]]; then
+        log_error "LOCAL_USER_ID and LOCAL_GROUP_ID must be numbers above 0 with at most nine digits, see the output of the command id on the host"
         return 1
     fi
 
@@ -600,7 +600,7 @@ remap_www_data() {
 
 # Main function
 main() {
-    printf "\033[0;34m[+] Setting up NGINX, PHP and Mail configuration\033[0m\n"
+    printf "\033[0;34m[+] Setting up webtrees and PHP\033[0m\n"
 
     # Resolve any *_FILE secret references first so downstream env reads see
     # the expanded values (Docker Swarm / Kubernetes secret-mount pattern).

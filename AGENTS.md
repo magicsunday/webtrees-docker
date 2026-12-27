@@ -24,7 +24,7 @@ conventions, audit-loop discipline) live in
 | `installer/webtrees_installer/templates/*.j2` | Jinja2 sources for the rendered `compose.yaml` / `.env` |
 | `installer/tests/` | pytest suite |
 | `installer/Dockerfile` | Wizard image — separate build, shipped as `installer:<tag>` |
-| `Dockerfile` | Multi-stage build for `php` / `php-full` / `nginx` / `module-base` (stages: `php-extension-installer`, `php-source`, `php-release`, `webtrees-build`, `webtrees-build-full`, `php-base`, `php-build`, `php-build-full`, `node-source`, `build-box`, `module-base`, `nginx-build`). `module-base` is the tooling image for the Make targets of the webtrees modules (Node, gettext, make, git, Composer, PHP CLI), it carries no webtrees |
+| `Dockerfile` | Multi-stage build for `php` / `php-full` / `nginx` / `module-base` (stages: `php-extension-installer`, `stack-files`, `php-source`, `php-release`, `webtrees-build`, `webtrees-build-full`, `php-base`, `php-build`, `php-build-full`, `node-source`, `build-box`, `module-base`, `nginx-build`). `module-base` is the tooling image for the Make targets of the webtrees modules (Node, gettext, make, git, Composer, PHP CLI), it carries no webtrees |
 | `rootfs/` | Files baked into the runtime images at build time |
 | `compose.yaml` + `compose.*.yaml` | Base + override chain; the wizard picks subsets per mode |
 | `setup/` | Composer manifests (version-scoped `composer-core-<major.minor>.json` / `composer-full-<major.minor>.json`, selected by `WEBTREES_VERSION`), patch files, `stage-dist.sh` (builds the code tree of the image) and `setup.php` (sets webtrees up at the start) |

@@ -13,7 +13,7 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." >/dev/null && pwd)
 # The checks run as root in one container, so the mounts live through several
 # starts. Each case has its own directory with its own mounts.
 mounts=()
-for case in fresh first owner foreign private unknown old below nomodules linked readonly; do
+for case in fresh first owner foreign private unknown old below nomodules linked named readonly; do
     mounts+=(--tmpfs "/t/$case/html:mode=0755" --tmpfs "/t/$case/data:mode=0755")
     case "$case" in
         nomodules) ;;
@@ -188,6 +188,9 @@ check "the message names the mount" says "nothing may be mounted in it: /t/below
 check "the files in the mount are kept" test "$(cat /t/below/html/data/media/photo.jpg)" = photo
 check "the code around the mount is kept" test "$(cat /t/below/html/public/index.php)" = "front one"
 refuses "a missing modules mount" /t/nomodules
+mkdir /t/named/html/.webtrees-code-id.backup
+echo mine > /t/named/html/.webtrees-code-id.backup/file
+refuses "a directory with a name like the id file" /t/named
 ln -s /t/linked/target /t/linked/html/.webtrees-code-id
 refuses "a linked id file" /t/linked
 check "the message names the link" says "is a symlink"
@@ -211,6 +214,10 @@ LOCAL_USER_ID=0
 check "the user root is ignored" remap_www_data
 LOCAL_USER_ID=00
 check "another spelling of the user root is refused" refused remap_www_data
+LOCAL_USER_ID=4294967296
+check "a user id beyond the range of Linux is refused" refused remap_www_data
+LOCAL_USER_ID=1000 LOCAL_GROUP_ID=4294967296
+check "a group id beyond the range of Linux is refused" refused remap_www_data
 LOCAL_USER_ID=1000 LOCAL_GROUP_ID=0
 check "the group root is refused" refused remap_www_data
 check "the ids stay for root" test "$(id -u www-data):$(id -g www-data)" = 1000:1000
