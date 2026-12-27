@@ -198,7 +198,11 @@ cp -r "$saved" backup/part.incomplete
 cannot "a backup that is not complete" "not complete" restore part.incomplete
 cannot "a backup of the other kind of database" "other kind" KIND=sqlite restore "$saved"
 cannot "a failing backup of the present database" "--skip-backup" FAIL_ON=mariadb-dump restore "$saved"
-for file in database.sql.gz data.tar.gz modules.tar.gz; do
+cp -r "$saved" backup/file
+rm backup/file/database.sql.gz
+echo "made-up file" | gzip > backup/file/database.sqlite.gz
+cannot "a backup of SQLite for MariaDB" "other kind" restore file
+for file in database.sql.gz data.tar.gz media.tar.gz modules.tar.gz; do
     cp -r "$saved" backup/broken
     head -c 40 "$saved/$file" > "backup/broken/$file"
     cannot "a broken $file" "broken" restore broken
