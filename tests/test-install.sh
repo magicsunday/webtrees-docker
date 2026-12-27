@@ -49,6 +49,7 @@ esac
 IP
 chmod +x /stand-in/*
 PATH="/stand-in:$PATH"
+echo 'umask() { :; }' > /no-umask
 
 # folder [<line of .env>...] makes a new empty folder and goes there.
 folder() {
@@ -111,6 +112,11 @@ check "it counts" test "$(value APP_PORT)" = 8080
 folder
 check "a known address goes first" run HOST_LAN_IP=192.168.9.9 --yes
 check "it is shown" says "http://192.168.9.9:28080"
+
+# A volume of a NAS can ignore the umask, so the modes are set on their own.
+folder
+check "an installation without a working umask ends well" run "BASH_ENV=/no-umask" --yes
+check "only the user can read .env there" test "$(stat -c %a .env)" = 600
 
 # The image of an earlier version has no compose files.
 folder

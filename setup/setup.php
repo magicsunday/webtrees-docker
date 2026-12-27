@@ -32,6 +32,7 @@ use function addcslashes;
 use function array_diff_assoc;
 use function array_slice;
 use function bin2hex;
+use function chmod;
 use function error_reporting;
 use function fclose;
 use function file_exists;
@@ -265,7 +266,8 @@ final class Setup
             throw new SetupException('Cannot write to data/. Check its owner and the free space.');
         }
 
-        $written = fwrite($stream, $content);
+        // The volume of a NAS can ignore the umask.
+        $written = chmod($temporaryFile, 0600) ? fwrite($stream, $content) : false;
 
         if (
             !fclose($stream)

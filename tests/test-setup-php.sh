@@ -27,7 +27,7 @@ setup() {
     local variables=()
     while [[ "$1" != -- ]]; do variables+=("$1"); shift; done
     shift
-    env "${variables[@]}" su www-data -s /bin/sh -c 'exec php /setup.php "$@"' setup "$@" >/tmp/out 2>&1
+    env "${variables[@]}" su www-data -s /bin/sh -c 'exec php "${SETUP:-/setup.php}" "$@"' setup "$@" >/tmp/out 2>&1
 }
 refused() { ! setup "$@"; }
 says() { grep -qF -- "$1" /tmp/out; }
@@ -86,6 +86,12 @@ cp "$config" /tmp/config
 echo 'dbpass="broken-secret' >> "$config"
 check "a broken file is refused" refused MARIADB_HOST=other -- config
 check "a broken file is not quoted" silent_about broken-secret
+rm "$config"
+# A volume of a NAS can ignore the umask, so the mode is set on its own.
+sed 's/umask(0077)/umask(0022)/' /setup.php > /loose.php
+check "the copy of the program is another one" bash -c '! cmp -s /setup.php /loose.php'
+check "a file is written without a working umask" setup SETUP=/loose.php MARIADB_PASSWORD=x -- config
+check "only webtrees can read that file" test "$(stat -c %a "$config")" = 600
 rm "$config"
 check "a database in a file is written" setup SQLITE_DBNAME=webtrees -- config
 check "a start with the variables of both databases completes" setup SQLITE_DBNAME=webtrees MARIADB_PASSWORD=x MARIADB_DATABASE=family -- config

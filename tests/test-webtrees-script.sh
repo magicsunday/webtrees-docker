@@ -214,6 +214,15 @@ check "other settings are mentioned" says "differ"
 check "a restore that breaks off ends with an error" refused FAIL_ON="DROP TABLE" restore "$saved" --yes
 check "the message says how to go on" says "Run the same command again"
 
+# A volume of a NAS can ignore the umask, so the modes are set on their own.
+installation
+echo 'umask() { :; }' > /no-umask
+check "a backup without a working umask ends well" run BASH_ENV=/no-umask backup
+check "only the user can read it" test "$(stat -c %a "$(folder)")" = 700
+echo "webtrees-backup:old-1 webtrees:2.1 phpfpm" > "$(folder)/images"
+check "a restore of an earlier version ends well" run BASH_ENV=/no-umask restore "$(folder)" --yes
+check "only the user can read the changed .env" test "$(stat -c %a .env)" = 600
+
 for wrong in "backup --other" "update now" "restore" "other"; do
     # shellcheck disable=SC2086 # The words are the arguments.
     run $wrong

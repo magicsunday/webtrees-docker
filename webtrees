@@ -181,6 +181,8 @@ backup() {
     folder="backup/$name.incomplete"
     mkdir -p backup
     mkdir "$folder"
+    # The volume of a NAS can ignore the umask.
+    chmod 700 "$folder"
 
     say "Saving the database"
     start_database
@@ -253,10 +255,12 @@ use_version() {
         ! grep -qxF "$name" <<<"$(docker compose config --images </dev/null)" || continue
         (
             umask 077
+            : >./.env.new
+            chmod 600 ./.env.new
             {
                 grep -vE '^[[:space:]]*WEBTREES_(IMAGE|TAG)=' .env || true
                 printf '%s\n' "WEBTREES_IMAGE=${name%:*}" "WEBTREES_TAG=${name##*:}"
-            } >./.env.new
+            } >>./.env.new
         )
         mv -f ./.env.new .env
         give_to_caller .env

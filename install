@@ -242,7 +242,10 @@ write_settings() {
 
     (
         umask 077
-        [[ "$installed" == yes ]] || say "$MARK" >"$temporary/env"
+        : >"$temporary/env"
+        # The volume of a NAS can ignore the umask.
+        chmod 600 "$temporary/env"
+        [[ "$installed" == yes ]] || say "$MARK" >>"$temporary/env"
         if [[ -f .env ]]; then
             cat .env >>"$temporary/env"
             [[ -z "$(tail -c 1 .env)" ]] || say "" >>"$temporary/env"
