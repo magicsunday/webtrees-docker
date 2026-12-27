@@ -14,7 +14,7 @@ For the env-var that flips the inside-the-stack HTTPS redirect, see
 
 ## Workflow 1: Traefik + ACME
 
-With a line `DOMAIN` in `.env` the installation joins the network of your Traefik and gets a router for that domain on the entry point `websecure`, see [`proxy-traefik.md`](proxy-traefik.md). The certificate is the job of Traefik. The labels name no resolver, so Traefik takes its default resolver, a certificate from a file or whatever else is set up there.
+With a line `DOMAIN` in `.env` the installation joins the network of your Traefik and gets a router for that domain on the entry point `websecure`, see [`proxy-traefik.md`](proxy-traefik.md). The certificate is the job of Traefik. The line `TRAEFIK_CERTRESOLVER` in `.env` names the resolver that gets it. Without that line Traefik takes a certificate from its files.
 
 ### Prerequisites
 
@@ -22,12 +22,12 @@ With a line `DOMAIN` in `.env` the installation joins the network of your Traefi
 |---|---|
 | Public DNS for the configured hostname pointing at the Traefik host | ACME's HTTP-01 / TLS-ALPN challenge needs the issuer to reach Traefik on :80 / :443. |
 | Traefik's `entryPoints.websecure` published on :443 with TLS enabled | The labels of the installation use this entrypoint name. |
-| A default `certificatesResolver` in Traefik's static config | The labels name no resolver. |
+| A `certificatesResolvers` entry in Traefik's static config | Its name goes into `TRAEFIK_CERTRESOLVER`. |
 | Outbound :443 from the Traefik host to the ACME issuer's directory | Cert registration + challenge responses. |
 
 ### Install
 
-Write `DOMAIN=webtrees.example.org` into `.env` before the installation, see [`proxy-traefik.md`](proxy-traefik.md#install).
+Write `DOMAIN=webtrees.example.org` and `TRAEFIK_CERTRESOLVER=<name>` into `.env` before the installation, see [`proxy-traefik.md`](proxy-traefik.md#install).
 
 The first start triggers Traefik to request the cert.
 The first browser hit serves it.
@@ -48,8 +48,8 @@ need to include it.
   inspect `docker logs traefik` for which resolver / store handed
   back the cert and adjust at the Traefik level. Common cause: a
   staging `caServer` left in the ACME resolver block from initial
-  setup; a file-provider cert masking the ACME path; or no resolver
-  configured at all.
+  setup; a file-provider cert masking the ACME path; or no
+  `TRAEFIK_CERTRESOLVER` in `.env`.
 - **`ERR_TOO_MANY_REDIRECTS`**: the in-container trust gate refused
   `X-Forwarded-Proto: https` from Traefik because Traefik runs on a
   Docker network outside the trusted CIDR set. Set

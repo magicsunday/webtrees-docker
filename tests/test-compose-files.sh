@@ -125,7 +125,10 @@ else
     fail "defaults: Compose accepts the files"
 fi
 
-if merged=$(merge compose.yaml:compose.sqlite.yaml:compose.traefik.yaml "${domain[@]}" TRAEFIK_NETWORK=proxy); then
+if merged=$(merge compose.yaml:compose.sqlite.yaml:compose.traefik.yaml "${domain[@]}" TRAEFIK_NETWORK=proxy \
+    TRAEFIK_CERTRESOLVER=made-up); then
+    check "Traefik: the router takes the resolver for certificates" '
+        .services.nginx.labels["traefik.http.routers.webtrees.tls.certresolver"] == "made-up"'
     check "Traefik: https is enforced" '.services.nginx.environment.ENFORCE_HTTPS == "TRUE"'
     # shellcheck disable=SC2016  # the backticks belong to the rule of Traefik
     check "Traefik: the router uses the domain and TLS" '

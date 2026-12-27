@@ -371,7 +371,7 @@ Where should webtrees be reachable?
 QUESTION
             ask ">" 1
             if [[ "$answer" == 2 ]]; then
-                say "This needs a Traefik that runs already and gets certificates. Write DOMAIN=<your domain> into $PWD/.env and start the installer again."
+                say "This needs a Traefik that runs already and gets certificates. Write DOMAIN=<your domain> and TRAEFIK_CERTRESOLVER=<name of its certificate resolver> into $PWD/.env and start the installer again."
                 hint=""
                 exit 0
             fi

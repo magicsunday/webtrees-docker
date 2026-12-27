@@ -20,6 +20,8 @@ services:
             - traefik.http.routers.${COMPOSE_PROJECT_NAME}.rule=Host(`${DOMAIN:-${DEV_DOMAIN:?Set DOMAIN in .env to the address of the site}}`)
             - traefik.http.routers.${COMPOSE_PROJECT_NAME}.entrypoints=websecure
             - traefik.http.routers.${COMPOSE_PROJECT_NAME}.tls=true
+            # A router with TLS of its own does not take the default resolver.
+            - traefik.http.routers.${COMPOSE_PROJECT_NAME}.tls.certresolver=${TRAEFIK_CERTRESOLVER:-}
             - traefik.http.services.${COMPOSE_PROJECT_NAME}-service.loadbalancer.server.port=80
         networks:
             - default

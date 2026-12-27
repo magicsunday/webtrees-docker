@@ -8,19 +8,22 @@ This guide puts webtrees behind a Traefik that runs already on the same host and
 |---|---|
 | A Docker network that Traefik uses, named `traefik` | webtrees joins it. Another name goes into `TRAEFIK_NETWORK` |
 | An entry point `websecure` with TLS | The router of webtrees uses it |
-| A default certificate resolver, or a certificate for the domain | The router names no resolver, see [`https-certs.md`](https-certs.md) |
+| A certificate resolver, or a certificate for the domain in the files of Traefik | The name of the resolver goes into `TRAEFIK_CERTRESOLVER`, see [`https-certs.md`](https-certs.md) |
 | `--providers.docker=true` | Traefik reads the labels of the containers |
 | A DNS record of the domain that points to the host | Visitors and the certificate service need it |
 
 ## Install
 
-Write the domain into the file `.env` of an empty folder and run the installer there:
+Write the domain and the name of your certificate resolver into the file `.env` of an empty folder and run the installer there. The name stands in the settings of Traefik, for example `letsencrypt` in `--certificatesresolvers.letsencrypt.acme.email=…`:
 
 ```bash
 mkdir webtrees && cd webtrees
 echo 'DOMAIN=tree.example.org' > .env
+echo 'TRAEFIK_CERTRESOLVER=letsencrypt' >> .env
 curl -fsSL https://raw.githubusercontent.com/magicsunday/webtrees-docker/main/install | bash
 ```
+
+Without the line `TRAEFIK_CERTRESOLVER` Traefik takes a certificate from its files, or shows its own one, of which browsers warn. It does not fall back to a default resolver of the entry point.
 
 If the network of your Traefik has another name, add it before:
 
@@ -32,10 +35,11 @@ The installer then takes `compose.traefik.yaml` in place of `compose.publish.yam
 
 ## An installation that has a port already
 
-Add the domain to `.env` and replace `compose.publish.yaml` in the line `COMPOSE_FILE`:
+Add the domain and the resolver to `.env` and replace `compose.publish.yaml` in the line `COMPOSE_FILE`:
 
 ```dotenv
 DOMAIN=tree.example.org
+TRAEFIK_CERTRESOLVER=letsencrypt
 COMPOSE_FILE=compose.yaml:compose.mariadb.yaml:compose.traefik.yaml:compose.override.yaml
 ```
 
@@ -55,7 +59,7 @@ Traefik gets the certificate when the router appears, which takes up to a minute
 docker logs traefik 2>&1 | grep -i -E 'acme|certificate'
 ```
 
-Most often the DNS record is missing, or earlier attempts reached the limit of the certificate service.
+If there is no such message, compare `TRAEFIK_CERTRESOLVER` in `.env` with the name in the settings of Traefik. Most often the DNS record is missing, or earlier attempts reached the limit of the certificate service.
 
 ### 502 or 504 on every request
 

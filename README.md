@@ -95,7 +95,7 @@ These settings choose another way of running. Write them into `.env` before the 
 | No database server, enough for a small tree | `SQLITE_DBNAME=webtrees` | |
 | Your own MariaDB or MySQL server | `MARIADB_HOST`, `MARIADB_PASSWORD` and more | [docs/byod.md](docs/byod.md) |
 | Pictures from a folder that exists already | `WEBTREES_MEDIA_DIR=/path/to/pictures` | [docs/byod.md](docs/byod.md) |
-| A domain with HTTPS through your Traefik | `DOMAIN=tree.example.org` | [docs/proxy-traefik.md](docs/proxy-traefik.md) |
+| A domain with HTTPS through your Traefik | `DOMAIN=tree.example.org` and `TRAEFIK_CERTRESOLVER=<name>` | [docs/proxy-traefik.md](docs/proxy-traefik.md) |
 
 Another reverse proxy such as Caddy or nginx on the host points to the port of the installation, see [docs/https-certs.md](docs/https-certs.md).
 
