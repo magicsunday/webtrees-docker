@@ -13,7 +13,7 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." >/dev/null && pwd)
 # The checks run as root in one container, so the mounts live through several
 # starts. Each case has its own directory with its own mounts.
 mounts=()
-for case in fresh first owner foreign private unknown old below nomodules linked named readonly; do
+for case in fresh first owner foreign private unknown old below nomodules linked named readonly scans pictures link; do
     mounts+=(--tmpfs "/t/$case/html:mode=0755" --tmpfs "/t/$case/data:mode=0755")
     case "$case" in
         nomodules) ;;
@@ -23,6 +23,7 @@ for case in fresh first owner foreign private unknown old below nomodules linked
 done
 
 docker run --rm -i --network none --entrypoint bash "${mounts[@]}" --tmpfs /t/below/html/data/media \
+    --tmpfs /t/scans/data/media/scans --tmpfs /t/pictures/data/media:mode=0755 \
     -v "$repo/rootfs/docker-entrypoint.sh:/docker-entrypoint.sh:ro" \
     -v "$repo/tests/lib/check.sh:/check.sh:ro" \
     "${TEST_IMAGE:?name the image to test}" -s <<'CHECKS'
@@ -147,7 +148,10 @@ check "data that www-data cannot write stops the start" refused replace_webtrees
 check "the message names the user id" says LOCAL_USER_ID
 check "the owner of data is kept" test "$(owner $w/data)" = 1000:1000
 chmod 0777 $w/data
+mkdir $w/data/media
+chown 1000:1000 $w/data/media
 check "modules of the host user are fine" replace_webtrees_code $w /one
+check "the owner of the pictures is kept" test "$(owner $w/data/media)" = 1000:1000
 check "the owner of modules is kept" test "$(owner $w/modules)" = 1000:1000
 
 w=/t/foreign
@@ -157,6 +161,20 @@ chmod 0644 $w/data/webtrees.sqlite
 check "a file that www-data cannot write does not stop the start" replace_webtrees_code $w /one
 replace_webtrees_code $w /one >/tmp/out 2>&1
 check "a file that www-data cannot write is reported" says webtrees.sqlite
+
+# Docker creates the missing data/media as root when only a folder below is a mount.
+w=/t/scans
+check "a mount below data/media is fine" replace_webtrees_code $w /one
+check "webtrees can store pictures next to it" as_www_data 'touch "$1"' $w/data/media/picture.jpg
+check "the mount below keeps its owner" test "$(owner $w/data/media/scans)" = 0:0
+w=/t/link
+mkdir /elsewhere
+ln -s /elsewhere $w/data/media
+check "a link in place of the folder is fine" replace_webtrees_code $w /one
+check "its target keeps the owner" test "$(owner /elsewhere)" = 0:0
+w=/t/pictures
+check "an own folder for pictures is fine" replace_webtrees_code $w /one
+check "it keeps its owner" test "$(owner $w/data/media)" = 0:0
 
 w=/t/private
 chown 1000:1000 $w/modules

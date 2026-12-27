@@ -267,6 +267,11 @@ prepare_mounts() {
     if [[ "$(stat -c %u "$www_dir/data")" == 0 ]]; then
         chown "$owner" "$www_dir/data" || return 1
     fi
+    # Docker creates the folder for pictures as root when only a folder below is a mount.
+    if [[ -d "$www_dir/data/media" && ! -L "$www_dir/data/media" && "$(stat -c %u "$www_dir/data/media")" == 0 ]] \
+        && ! awk -v folder="$www_dir/data/media" '$5 == folder { found = 1 } END { exit !found }' /proc/self/mountinfo; then
+        chown "$owner" "$www_dir/data/media" 2>/dev/null || true
+    fi
 
     # shellcheck disable=SC2016 # The inner shell expands the variable.
     if ! as_www_data 'test -w "$1" && test -x "$1"' "$www_dir/data"; then
