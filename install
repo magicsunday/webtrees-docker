@@ -353,7 +353,7 @@ main() {
     image=${image:-ghcr.io/magicsunday/webtrees-php-full}:$tag
     name=$(setting COMPOSE_PROJECT_NAME)
     name=${name:-$(project_name)}
-    address=$(lan_address)
+    address=${HOST_LAN_IP-$(lan_address)}
     link="http://${address:-localhost}:$port"
     [[ -z "$domain" ]] || link="https://$domain"
     # These would lead to another installation than the one of this folder.

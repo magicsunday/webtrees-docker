@@ -109,6 +109,10 @@ check "another port is added" run --yes --port 8080
 check "it counts" test "$(value APP_PORT)" = 8080
 
 folder
+check "a known address goes first" run HOST_LAN_IP=192.168.9.9 --yes
+check "it is shown" says "http://192.168.9.9:28080"
+
+folder
 check "all options are taken" run --port 8080 --admin-user eva --admin-email eva@example.org --yes
 check "the port is" test "$(value APP_PORT)" = 8080
 check "the port is checked" called "-p 8080:80"
