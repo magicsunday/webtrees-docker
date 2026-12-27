@@ -371,7 +371,9 @@ restore_database() {
         gzip -dc "$source/database.sqlite.gz" | quiet in_phpfpm sh -c '
             set -o errexit
             cd /var/www/data
-            cat >"$1.sqlite.new"
+            : >"$1.sqlite.new"
+            chmod 600 "$1.sqlite.new"
+            cat >>"$1.sqlite.new"
             chown "${LOCAL_USER_ID:-82}:${LOCAL_GROUP_ID:-82}" "$1.sqlite.new"
             rm -f "$1.sqlite-journal" "$1.sqlite-wal" "$1.sqlite-shm"
             mv "$1.sqlite.new" "$1.sqlite"' sh "$sqlite_name"

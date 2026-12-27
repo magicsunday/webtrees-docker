@@ -165,8 +165,11 @@ final class Setup
             $config['dbtype'] = 'sqlite';
             $config['dbname'] = $sqliteName;
 
-            // webtrees cannot connect to a database file that does not exist yet.
-            if (!touch(Webtrees::DATA_DIR . $sqliteName . '.sqlite')) {
+            $databaseFile = Webtrees::DATA_DIR . $sqliteName . '.sqlite';
+
+            // webtrees cannot connect to a database file that does not exist yet. The
+            // file holds the family tree and accounts, so only webtrees may read it.
+            if (!file_exists($databaseFile) && (!touch($databaseFile) || !chmod($databaseFile, 0600))) {
                 throw new SetupException('Cannot create the SQLite database file in data/');
             }
         } elseif ($this->environment('MARIADB_PASSWORD') !== null) {

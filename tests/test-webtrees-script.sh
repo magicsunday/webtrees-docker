@@ -234,6 +234,12 @@ check "an own folder for pictures keeps its owner" test "$(stat -c %u /var/www/d
 check "its files keep their owner" test "$(stat -c %u /var/www/data/media/other.jpg)" = 4321
 check "an own folder below keeps its owner" test "$(stat -c %u "/var/www/modules/own folder/other.php")" = 4321
 
+installation
+check "a backup of SQLite ends well" run KIND=sqlite backup
+check "its restore ends well" run KIND=sqlite restore "$(folder)" --yes
+check "the database is back" test "$(cat /var/www/data/webtrees.sqlite)" = "made-up file"
+check "only webtrees can read it" test "$(stat -c %a:%u /var/www/data/webtrees.sqlite)" = 600:1234
+
 # A volume of a NAS can ignore the umask, so the modes are set on their own.
 installation
 echo 'umask() { :; }' > /no-umask

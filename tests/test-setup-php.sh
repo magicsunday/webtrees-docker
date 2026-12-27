@@ -94,6 +94,7 @@ check "a file is written without a working umask" setup SETUP=/loose.php MARIADB
 check "only webtrees can read that file" test "$(stat -c %a "$config")" = 600
 rm "$config"
 check "a database in a file is written" setup SQLITE_DBNAME=webtrees -- config
+check "only webtrees can read the database" test "$(stat -c %a "$data/webtrees.sqlite")" = 600
 check "a start with the variables of both databases completes" setup SQLITE_DBNAME=webtrees MARIADB_PASSWORD=x MARIADB_DATABASE=family -- config
 check "the database in a file goes first" test "$(key dbtype) $(key dbname)" = "sqlite webtrees"
 check "a change to MariaDB is written" setup MARIADB_PASSWORD=x MARIADB_DATABASE=family -- config
