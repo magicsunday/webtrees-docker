@@ -88,6 +88,14 @@ readonly CONNECT='
         SELECT table_name FROM information_schema.tables
         WHERE table_schema = DATABASE() AND table_type = '\''BASE TABLE'\''
             AND LEFT(table_name, CHAR_LENGTH('\''$prefix'\'')) = '\''$prefix'\''")
+    for table in $tables; do
+        case "$table" in
+            "$prefix"?*site_setting)
+                echo "The table $table belongs to another webtrees, whose prefix begins with $prefix as well. Only the prefix tells the tables apart." >&2
+                exit 1
+                ;;
+        esac
+    done
 '
 
 # Reads which database the installation uses: "db", "db-client" or "sqlite" in

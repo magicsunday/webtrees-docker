@@ -28,7 +28,7 @@ Only `MARIADB_HOST` and `MARIADB_PASSWORD` are needed, the other lines show the 
 
 The database may already hold the tables of a webtrees installation. They are used and brought to the version of the image. Make a backup before. If the names of its tables do not begin with `wt_`, add the line `WEBTREES_TABLE_PREFIX=<prefix>`.
 
-Another application can share the database. `./webtrees backup` and `restore` touch only the tables with the prefix of webtrees.
+Another application can share the database. `./webtrees backup` and `restore` touch only the tables with the prefix of webtrees. Two installations of webtrees in one database need prefixes of which none is the beginning of the other, `anna_` and `ben_` for example. With `wt_` and `wt_anna_` both commands and `./webtrees update` stop with a message.
 
 ## Own folder for pictures
 

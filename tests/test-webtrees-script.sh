@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # Tests what the script `webtrees` does when a step fails or a backup is not usable.
-# A stand-in for docker answers its calls. The Bash is the one of macOS.
+# A stand-in for docker answers its calls. The Bash is the one of macOS. The part with
+# a real MariaDB shows which tables a restore replaces.
 #
 # Usage:
 #   ./tests/test-webtrees-script.sh
@@ -12,10 +13,14 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." >/dev/null && pwd)
 # shellcheck source=scripts/lib/images.env
 source "$repo/scripts/lib/images.env"
 
+status=0
+# The volumes lie on one file system, as folders of the user mostly do.
 docker run --rm -i --network none \
     -v "$repo/webtrees:/webtrees:ro" \
     -v "$repo/tests/lib/check.sh:/check.sh:ro" \
-    "$CI_IMAGE_BASH_MACOS" bash -s <<'CHECKS'
+    -v /var/www/data -v /var/www/data/media \
+    -v /var/www/modules -v "/var/www/modules/own folder" \
+    "$CI_IMAGE_BASH_MACOS" bash -s <<'CHECKS' || status=1
 set -o nounset
 # shellcheck source=/dev/null
 source /check.sh
@@ -234,3 +239,58 @@ check "the message names .env" says ".env is missing"
 
 exit "$fail"
 CHECKS
+
+image=$(sed -n 's/^ *image: *//p' "$repo/compose.mariadb.yaml")
+docker run --rm -i --network none \
+    -v "$repo/webtrees:/webtrees:ro" \
+    -v "$repo/tests/lib/check.sh:/check.sh:ro" \
+    -e MARIADB_ROOT_PASSWORD=made-up -e MARIADB_DATABASE=webtrees \
+    -e MARIADB_USER=webtrees -e MARIADB_PASSWORD=made-up \
+    "$image" bash -s <<'CHECKS' || status=1
+set -o nounset
+# shellcheck source=/dev/null
+source /check.sh
+
+docker-entrypoint.sh mariadbd > /tmp/server 2>&1 < /dev/null &
+for _ in {1..120}; do
+    healthcheck.sh --connect --innodb_initialized > /dev/null 2>&1 && break
+    sleep 1
+done
+sql() { MYSQL_PWD=made-up mariadb --user=webtrees --batch --skip-column-names webtrees --execute="$1"; }
+
+mkdir /stand-in /site
+cat > /stand-in/docker <<'DOCKER'
+#!/bin/bash
+case "$*" in
+    *parse_ini_file*) printf 'mysql\nwebtrees\nwt_\n' ;;
+    *"config --services"* | *"ps --services"*) echo db ;;
+    "compose exec -T db "*) exec "${@:5}" ;;
+esac
+DOCKER
+chmod +x /stand-in/docker
+PATH="/stand-in:$PATH"
+cp /webtrees /site/webtrees
+cd /site || exit 1
+touch .env
+
+sql "CREATE TABLE wt_site_setting (v INT); INSERT INTO wt_site_setting VALUES (1);
+    CREATE TABLE other_app (v INT); INSERT INTO other_app VALUES (1)"
+check "a backup ends well" ./webtrees backup --database-only
+saved=$(echo backup/*)
+sql "UPDATE wt_site_setting SET v = 2; UPDATE other_app SET v = 2; CREATE TABLE wt_new (v INT)"
+check "its restore ends well" ./webtrees restore "$saved" --yes --skip-backup
+check "the table of webtrees is back" test "$(sql "SELECT v FROM wt_site_setting")" = 1
+check "a newer table of webtrees is gone" test -z "$(sql "SHOW TABLES LIKE 'wt_new'")"
+check "the table of another application stays as it is" test "$(sql "SELECT v FROM other_app")" = 2
+
+sql "CREATE TABLE wt_anna_site_setting (v INT)"
+refused() { ! ./webtrees "$@" > /tmp/out 2>&1; }
+check "a backup with the tables of another webtrees is refused" refused backup --database-only
+check "the message names the table" grep -q wt_anna_site_setting /tmp/out
+check "a restore is refused" refused restore "$saved" --yes --skip-backup
+check "the tables of the other webtrees stay" test -n "$(sql "SHOW TABLES LIKE 'wt_anna_site_setting'")"
+
+exit "$fail"
+CHECKS
+
+exit "$status"
