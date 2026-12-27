@@ -37,7 +37,7 @@ echo "$call" >> /tmp/calls
 [[ -z "${COMPOSE_FILE:-}" ]] || { echo "made-up other installation" >&2; exit 1; }
 [[ -z "${FAIL_ON:-}" || "$call" != *"$FAIL_ON"* ]] || { echo "made-up failure" >&2; exit 1; }
 case "$call" in
-    *parse_ini_file*) printf '%s\nwebtrees\n%s\n' "${KIND:-mysql}" "${PREFIX:-wt_}" ;;
+    *parse_ini_file*) printf '%s\n%s\n%s\n' "${KIND:-mysql}" "${NAME:-webtrees}" "${PREFIX:-wt_}" ;;
     *VACUUM*) echo "made-up file" ;;
     *"config --services "*) printf 'phpfpm\nnginx\n%s\n' "${SERVICE:-db}" ;;
     *"config --images "*) printf 'nginx:1\nwebtrees:%s\n' "${CONFIGURED:-2.2}" ;;
@@ -241,6 +241,12 @@ chmod 750 /var/www/data/media
 touch /var/www/data/media/other.jpg "/var/www/modules/own folder/other.php"
 chown 4322:4322 /var/www/data/media/other.jpg
 chown 4321:4321 "/var/www/modules/own folder/other.php"
+# The files behind links belong to somebody else.
+touch /var/www/behind-data /var/www/behind-media
+chown 4323:4323 /var/www/behind-data /var/www/behind-media
+ln -s /var/www/behind-data /var/www/data/link
+ln -s /var/www/behind-media /var/www/data/media/link
+chown -h 1000:1000 /var/www/data/link /var/www/data/media/link
 check "a restore with own folders ends well" run restore "$saved" --yes
 check "data belongs to webtrees" test "$(stat -c %u:%g /var/www/data/hostname)" = 1234:1235
 check "modules belong to webtrees" test "$(stat -c %u:%g /var/www/modules/hostname)" = 1234:1235
@@ -252,6 +258,8 @@ check "a backup from another group ends well" run backup
 check "a restore with another group ends well" run restore "$(folder)" --yes
 check "the pictures keep the group of the folder" test "$(stat -c %g /var/www/data/media/hostname)" = 4321
 check "the files of others keep their owner" test "$(stat -c %u /var/www/data/media/other.jpg)" = 4322
+check "a link in data does not lead to another owner" test "$(stat -c %u /var/www/behind-data)" = 4323
+check "a link in the pictures does not lead to another owner" test "$(stat -c %u /var/www/behind-media)" = 4323
 check "an own folder below keeps its owner" test "$(stat -c %u "/var/www/modules/own folder/other.php")" = 4321
 
 installation
@@ -259,6 +267,10 @@ check "a backup of SQLite ends well" run KIND=sqlite backup
 check "its restore ends well" run KIND=sqlite restore "$(folder)" --yes
 check "the database is back" test "$(cat /var/www/data/webtrees.sqlite)" = "made-up file"
 check "only webtrees can read it" test "$(stat -c %a:%u /var/www/data/webtrees.sqlite)" = 600:1234
+check "a database name with a path is refused" \
+    refused KIND=sqlite NAME=../outside restore "$(folder)" --yes --skip-backup
+check "the message names the file with the name" says "data/config.ini.php holds an unusual"
+check "nothing is written beside data" test ! -e /var/www/outside.sqlite
 
 # A volume of a NAS can ignore the umask, so the modes are set on their own.
 installation

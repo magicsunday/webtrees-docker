@@ -209,6 +209,9 @@ refuses "a missing modules mount" /t/nomodules
 mkdir /t/named/html/.webtrees-code-id.1backup
 echo mine > /t/named/html/.webtrees-code-id.1backup/file
 refuses "a directory with a name like the id file" /t/named
+rm -r /t/named/html/.webtrees-code-id.1backup
+echo mine > /t/named/html/.webtrees-code-id.backup
+refuses "a file with a name like the id file" /t/named
 ln -s /t/linked/target /t/linked/html/.webtrees-code-id
 refuses "a linked id file" /t/linked
 check "the message names the link" says "is a symlink"
