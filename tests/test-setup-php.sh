@@ -62,6 +62,9 @@ check "only webtrees can read the file" test "$(stat -c %a:%U "$config")" = 600:
 check "the first line hides the file from a browser" test "$(head -1 "$config")" = '; <?php return; ?> DO NOT DELETE THIS LINE'
 check "the defaults are complete" test "$(key dbtype) $(key dbhost) $(key dbport) $(key dbname) $(key tblpfx)" = "mysql db 3306 webtrees wt_"
 printf '%s\n' 'mysql_utf8mb4 = "1"' 'own_key = "own value"' >> "$config"
+check "readable addresses without a base URL are refused" refused WEBTREES_REWRITE_URLS=1 -- config
+check "the message names the missing variable" says WEBTREES_BASE_URL
+check "the file still turns them off" test "$(key rewrite_urls)" = 0
 check "single values are changed" setup WEBTREES_BASE_URL=https://example.org/tree/ -- config
 check "the base URL arrives" test "$(key base_url)" = https://example.org/tree
 for switch in 1:1 0:0 yes:0 true:1 false:0 TRUE:1 FALSE:0 1:1 yes:1; do

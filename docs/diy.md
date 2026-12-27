@@ -42,7 +42,7 @@ DIY stack has to set.
 | `MARIADB_PASSWORD_FILE` | yes | Path inside the container to a file containing the password. Trailing newlines are removed, embedded newlines are kept. Use this in preference to `MARIADB_PASSWORD`, so that the password stands neither in the compose file nor in the output of `docker inspect`. |
 | `MARIADB_PORT` | no (default `3306`) | Override for non-standard ports. |
 | `ENVIRONMENT` | no (default `production`) | Sets webtrees' debug behaviour. Use `development` only behind firewalls. |
-| `WEBTREES_REWRITE_URLS` | no (default `0`) | `1` activates webtrees' pretty-URLs feature. With one volume it takes effect only when `WT_ADMIN_USER` is set. |
+| `WEBTREES_REWRITE_URLS` | no (default `0`) | `1` activates webtrees' pretty-URLs feature. It needs `WEBTREES_BASE_URL`. With one volume it takes effect only when `WT_ADMIN_USER` is set. |
 | `WEBTREES_BASE_URL` | no (default unset) | Public base URL such as `https://wt.example.com`, written to `base_url` in `config.ini.php`. With one volume it takes effect only when `WT_ADMIN_USER` is set. Must start with `http://` or `https://`. |
 
 Headless admin-bootstrap (writes `config.ini.php`, runs the schema

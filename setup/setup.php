@@ -208,6 +208,14 @@ final class Setup
             $config['base_url'] = rtrim($baseUrl, '/');
         }
 
+        // webtrees guesses a missing base URL from the address and then finds no page.
+        if (
+            ($config['rewrite_urls'] === '1')
+            && ($config['base_url'] === '')
+        ) {
+            throw new SetupException('WEBTREES_REWRITE_URLS=1 needs the address of the site in WEBTREES_BASE_URL, for example http://192.168.1.10:28080. WEBTREES_REWRITE_URLS=0 turns it off.');
+        }
+
         if ($config === $stored) {
             return;
         }
