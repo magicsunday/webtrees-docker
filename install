@@ -301,7 +301,7 @@ check_port() {
 
 # Creates the administrator in a container that ends, so the password is stored nowhere.
 create_administrator() {
-    local output
+    local output status=0
     export WT_ADMIN_USER="$admin_user" WT_ADMIN_EMAIL="$admin_email" WT_ADMIN_PASSWORD
     local passed=(-e WT_ADMIN_USER -e WT_ADMIN_EMAIL)
     WT_ADMIN_PASSWORD=""
@@ -313,13 +313,18 @@ create_administrator() {
         unset WT_ADMIN_PASSWORD
     fi
 
-    if ! output=$(docker compose run --rm -T "${passed[@]}" phpfpm true </dev/null); then
-        say "$output" >&2
-        fail "webtrees could not be set up."
-    fi
+    output=$(docker compose run --rm -T "${passed[@]}" phpfpm true </dev/null) || status=$?
+    # The account stays when a later step of the setup fails, and nothing else has its password.
     if [[ "$output" == *"Created the administrator"* ]]; then
         account="User:      $admin_user
 Password:  ${WT_ADMIN_PASSWORD:-the one from .env, remove it there now}"
+        hint="$account
+
+$hint"
+    fi
+    if [[ "$status" -ne 0 ]]; then
+        say "$output" >&2
+        fail "webtrees could not be set up."
     fi
     unset WT_ADMIN_USER WT_ADMIN_EMAIL WT_ADMIN_PASSWORD
 }
@@ -408,9 +413,6 @@ QUESTION
     if [[ -z "$installed" ]] || ! docker compose run --rm -T phpfpm true >/dev/null 2>&1 </dev/null; then
         ask_administrator
         create_administrator
-        [[ -z "$account" ]] || hint="$account
-
-$hint"
     fi
 
     say "Starting webtrees"

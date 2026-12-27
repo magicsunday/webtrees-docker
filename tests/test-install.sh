@@ -36,7 +36,7 @@ case "$*" in
     "ps --all"*) echo "${CONTAINERS:-}" ;;
     "volume ls"*) echo "${VOLUMES:-}" ;;
     *webtrees-stack*) tar -C /image -cf - . ;;
-    *WT_ADMIN_USER*) echo "${SETUP:-Created the administrator}" ;;
+    *WT_ADMIN_USER*) echo "${SETUP:-Created the administrator}"; exit "${SETUP_STATUS:-0}" ;;
 esac
 DOCKER
 # A default route, so that the address does not depend on the test container.
@@ -112,6 +112,17 @@ check "it counts" test "$(value APP_PORT)" = 8080
 folder
 check "a known address goes first" run HOST_LAN_IP=192.168.9.9 --yes
 check "it is shown" says "http://192.168.9.9:28080"
+
+# The setup can fail after it created the account, at a wrong mail setting for example.
+folder
+check "a setup that fails after the account ends with an error" refused SETUP_STATUS=1 --yes
+password=$(sed -n 's/^Password:  //p' /tmp/out)
+check "the password is shown all the same" test "${#password}" -eq 20
+check "it is the one of the account" grep -q "phpfpm true admin admin@example.org $password" /tmp/passed
+check "the message says how to go on" says "Start the installer again"
+folder
+check "a setup that fails before the account ends with an error" refused SETUP="made-up failure" SETUP_STATUS=1 --yes
+check "no password is shown for it" bash -c "! grep -q Password: /tmp/out"
 
 # A volume of a NAS can ignore the umask, so the modes are set on their own.
 folder
