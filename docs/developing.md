@@ -8,10 +8,12 @@ Docker images, and the compose chain. Self-hosters should follow the
 
 | Path | Purpose |
 |---|---|
-| `installer/` | Python wizard (Jinja templates + pytest suite) |
+| `install` | Installs webtrees for users, `--mode dev` hands over to the wizard |
+| `webtrees` | Backup, restore and update of an installation |
+| `installer/` | Python wizard of the development setup (Jinja templates + pytest suite) |
 | `rootfs/` | Files baked into the images at build time (nginx config, entrypoint scripts) |
 | `app/` | Bind-mounted webtrees source for `--mode dev` |
-| `setup/` | Composer manifests for the `core` and `full` editions plus webtrees patches |
+| `setup/` | Composer manifests for the `core` and `full` editions, webtrees patches, `stage-dist.sh` (code tree of the image) and `setup.php` (setup of webtrees at the start) |
 | `scripts/` | Buildbox helper scripts invoked by the make targets |
 | `Dockerfile` | Multi-stage build of the runtime images, the buildbox and the module tooling image (`grep '^FROM' Dockerfile` lists the stages); the wizard image is built separately from `installer/Dockerfile` |
 | `compose.yaml` | Base service definitions (db, phpfpm, nginx) |
@@ -101,8 +103,8 @@ module's working tree.
 ## Wizard Development
 
 The Python wizard lives in `installer/` and has its own pytest suite
-(113 tests covering rendering, prompts, prerequisites, port probing,
-secrets, demo-tree generation, dev flow).
+(rendering, prompts, prerequisites, port probing, secrets, demo-tree
+generation, dev flow).
 
 ```bash
 cd installer
@@ -156,7 +158,7 @@ git tag v1.2.3 && git push origin v1.2.3
 major from the `Dockerfile` and the newest PHP minor from
 `dev/php-versions.json`. A follow-up smoke job starts the
 `core` and `full` edition with the freshly built image of each version pair. The
-`demo` and `dev` cells only render their files.
+`dev` cells only render their files.
 
 ## Common Make Targets
 

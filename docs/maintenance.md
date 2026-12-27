@@ -4,8 +4,8 @@ Operator-facing procedures for routine maintenance work on the
 webtrees-docker stack. Where a polling workflow surfaces a new release,
 the section names it.
 
-For day-to-day development workflows see `AGENTS.md`; for the
-installer's user-facing wizard see `docs/installer-reference.md`.
+For day-to-day development workflows see `AGENTS.md`, for the
+installation see `README.md`.
 
 ## Polling workflow overview
 

@@ -134,9 +134,7 @@ class StandaloneArgs:
 # across the repo to catch any new sites for either port):
 #   - compose.publish.yaml      `${APP_PORT:-28080}`
 #   - install                   `--port 28080` (usage comment)
-#   - README.md                 quickstart
-#                               (default), troubleshooting (fallback)
-#   - docs/customizing.md       APP_PORT row
+#   - README.md                 example address
 #   - docs/developing.md        render-only smoke example
 #   - docs/env-vars.md          APP_PORT default cell
 #   - templates/portainer/compose.yaml  `${APP_PORT:-28080}`

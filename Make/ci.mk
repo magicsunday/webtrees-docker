@@ -253,7 +253,7 @@ ci-stage-dist: .logo ## Tests the script that builds the code tree of the image.
 ci-portainer-templates-lockstep: .logo ## Asserts templates/portainer/{compose.yaml,.env.example} mirror a fresh render of the installer Jinja sources.
 	$(call lockstep,portainer templates lockstep,check-portainer-templates.sh)
 
-ci-port-default-lockstep: .logo ## Asserts _DEFAULT_PORT / _FALLBACK_PORT mirrors agree across every documented site.
+ci-port-default-lockstep: .logo ## Asserts _DEFAULT_PORT mirrors agree across every documented site.
 	$(call lockstep,port-default lockstep,check-port-defaults.sh)
 
 ci-healthcheck-lockstep: .logo ## Asserts the nginx start_period of the Portainer template mirrors the installer templates.

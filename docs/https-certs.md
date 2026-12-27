@@ -10,37 +10,26 @@ proxy (nginx, Caddy, HAProxy, cloud LB) that does its own cert
 management.
 
 For the env-var that flips the inside-the-stack HTTPS redirect, see
-[`customizing.md` → Switching HTTPS on or off after install](customizing.md#switching-https-on-or-off-after-install).
+[`customizing.md` → HTTPS](customizing.md#https).
 
 ## Workflow 1: Traefik + ACME
 
-The wizard's `--proxy traefik` mode (see [`proxy-traefik.md`](proxy-traefik.md))
-renders compose labels — `traefik.enable=true`,
-`traefik.http.routers.webtrees.rule=Host(...)`,
-`traefik.http.routers.webtrees.entrypoints=websecure`,
-`traefik.http.routers.webtrees.tls=true` — and joins the stack to an
-external `traefik` Docker network. Cert resolution is entirely the
-Traefik instance's job: the wizard does not render a
-`tls.certresolver` label, so Traefik selects the cert via its
-default resolver, file-provider store, or whatever is configured at
-the Traefik level.
+With a line `DOMAIN` in `.env` the installation joins the network of your Traefik and gets a router for that domain on the entry point `websecure`, see [`proxy-traefik.md`](proxy-traefik.md). The certificate is the job of Traefik. The labels name no resolver, so Traefik takes its default resolver, a certificate from a file or whatever else is set up there.
 
 ### Prerequisites
 
 | Requirement | Why |
 |---|---|
 | Public DNS for the configured hostname pointing at the Traefik host | ACME's HTTP-01 / TLS-ALPN challenge needs the issuer to reach Traefik on :80 / :443. |
-| Traefik's `entryPoints.websecure` published on :443 with TLS enabled | The wizard's labels assume this entrypoint name. |
-| A default `certificatesResolver` in Traefik's static config | The wizard does not name a resolver — Traefik must have one set as default, or attach one via dynamic config. |
+| Traefik's `entryPoints.websecure` published on :443 with TLS enabled | The labels of the installation use this entrypoint name. |
+| A default `certificatesResolver` in Traefik's static config | The labels name no resolver. |
 | Outbound :443 from the Traefik host to the ACME issuer's directory | Cert registration + challenge responses. |
 
 ### Install
 
-```bash
-./install --proxy traefik --domain webtrees.example.org
-```
+Write `DOMAIN=webtrees.example.org` into `.env` before the installation, see [`proxy-traefik.md`](proxy-traefik.md#install).
 
-The first `docker compose up -d` triggers Traefik to request the cert.
+The first start triggers Traefik to request the cert.
 The first browser hit serves it.
 
 ### Renewal
@@ -53,7 +42,7 @@ need to include it.
 ### Troubleshooting
 
 - **`Bad Gateway` from Traefik**: webtrees container isn't healthy
-  yet. `make logs` surfaces the entrypoint's status banner.
+  yet. `docker compose logs phpfpm` surfaces the entrypoint's status banner.
 - **Wrong cert served (staging instead of production, or unexpected
   cert):** Traefik's resolver selection lies outside this stack —
   inspect `docker logs traefik` for which resolver / store handed
@@ -70,7 +59,7 @@ need to include it.
 ## Workflow 2: Host-level reverse proxy
 
 When you terminate TLS at a host-level nginx, Caddy, HAProxy, or a
-cloud LB, the wizard's `--proxy standalone` mode publishes a
+cloud LB, the installation publishes a
 plain-HTTP port the existing proxy targets. The cert lives on the
 proxy — either pre-issued (bring-your-own) or auto-provisioned by
 Caddy / certbot. Whichever way the cert is sourced, the in-container
@@ -78,9 +67,7 @@ trust gate notes after the example snippets apply.
 
 ### Install
 
-```bash
-./install --proxy standalone --port 28080
-```
+Install webtrees as described in the [README](../README.md#install) and note the port.
 
 Then configure your host proxy. Example for nginx on the host
 terminating TLS:
@@ -153,7 +140,7 @@ the proxy you already run, or want to run.
 
 ### Pattern A: Traefik + file-provider cert
 
-The wizard renders only `traefik.http.routers.webtrees.tls: "true"`,
+The router only has `tls=true`,
 so a cert supplied via Traefik's file provider satisfies that label
 without any ACME involvement.
 
@@ -167,13 +154,7 @@ without any ACME involvement.
              keyFile: /etc/traefik/certs/webtrees.key
    ```
 
-2. Install webtrees normally:
-
-   ```bash
-   ./install --proxy traefik --domain webtrees.lan
-   ```
-
-3. `docker compose up -d`. Traefik matches the requested SNI
+2. Install webtrees with `DOMAIN=webtrees.lan` in `.env`. Traefik matches the requested SNI
    (`webtrees.lan`) against the cert store and serves your cert.
 
 If the cert should also be Traefik's catch-all for unknown SNIs
@@ -267,6 +248,6 @@ layers. Quick triage:
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | `ERR_TOO_MANY_REDIRECTS` | Trust gate refuses your proxy's `X-Forwarded-Proto: https` | Set `NGINX_TRUSTED_PROXIES=<proxy-cidr>` |
-| Browser stays on `http://` | `ENFORCE_HTTPS=FALSE` in `.env` | `make switch-https` from the install dir |
-| `Bad Gateway` | Webtrees container not healthy yet | `make logs`, wait for the entrypoint banner |
+| Browser stays on `http://` | `ENFORCE_HTTPS=FALSE` in `.env` | Set `ENFORCE_HTTPS=TRUE` and run `docker compose up -d --wait` |
+| `Bad Gateway` | Webtrees container not healthy yet | `docker compose logs phpfpm`, wait for the entrypoint banner |
 | Mixed-content warnings | Reverse proxy not setting `X-Forwarded-Proto` | Add `proxy_set_header X-Forwarded-Proto https;` (nginx) or `header_up X-Forwarded-Proto https` (Caddy) |

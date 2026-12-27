@@ -160,19 +160,6 @@ assert_lockstep_fails \
 restore_worktree
 
 # ──────────────────────────────────────────────────────────────────────
-# ci-port-default-lockstep — fallback port drift in README
-# ──────────────────────────────────────────────────────────────────────
-echo "Setting up: README.md fallback 28081 mutated"
-# README is the only site that mentions both the default and the
-# fallback port, so it is the canonical fallback mirror.
-sed -i 's|28081|99999|g' "$worktree/README.md"
-assert_lockstep_fails \
-    "ci-port-default-lockstep: README.md fallback drift surfaces a clear error" \
-    ci-port-default-lockstep \
-    "README.md(fallback)"
-restore_worktree
-
-# ──────────────────────────────────────────────────────────────────────
 # ci-port-default-lockstep — parser fails when _DEFAULT_PORT is missing
 # ──────────────────────────────────────────────────────────────────────
 echo "Setting up: flow.py _DEFAULT_PORT line stripped"

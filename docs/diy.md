@@ -1,25 +1,8 @@
 # DIY: bring-your-own-compose stack
 
-The wizard renders a working `compose.yaml` for the common standalone
-and Traefik scenarios, plus the three BYOD escape hatches
-(`--use-external-db`, `--db-data-path`, `--reuse-volumes`) documented
-in [`byod.md`](byod.md). For operators who want to consume the project's
-images directly — assembling their own `compose.yaml` (or Helm /
-Kustomize / Portainer template / GitOps repo) without touching the
-wizard at all — this file documents the contract.
+This guide is for a stack with a compose file of your own, a Helm chart or another tool that uses the images directly. It describes what the images expect.
 
-When to read this file:
-
-- You already have a curated compose stack and want to add webtrees as
-  one service among many.
-- You're deploying to Kubernetes via the published OCI images.
-- The wizard's defaults conflict with site-specific concerns (custom
-  networks, secrets backend, exotic volume drivers).
-- You're integrating into a Portainer-managed stack where the
-  rendered compose isn't desired.
-
-For everything else, the wizard is the supported entry point — see
-[`README.md`](../README.md).
+You do not need it for your own changes to an installation. They belong in `compose.override.yaml`, see [`customizing.md`](customizing.md). The installer is described in the [README](../README.md).
 
 ## Images
 
@@ -30,13 +13,13 @@ All four stack images live on GHCR (the tooling image `webtrees-docker-module-ba
 | `ghcr.io/magicsunday/webtrees-php` | PHP-FPM runtime, **core edition** (vanilla webtrees release). |
 | `ghcr.io/magicsunday/webtrees-php-full` | PHP-FPM runtime, **full edition** (release + custom-module bundle from `setup/composer-full-<major.minor>.json`). |
 | `ghcr.io/magicsunday/webtrees-nginx` | nginx with the project's vhost + trust-proxy map. Reverse-proxies php-fpm. |
-| `ghcr.io/magicsunday/webtrees-installer` | The wizard itself. Not used by a DIY stack — listed for completeness. |
+| `ghcr.io/magicsunday/webtrees-installer` | The wizard of the development setup. Not used by a DIY stack. |
 
 Tag shape: `<webtrees-version>-php<php-version>` for the two php
 images (e.g. `2.2.7-php8.3`), plain semver for nginx
 (e.g. `1.30-r1`), `latest` available on all four. The full matrix
-lives in [`dev/versions.json`](../dev/versions.json); the
-versioned-tag set is the same one the wizard pins.
+lives in [`dev/versions.json`](../dev/versions.json); every
+pair in it has a tag.
 
 Both arches (`linux/amd64`, `linux/arm64`) are published natively on
 every tag (#127), so `docker pull` picks the right manifest entry.
@@ -45,8 +28,7 @@ every tag (#127), so `docker pull` picks the right manifest entry.
 
 The authoritative table — every variable, default, consumer file — is
 [`env-vars.md`](env-vars.md). The subset below covers what a runtime
-DIY stack MUST set (the wizard sets these automatically; DIY ships
-them explicitly).
+DIY stack has to set.
 
 ### `phpfpm` (image: `ghcr.io/magicsunday/webtrees-php[-full]`)
 
@@ -64,7 +46,7 @@ them explicitly).
 | `WEBTREES_BASE_URL` | no (default unset) | Public base URL such as `https://wt.example.com`, written to `base_url` in `config.ini.php`. With one volume it takes effect only when `WT_ADMIN_USER` is set. Must start with `http://` or `https://`. |
 
 Headless admin-bootstrap (writes `config.ini.php`, runs the schema
-migration, creates an admin user — wizard-default behaviour). Setting
+migration, creates an admin user). Setting
 `WT_ADMIN_USER` is the **switch** that turns the headless bootstrap
 on; leave it unset to let webtrees' own browser-based setup wizard
 take over after first boot. All of this works on webtrees 2.2 and 2.1.
@@ -95,25 +77,21 @@ before the browser wizard has finished.
 ### SQLite (no separate service)
 
 For the lightest install — single-tree, low traffic, NAS — webtrees
-writes to a single SQLite file inside the `app` volume. The wizard
-flag is `--db sqlite`; the rendered compose drops the `db` service
-entirely and the operator's stack reduces to phpfpm + nginx.
+writes to a single SQLite file inside the `app` volume. The stack
+then needs phpfpm and nginx only.
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `SQLITE_DBNAME` | yes (when no `MARIADB_*`) | Basename of the SQLite database (NOT a path): letters, digits, `.`, `_` and `-`, starting with a letter, a digit or `_`. Webtrees resolves it to `data/<value>.sqlite` under its own `ROOT_DIR`, which the image redirects to `/var/www/html/data/` via a symlink. The wizard renders `SQLITE_DBNAME: webtrees`, producing the file at `/var/www/html/data/webtrees.sqlite` inside the `app` volume so it survives container restarts. The entrypoint switches `config.ini.php` to `dbtype = sqlite` when this variable is present. |
+| `SQLITE_DBNAME` | yes (when no `MARIADB_*`) | Basename of the SQLite database (NOT a path): letters, digits, `.`, `_` and `-`, starting with a letter, a digit or `_`. Webtrees resolves it to `data/<value>.sqlite` under its own `ROOT_DIR`, which the image redirects to `/var/www/html/data/` via a symlink. With `SQLITE_DBNAME: webtrees` the file is `/var/www/html/data/webtrees.sqlite` inside the `app` volume so it survives container restarts. The entrypoint switches `config.ini.php` to `dbtype = sqlite` when this variable is present. |
 
 DO NOT also set `MARIADB_*` envs alongside `SQLITE_DBNAME` — the
 entrypoint picks the sqlite branch the moment `SQLITE_DBNAME` is
-non-empty, so the MariaDB values would be silently ignored. The
-deny-set is enforced at the CLI layer (`--db sqlite` is mutually
-exclusive with `--use-external-db` and `--db-data-path`).
+non-empty, so the MariaDB values would be silently ignored.
 
 ### MariaDB (image: `mariadb:11.8` or operator-chosen)
 
 The project does not publish a custom MariaDB image — any compatible
-mariadb / mysql tag works. The wizard's choice is `mariadb:11.8` (see
-`dev/versions.json` if you want the pinned tag).
+mariadb / mysql tag works. An installation uses `mariadb:11.8`.
 
 ## Volumes
 
@@ -124,7 +102,7 @@ nginx side only mounts the read-only views.
 |---|---|---|---|
 | `app` | `/var/www/html` (rw) | `/var/www/html` (ro) | Webtrees code + `data/config.ini.php` + tree cache. Seeded on first boot from the image; preserve across upgrades. |
 | `media` | `/var/www/html/data/media` (rw) | `/var/www/html/data/media` (ro) | User-uploaded images / GEDCOM media. Persistent across the entire install lifetime. |
-| `secrets` | `/secrets` (ro) | — | Files holding DB password, admin password, etc. Generated by the wizard's `init` service; a DIY stack provides them directly (one file per secret, mode 0444 recommended). |
+| `secrets` | `/secrets` (ro) | — | Files holding DB password, admin password, etc. The stack provides them (one file per secret, mode 0444 recommended). |
 
 The `app:` volume is internal-state-only — never bind-mount a host
 directory there unless you understand the seed-vs-upgrade dance the
@@ -200,8 +178,8 @@ What the `phpfpm` entrypoint actually does on each boot, in order
    webtrees has no administrator and `WT_ADMIN_USER` is not set.
 3. **Default rows** (gated on an empty marker file
    `/var/www/html/.webtrees-bootstrapped`, which the headless
-   bootstrap of an early image left, or which you emptied after a
-   [restore](customizing.md#restore)): add the default rows of
+   bootstrap of an early image left, or which you emptied after
+   restoring a backup of such an installation): add the default rows of
    webtrees once. See the marker section of
    [`env-vars.md`](env-vars.md).
 4. **SMTP rows** (gated on `WT_SMTP_HOST` being set, AND on
@@ -211,7 +189,8 @@ What the `phpfpm` entrypoint actually does on each boot, in order
    land on first boot. On the browser-setup path config.ini.php
    doesn't exist until the operator finishes the wizard, so the
    first SMTP write is deferred to the boot AFTER that. The
-   `WT_SMTP_HOST` env can be present from day one without error.
+   `WT_SMTP_HOST` env can be present from day one, if the values are
+   valid.
 
 Do not wipe the `app:` volume to force a fresh seed. It also holds
 `data/` with `config.ini.php` and, for a SQLite installation, the
@@ -221,7 +200,7 @@ is, but no longer knows which version the volume carries.
 
 ## Minimal hand-written compose example
 
-A working standalone DIY stack — no wizard, no Jinja, plain YAML.
+A working stack in one file.
 Adjust to taste. Create the `secrets/` directory next to this file
 before `docker compose up`.
 
@@ -325,9 +304,6 @@ map to the variables in [`env-vars.md`](env-vars.md).
 ## Cross-references
 
 - [`env-vars.md`](env-vars.md) — authoritative env-var inventory.
-- [`byod.md`](byod.md) — wizard-driven BYOD patterns
-  (`--use-external-db`, `--db-data-path`, `--reuse-volumes`).
+- [`byod.md`](byod.md) — own database and own folders with the installer.
 - [`https-certs.md`](https-certs.md) — TLS / trusted-proxy details.
-- [`maintenance.md`](maintenance.md) — version-upgrade procedure.
-- [`../README.md`](../README.md) — wizard-driven install (the
-  supported default path).
+- [`../README.md`](../README.md) — installation with the installer.
