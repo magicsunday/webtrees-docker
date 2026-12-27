@@ -347,19 +347,22 @@ restore_files() {
     # shellcheck disable=SC2016 # The shell in the container expands it.
     gzip -dc "$source/$1" | quiet in_phpfpm sh -c '
         set -o errexit
-        mkdir -p "$1"
-        cd "$1"
+        directory=$1
+        mkdir -p "$directory"
+        cd "$directory"
         tar -xf -
-        owner="${LOCAL_USER_ID:-82}:${LOCAL_GROUP_ID:-82}"
-        case "$1" in
-            */data)
-                rm -rf ./cache
-                find . -path ./media -prune -o -exec chown "$owner" {} +
-                ;;
-            # A folder of its own keeps its owners, because others can use it as well.
-            */media) mountpoint -q "$1" || chown -R "$owner" . ;;
-            *) chown -R "$owner" . ;;
-        esac' sh "$2"
+        set --
+        if [ "$directory" = /var/www/data ]; then
+            rm -rf ./cache
+            set -- -path /var/www/data/media -prune -o
+        fi
+        # An own folder keeps its owners, because others can use it as well.
+        while read -r _ _ _ _ mount _; do
+            case "$mount" in
+                /var/www/data/media | "$directory"/*) set -- "$@" -path "$(printf "%b" "$mount")" -prune -o ;;
+            esac
+        done </proc/self/mountinfo
+        find "$directory" "$@" -exec chown -h "${LOCAL_USER_ID:-82}:${LOCAL_GROUP_ID:-82}" {} +' sh "$2"
 }
 
 restore_database() {

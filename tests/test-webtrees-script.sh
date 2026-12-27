@@ -43,7 +43,11 @@ case "$call" in
     *mariadb-dump*) printf 'CREATE TABLE wt_user;\n%s\n' "${LAST_LINE--- Dump completed on 2026-01-01}" ;;
     *webtrees-stack*) tar -C /new -cf - . ;;
     *"tar -cf - "*) tar -C /etc -cf - hostname ;;
-    *"tar -xf -"* | *"DROP TABLE"* | *".sqlite.new"*) cat > /dev/null ;;
+    *"DROP TABLE"*) cat > /dev/null ;;
+    *"tar -xf -"* | *".sqlite.new"*)
+        while [[ "$1" != -c ]]; do shift; done
+        LOCAL_USER_ID=1234 LOCAL_GROUP_ID=1235 sh "$@"
+        ;;
 esac
 DOCKER
 # The stand-in is so fast that the real time would give two backups the same name.
@@ -218,6 +222,17 @@ check "a restore can leave that out" run FAIL_ON=mariadb-dump restore "${saved##
 check "other settings are mentioned" says "differ"
 check "a restore that breaks off ends with an error" refused FAIL_ON="DROP TABLE" restore "$saved" --yes
 check "the message says how to go on" says "Run the same command again"
+
+# The owner in the archives is another one than that of webtrees.
+chown 4321:4321 /var/www/data/media "/var/www/modules/own folder"
+touch /var/www/data/media/other.jpg "/var/www/modules/own folder/other.php"
+chown 4321:4321 /var/www/data/media/other.jpg "/var/www/modules/own folder/other.php"
+check "a restore with own folders ends well" run restore "$saved" --yes
+check "data belongs to webtrees" test "$(stat -c %u:%g /var/www/data/hostname)" = 1234:1235
+check "modules belong to webtrees" test "$(stat -c %u:%g /var/www/modules/hostname)" = 1234:1235
+check "an own folder for pictures keeps its owner" test "$(stat -c %u /var/www/data/media)" = 4321
+check "its files keep their owner" test "$(stat -c %u /var/www/data/media/other.jpg)" = 4321
+check "an own folder below keeps its owner" test "$(stat -c %u "/var/www/modules/own folder/other.php")" = 4321
 
 # A volume of a NAS can ignore the umask, so the modes are set on their own.
 installation
