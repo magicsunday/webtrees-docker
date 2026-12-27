@@ -133,6 +133,8 @@ if merged=$(merge compose.yaml:compose.sqlite.yaml:compose.traefik.yaml "${domai
         and .["traefik.http.routers.webtrees.entrypoints"] == "websecure"
         and .["traefik.http.routers.webtrees.tls"] == "true"
         and .["traefik.docker.network"] == "proxy"'
+    check "Traefik: nginx trusts the networks that Docker gives" \
+        '.services.nginx.environment.NGINX_TRUSTED_PROXIES == "192.168.0.0/16"'
     check "Traefik: links in mails use the domain" '
         .services.phpfpm.environment.WEBTREES_BASE_URL == "https://tree.example.org"'
     check "Traefik: nginx joins its network, no port is open" '
