@@ -24,7 +24,7 @@
 # ci-repository-checks stays serial to keep the output of its checks apart.
 .NOTPARALLEL: ci-test ci-repository-checks
 
-.PHONY: ci-test ci-long-checks ci-repository-checks ci-prereqs ci-pytest ci-ruff ci-mypy ci-vulture ci-cpd ci-entrypoint ci-nginx-config ci-hadolint ci-shellcheck ci-alpine-lockstep ci-images-lockstep ci-readme-badge-lockstep ci-php-versions-lockstep ci-nginx-tag-derivation-lockstep ci-php-digests-lockstep ci-versions-latest-semver-max-lockstep ci-env-dist-pins-lockstep ci-compose-chains-lockstep ci-compose-files ci-stack-files ci-webtrees-script ci-remote-adds-lockstep ci-dockerfile-arg-defaults-lockstep ci-composer-patches-lockstep ci-patches-apply-lockstep ci-webtrees-patches ci-stage-dist ci-portainer-templates-lockstep ci-healthcheck-lockstep ci-port-default-lockstep ci-tls-verify-lockstep ci-diy-env-vars-lockstep ci-notify-needs-lockstep ci-cron-poll-perms-lockstep ci-cache-ignore-error-lockstep ci-lockstep-tests ci-shared-scripts-tests ci-launchers-tests ci-host-lan-ip-detect-tests
+.PHONY: ci-test ci-long-checks ci-repository-checks ci-prereqs ci-pytest ci-ruff ci-mypy ci-vulture ci-cpd ci-entrypoint ci-nginx-config ci-hadolint ci-shellcheck ci-alpine-lockstep ci-images-lockstep ci-readme-badge-lockstep ci-php-versions-lockstep ci-nginx-tag-derivation-lockstep ci-php-digests-lockstep ci-versions-latest-semver-max-lockstep ci-env-dist-pins-lockstep ci-compose-chains-lockstep ci-compose-files ci-stack-files ci-webtrees-script ci-install ci-remote-adds-lockstep ci-dockerfile-arg-defaults-lockstep ci-composer-patches-lockstep ci-patches-apply-lockstep ci-webtrees-patches ci-stage-dist ci-portainer-templates-lockstep ci-healthcheck-lockstep ci-port-default-lockstep ci-tls-verify-lockstep ci-diy-env-vars-lockstep ci-notify-needs-lockstep ci-cron-poll-perms-lockstep ci-cache-ignore-error-lockstep ci-lockstep-tests ci-shared-scripts-tests ci-launchers-tests ci-host-lan-ip-detect-tests
 
 # Naming note: documentation and tracking issues call this aggregate
 # `ci:test`. Makefile targets cannot contain `:` in their names, so the
@@ -37,7 +37,7 @@ ci-long-checks: ## Runs the entrypoint tests at the same time as the checks and 
 	# group writes a file, container or volume that the other one uses.
 	./tests/lib/run-parallel.sh "$(MAKE) ci-repository-checks" "$(MAKE) ci-entrypoint"
 
-ci-repository-checks: ci-alpine-lockstep ci-images-lockstep ci-readme-badge-lockstep ci-php-versions-lockstep ci-nginx-tag-derivation-lockstep ci-php-digests-lockstep ci-versions-latest-semver-max-lockstep ci-env-dist-pins-lockstep ci-compose-chains-lockstep ci-compose-files ci-stack-files ci-webtrees-script ci-remote-adds-lockstep ci-dockerfile-arg-defaults-lockstep ci-composer-patches-lockstep ci-patches-apply-lockstep ci-webtrees-patches ci-stage-dist ci-portainer-templates-lockstep ci-healthcheck-lockstep ci-port-default-lockstep ci-tls-verify-lockstep ci-diy-env-vars-lockstep ci-notify-needs-lockstep ci-cron-poll-perms-lockstep ci-cache-ignore-error-lockstep ci-lockstep-tests ci-shared-scripts-tests ci-launchers-tests ci-host-lan-ip-detect-tests ci-nginx-config ## Runs the lockstep, patch, script, launcher and nginx checks one after the other.
+ci-repository-checks: ci-alpine-lockstep ci-images-lockstep ci-readme-badge-lockstep ci-php-versions-lockstep ci-nginx-tag-derivation-lockstep ci-php-digests-lockstep ci-versions-latest-semver-max-lockstep ci-env-dist-pins-lockstep ci-compose-chains-lockstep ci-compose-files ci-stack-files ci-webtrees-script ci-install ci-remote-adds-lockstep ci-dockerfile-arg-defaults-lockstep ci-composer-patches-lockstep ci-patches-apply-lockstep ci-webtrees-patches ci-stage-dist ci-portainer-templates-lockstep ci-healthcheck-lockstep ci-port-default-lockstep ci-tls-verify-lockstep ci-diy-env-vars-lockstep ci-notify-needs-lockstep ci-cron-poll-perms-lockstep ci-cache-ignore-error-lockstep ci-lockstep-tests ci-shared-scripts-tests ci-launchers-tests ci-host-lan-ip-detect-tests ci-nginx-config ## Runs the lockstep, patch, script, launcher and nginx checks one after the other.
 
 ci-prereqs: .logo ## Verifies the host-side tools the ci-test pipeline, make help, and the bundled shell scripts shell out to.
 	echo -e "${FBLUE}▶ host toolchain check${FRESET}"
@@ -274,7 +274,7 @@ ci-cron-poll-perms-lockstep: .logo ## Asserts every cron-docker-hub-poll.yml cal
 ci-cache-ignore-error-lockstep: .logo ## Asserts every build.yml `cache-to: type=gha` entry carries ignore-error=true (a cache-export 5xx must not fail the build — GH-187).
 	$(call lockstep,cache ignore-error lockstep,check-cache-ignore-error.sh)
 
-ci-host-lan-ip-detect-tests: .logo ## Regression tests for install's HOST_LAN_IP detection block.
+ci-host-lan-ip-detect-tests: .logo ## Tests how install finds the address of this computer.
 	echo -e "${FBLUE}▶ host-lan-ip-detect tests${FRESET}"
 	./tests/test-host-lan-ip-detect.sh
 
@@ -301,20 +301,23 @@ ci-shared-scripts-tests: .logo ## Failure-path tests for the scripts under scrip
 	# self-test, or the ALLOW_MISSING_PIN downgrade would ship green.
 	./tests/test-shared-scripts.sh
 
-ci-launchers-tests: .logo ## Behaviour tests for the root operator launchers (install/upgrade + scripts/configuration).
+ci-launchers-tests: .logo ## Behaviour tests for upgrade and scripts/configuration.
 	echo -e "${FBLUE}▶ operator-launcher tests${FRESET}"
 	# Pins the fixes of the operator launchers: scripts/configuration's sed-escaping +
-	# required-var validation, the composer-* APP_DIR guard, the upgrade
-	# launcher's refusal to touch Docker or fetch an installer, and the
-	# start of install under the bash of macOS. A regression in any of
-	# these, such as dropping the escape or letting the upgrade launcher
-	# reach Docker, fails a test here instead of silently mis-serving
-	# operators.
+	# required-var validation, the composer-* APP_DIR guard and the
+	# upgrade launcher's refusal to touch Docker or fetch an installer. A
+	# regression in any of these, such as dropping the escape or letting
+	# the upgrade launcher reach Docker, fails a test here instead of
+	# silently mis-serving operators.
 	./tests/test-launchers.sh
 
 ci-webtrees-script: .logo ## Tests backup, restore and update with a stand-in for docker.
 	echo -e "${FBLUE}▶ webtrees script tests${FRESET}"
 	./tests/test-webtrees-script.sh
+
+ci-install: .logo ## Tests the installer with a stand-in for docker.
+	echo -e "${FBLUE}▶ installer tests${FRESET}"
+	./tests/test-install.sh
 
 ci-hadolint: .logo ## Lints the Dockerfiles.
 	echo -e "${FBLUE}▶ hadolint (Dockerfile)${FRESET}"

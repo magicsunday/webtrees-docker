@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour tests for the root operator launchers (`install`, `upgrade`)
+# Behaviour tests for the launcher `upgrade`
 # and the build-flow helper `scripts/configuration` /
 # `scripts/build/composer-*.sh` (GH-114 audit-loop).
 #
@@ -9,14 +9,11 @@
 #     pinned directly.
 #   * End-to-end-with-stubs for `upgrade`. A throwaway work dir holds the
 #     .env / compose.yaml fixtures and a PATH-shimmed stub dir mocks
-#     docker/curl, which proves that the launcher touches neither. `install`
-#     runs the same way inside a container with the bash of macOS.
+#     docker/curl, which proves that the launcher touches neither.
 
 set -o errexit -o nounset -o pipefail
 
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
-# shellcheck source=scripts/lib/images.env
-source "$repo_root/scripts/lib/images.env"
 
 pass=0
 fail=0
@@ -187,31 +184,6 @@ else
     ok "upgrade: no Docker or installer fetch calls"
 fi
 unset LAUNCHER_TEST_CALLS
-
-# ──────────────────────────────────────────────────────────────────────
-# install: runs under the bash version of macOS
-# ──────────────────────────────────────────────────────────────────────
-
-# Under nounset this version ends the script at a plain expansion of an
-# empty array. A piped launcher has no terminal, so its flags stay empty.
-wd=$(new_workdir)
-stub_into "$wd/stub" docker 'echo "docker $*"'
-macos_bash=(
-    docker run --rm --network none
-    -v "$wd/stub:/stub:ro"
-    -v "$repo_root/install:/launcher:ro"
-    -w /webtrees
-)
-
-out=$("${macos_bash[@]}" -i "$CI_IMAGE_BASH_MACOS" \
-    bash -c 'PATH=/stub:$PATH exec bash' < "$repo_root/install" 2>&1) && rc=0 || rc=$?
-check "install: piped into the bash of macOS reaches the installer" "$rc" 0 \
-    "docker run --rm --pull=always -e WORK_DIR=/webtrees"
-
-out=$("${macos_bash[@]}" -t "$CI_IMAGE_BASH_MACOS" \
-    bash -c 'PATH=/stub:$PATH exec bash /launcher' 2>&1) && rc=0 || rc=$?
-check "install: started in a terminal passes the terminal flags on" "$rc" 0 \
-    "docker run --rm --pull=always -it -e WORK_DIR=/webtrees"
 
 # ──────────────────────────────────────────────────────────────────────
 # Summary

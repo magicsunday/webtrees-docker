@@ -1,105 +1,59 @@
 #!/usr/bin/env bash
-# Webtrees self-host installer launcher.
 #
-# Usage:
+# Installs webtrees with Docker into the present folder, or into the new folder
+# `webtrees` when the present one holds something else.
+#
 #   curl -fsSL https://raw.githubusercontent.com/magicsunday/webtrees-docker/main/install | bash
-#   ./install [--non-interactive --edition core --proxy standalone --port 28080 ...]
 #
-# Mounts the current directory as /work inside the installer image and exposes
-# the docker socket so the wizard can probe ports and bring the stack up.
-# Assumes Linux Docker Engine with a daemon socket at /var/run/docker.sock;
-# Docker Desktop on macOS/Windows needs the equivalent context to be the
-# default.
+# The settings stand in the file .env. One that lies in the folder before is kept,
+# and only the missing settings are added.
+#
+# Bash 3.2 has to run this script, because macOS brings no newer one.
 
 set -o errexit -o nounset -o pipefail
 
-INSTALLER_IMAGE="${INSTALLER_IMAGE:-ghcr.io/magicsunday/webtrees-installer:latest}"
+# The first line of an .env that this script wrote.
+readonly MARK="# Settings of webtrees, written by the installer. Change them and run: docker compose up -d --wait"
 
-if ! command -v docker >/dev/null 2>&1; then
-    echo "docker is not on PATH. Install Docker Engine first: https://docs.docker.com/engine/install/" >&2
+usage() {
+    cat <<'USAGE'
+Usage: ./install [<option>...]
+
+  --port <port>          Port of the site in the home network, 28080 by default
+  --admin-user <name>    User name of the administrator
+  --admin-email <email>  Email address of the administrator
+  --yes                  Do not ask, take the defaults
+  --mode dev             Set up this repository for development
+
+Every other setting goes into a file .env in the folder before the start, see
+https://github.com/magicsunday/webtrees-docker/blob/main/docs/env-vars.md
+USAGE
+}
+
+say() { printf '%s\n' "$*"; }
+
+fail() {
+    printf 'Error: %s\n' "$*" >&2
     exit 1
-fi
+}
 
-# Sanity-warn when there's no socket the bind-mount can reach. Rootless
-# Docker keeps the socket under $XDG_RUNTIME_DIR/docker.sock, and tcp /
-# ssh contexts surface via $DOCKER_HOST and don't need a unix socket at all.
-if [[ -z "${DOCKER_HOST:-}" \
-      && ! -S /var/run/docker.sock \
-      && ! -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/docker.sock" ]]; then
-    echo "warning: no docker socket found at /var/run/docker.sock or \$XDG_RUNTIME_DIR/docker.sock; set DOCKER_HOST or check your daemon" >&2
-fi
+# What to do after a break, printed by the trap in main.
+hint=""
+temporary=""
+created=""
 
-# Allocate a TTY only when stdin and stdout are terminals — `curl ... | bash`
-# pipes stdin through a fifo, so `-it` would die with 'the input device is
-# not a TTY' and the wizard's non-interactive mode (--non-interactive) is
-# what the user is expected to combine with the curl one-liner.
-# The flags are expanded with a guard at the call, because bash 3.2 of macOS
-# treats an empty array as unset.
-tty_flags=()
-if [[ -t 0 && -t 1 ]]; then
-    tty_flags=(-it)
-fi
+# shellcheck disable=SC2329 # The trap calls it.
+at_exit() {
+    local status=$?
+    [[ -z "$temporary" ]] || rm -rf "$temporary"
+    [[ "$status" -ne 0 ]] || return 0
+    [[ -z "$hint" ]] || printf '\n%s\n' "$hint" >&2
+    # Only an empty folder goes.
+    [[ -z "$created" ]] || rmdir "$PWD" 2>/dev/null || true
+}
 
-# Compose derives the project name from the cwd basename if no
-# compose.yaml `name:` key and no COMPOSE_PROJECT_NAME env are set. The
-# wizard runs inside a container whose cwd is /work, so its idea of
-# "cwd basename" would be "work", not the user's actual install
-# directory. Export the normalised host-cwd basename so the wizard's
-# secrets pre-seed lines up with the volume compose will mount at
-# runtime. Honour an existing COMPOSE_PROJECT_NAME if the user already
-# set one, but still normalise it through the same filter so the wizard
-# and compose see the same value. Compose drops leading underscores and
-# hyphens of a folder name and refuses them in the variable.
-COMPOSE_PROJECT_NAME=$(
-    printf '%s' "${COMPOSE_PROJECT_NAME:-$(basename "$(pwd)")}" \
-        | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-' | sed 's/^[_-]*//'
-)
-if [ -z "$COMPOSE_PROJECT_NAME" ]; then
-    echo "compose project name is empty after normalisation; rename your install directory or set COMPOSE_PROJECT_NAME to an alphanumeric value" >&2
-    exit 1
-fi
-export COMPOSE_PROJECT_NAME
-
-# Detect the host's primary LAN IPv4 so the installer can surface a
-# browser-reachable URL for operators who run the install from one
-# machine and browse from another (WSL→NAS, SSH-into-server, etc.).
-# `localhost` only works from the docker host itself; without the
-# LAN-IP hint the post-install banner sends a remote operator to a
-# URL that resolves on the wrong machine.
-#
-# The installer image runs without --network host, so `hostname -I`
-# or `getsockname()` INSIDE the container would return the container
-# bridge IP (172.x.x.x) — useless. Detect on the host shell and pass
-# the value via env. The installer treats an empty/unset HOST_LAN_IP
-# as "skip the LAN URL line", so detection failure degrades to the
-# previous localhost-only behaviour.
-#
-# Detection order:
-#   1. Caller-supplied HOST_LAN_IP env wins (operator override for
-#      multi-interface hosts where the first hit is wrong).
-#   2. The address of the default route interface (`ip`).
-#   3. `hostname -I` (Linux util-linux): first non-loopback IPv4.
-#   4. `ipconfig getifaddr` for en0 to en9 (macOS).
-#   5. Empty string → installer falls back silently.
-#
-# `${HOST_LAN_IP+x}` tests whether the variable is SET, not whether
-# it's empty. An operator who exports `HOST_LAN_IP=` explicitly is
-# opting OUT of detection ("never advertise a LAN URL even on this
-# Linux host where hostname -I would otherwise succeed") — the
-# previous `-z` gate conflated unset and empty, so explicit-empty
-# overrides on plain Linux were silently overwritten by detection.
-# Take a space-separated candidate string, print the first IPv4 that
-# is not loopback (127/8), docker bridge (172.16/12), CGNAT/tailscale
-# (100.64/10), or link-local (169.254/16). Empty stdout on no match.
-#
-# Centralises the block-list so each probe source (powershell.exe
-# under WSL2, `ip route show default`, `hostname -I`) feeds the same
-# filter — a future RFC1918 / CGNAT / Tailscale-subnet refinement is
-# one edit.
-#
-# `|| true` on the awk so a missing/non-GNU awk (BusyBox-only, NixOS
-# without GNU awk, minimal recovery shells) degrades to empty rather
-# than aborting the bootstrap under `set -o errexit`.
+# Prints the first address of the list that is no loopback, Docker bridge, VPN
+# (100.64/10) or link-local address.
 _filter_lan_ipv4() {
     awk -v ips="$1" 'BEGIN {
         n = split(ips, a, " ")
@@ -115,13 +69,8 @@ _filter_lan_ipv4() {
     }' 2>/dev/null || true
 }
 
-# Print the first IPv4 of the interface that carries the default route.
-# `hostname -I` lists interfaces in init order, which on WireGuard, libvirt or
-# kubeadm hosts often puts a tunnel or bridge address before the real LAN. The
-# default route names the interface that peers reach this host on.
-#
-# A failing `ip` prints nothing and does not end the script, the LAN address is
-# only a hint.
+# Prints the first IPv4 of the interface that carries the default route. The first one
+# of `hostname -I` is often a tunnel or a bridge.
 _default_route_ipv4() {
     local routes iface addresses
     routes=$(ip -4 -o route show default 2>/dev/null) || return 0
@@ -133,9 +82,8 @@ _default_route_ipv4() {
     awk '{ split($4, a, "/"); print a[1]; exit }' <<<"$addresses"
 }
 
-# Print the first IPv4 of the macOS interfaces en0 to en9. `en0` is Wi-Fi on
-# MacBooks and Ethernet on Mac Pro, Mini and iMac, and a Thunderbolt or USB-C
-# adapter often ends up on en6 or later.
+# Prints the first IPv4 of the macOS interfaces en0 to en9. An adapter often ends up on
+# en6 or later.
 _macos_lan_ipv4() {
     local iface candidate
     for iface in en0 en1 en2 en3 en4 en5 en6 en7 en8 en9; do
@@ -147,216 +95,326 @@ _macos_lan_ipv4() {
     done
 }
 
-if [ -z "${HOST_LAN_IP+x}" ]; then
-    # Default empty — every skip path leaves this untouched, so the
-    # installer falls back to the localhost-only banner whenever
-    # detection is skipped or yields nothing usable.
-    _lan_ip=""
+# Prints the address of this computer in the home network, or nothing. It is only a
+# help for the user, so a failure never ends the script.
+lan_address() {
+    local address kernel=""
+    # The containers run on another computer.
+    [[ -z "${DOCKER_HOST:-}" || "$DOCKER_HOST" == unix://* ]] || return 0
+    # Windows has another address than its Linux.
+    { read -r kernel </proc/sys/kernel/osrelease; } 2>/dev/null || true
+    [[ "$kernel" != *[Mm]icrosoft* && "$kernel" != *WSL* ]] || return 0
 
-    # Skip detection when `hostname -I` would advertise the wrong
-    # machine's IP. Two cases:
-    #
-    # 1. Remote-daemon contexts (DOCKER_HOST=ssh://…, tcp://…, etc.):
-    #    the bootstrap runs on the CLIENT shell but the stack ends up
-    #    on the daemon's host. Peers on the daemon's LAN cannot reach
-    #    the client. Only TRULY remote schemes skip — `unix://` paths
-    #    (rootless docker, colima, Docker Desktop, lima, Synology
-    #    DSM-managed sockets) point at a daemon ON this host, so
-    #    detection runs as normal there.
-    #
-    # 2. WSL2 (osrelease contains 'microsoft' or 'wsl'): `hostname -I`
-    #    inside WSL2 returns the distro's NAT'd vEthernet address
-    #    (172.x or Windows-internal 10.x), not routable from the home
-    #    LAN. Issue #137: when `powershell.exe` interop is available,
-    #    Docker Desktop publishes ports on the Windows host's network
-    #    stack, so the WSL2 branch probes Get-NetIPAddress for the
-    #    host's DHCP IPv4 and uses that instead. Without interop
-    #    (WSL1, distro without binfmt wrappers) the branch falls
-    #    through to the localhost-only fallback — an operator there
-    #    can still `export HOST_LAN_IP=…` to force a LAN URL.
-    _skip_detection=0
-    # RFC 3986 §3.1 makes URI schemes case-insensitive; Docker's own
-    # client accepts `SSH://`, `TCP://`, etc. Lowercase before
-    # matching so a `DOCKER_HOST=SSH://daemon` operator doesn't slip
-    # past the skip and produce a banner that advertises the CLIENT's
-    # LAN IP for a stack running on the REMOTE daemon's host.
-    # `tcp://localhost:2375` (and `127.0.0.1`) is intentionally
-    # included in the skip — the local-tcp case is conservative: we
-    # prefer "banner shows only localhost" over "banner advertises
-    # the wrong host". `fd://` is server-side socket activation only
-    # and never appears in a client's DOCKER_HOST, so the entry is a
-    # no-op for completeness.
-    # Strip every leading non-alphanumeric byte, then ALL ASCII
-    # whitespace, then case-fold to lowercase. The leading-byte strip
-    # covers paste-pollution prefixes that POSIX `tr -d '[:space:]'`
-    # misses because it operates byte-by-byte on ASCII only:
-    # U+00A0 NBSP (0xC2 0xA0), U+FEFF BOM (0xEF 0xBB 0xBF), em-space
-    # U+2003, zero-width-space U+200B — common artefacts from smart
-    # substitution (macOS), wrapped Confluence/Notion code blocks,
-    # CRLF .env files, etc. Docker's URL parser silently trims these,
-    # so the bootstrap must too or the same `SSH://`-uppercase /
-    # `\nssh://`-newline class of bypass returns under a different
-    # byte sequence. Valid Docker URIs never start with non-alphanum.
-    #
-    # Missing sed/tr (BusyBox-only, minimal recovery shells) must not
-    # abort the bootstrap. On pipeline failure, force the
-    # skip-conservative path (`_skip_detection=1`): we can't normalise
-    # DOCKER_HOST → we don't know whether the scheme is local or
-    # remote → "banner shows only localhost" is strictly safer than
-    # "banner advertises the client's LAN IP for a remote-daemon
-    # stack". Mirrors the defensive degrade-on-missing-tool pattern
-    # used by the detection awk later in this file, but with the
-    # OPPOSITE polarity: an unparseable DOCKER_HOST means SKIP, not
-    # RUN (the case match needs the scheme prefix to fire).
-    _docker_host_lc=$(printf '%s' "${DOCKER_HOST:-}" \
-        | sed -e 's/^[^a-zA-Z0-9]*//' 2>/dev/null \
-        | tr -d '[:space:]' 2>/dev/null \
-        | tr '[:upper:]' '[:lower:]' 2>/dev/null) || {
-        _docker_host_lc=""
-        _skip_detection=1
-    }
-    case "$_docker_host_lc" in
-        ssh://*|tcp://*|http://*|https://*|fd://*) _skip_detection=1 ;;
-    esac
-    if [ "$_skip_detection" -eq 0 ] \
-        && [ -r /proc/sys/kernel/osrelease ] \
-        && grep -qi -e microsoft -e wsl /proc/sys/kernel/osrelease 2>/dev/null; then
-        # Issue #137: Under WSL2 + Docker Desktop, published container
-        # ports bind on the Windows host's network stack, NOT the WSL
-        # distro. `hostname -I` inside the distro returns the NAT'd
-        # vEthernet IP that no LAN peer can reach. If powershell.exe
-        # interop is available, ask Windows for its first DHCP-assigned
-        # IPv4 on Ethernet*/Wi-Fi* — that IS routable from the LAN.
-        #
-        # Falls through to the skip when:
-        #   - powershell.exe is absent (WSL1, WSL2 without interop, a
-        #     systemd-enabled distro without binfmt wrappers);
-        #   - the query returns nothing (no Ethernet/Wi-Fi adapter, all
-        #     static IPs, only IPv6);
-        #   - the returned address fails the same block-list applied
-        #     to `hostname -I` (docker-bridge / CGNAT / link-local).
-        #
-        # The PowerShell command uses Get-NetIPAddress (PowerShell 5.1
-        # built-in since Windows 8.1; Docker Desktop requires Windows
-        # 10 21H2+ so the cmdlet is always present). `tr -d '\r\n'`
-        # strips the CRLF newline Windows tools emit.
-        if command -v powershell.exe >/dev/null 2>&1; then
-            _winhost_out=$(powershell.exe -NoProfile -Command \
-                "(Get-NetIPAddress -AddressFamily IPv4 -InterfaceAlias 'Ethernet*','Wi-Fi*' -ErrorAction SilentlyContinue | Where-Object {\$_.PrefixOrigin -eq 'Dhcp'} | Select-Object -First 1).IPAddress" \
-                2>/dev/null | tr -d '\r\n') || _winhost_out=""
-            _lan_ip=$(_filter_lan_ipv4 "$_winhost_out")
+    address=$(_filter_lan_ipv4 "$(_default_route_ipv4)")
+    [[ -n "$address" ]] || address=$(_filter_lan_ipv4 "$(hostname -I 2>/dev/null || true)")
+    [[ -n "$address" ]] || address=$(_macos_lan_ipv4)
+    printf '%s' "$address"
+}
+
+# Prints the name that Docker Compose gives a project in this folder.
+project_name() {
+    local name
+    name=$(
+        printf '%s' "${COMPOSE_PROJECT_NAME:-$(basename "$PWD")}" \
+            | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-' | sed 's/^[_-]*//'
+    )
+    [[ -n "$name" ]] || fail "The project name is empty after normalisation. Use a folder with a letter or digit in its name."
+    printf '%s\n' "$name"
+}
+
+# The wizard for the development setup.
+develop() {
+    local image="${INSTALLER_IMAGE:-ghcr.io/magicsunday/webtrees-installer:latest}" name address
+    local flags=()
+    [[ ! -t 0 || ! -t 1 ]] || flags=(-it)
+    name=$(project_name)
+    address=${HOST_LAN_IP-$(lan_address)}
+    exec docker run --rm --pull=always ${flags[@]+"${flags[@]}"} \
+        -e WORK_DIR="$PWD" \
+        -e COMPOSE_PROJECT_NAME="$name" \
+        -e HOST_LAN_IP="$address" \
+        -e WEBTREES_HELPER_IMAGE="${WEBTREES_HELPER_IMAGE:-$image}" \
+        -v "$PWD:/work" \
+        -v /var/run/docker.sock:/var/run/docker.sock \
+        "$image" --local-user-id "$(id -u)" --local-user-name "$(id -un)" "$@"
+}
+
+check_docker() {
+    local answer version major minor
+    command -v docker >/dev/null \
+        || fail "Docker is not installed. See https://docs.docker.com/engine/install/"
+    if ! answer=$(docker info 2>&1 </dev/null); then
+        case "$answer" in
+            *"permission denied"*)
+                fail "You may not use Docker. Run the command with sudo, for example: curl -fsSL <address> | sudo bash" ;;
+            *) fail "Docker does not answer. Start it and try again." ;;
+        esac
+    fi
+    version=$(docker compose version --short 2>/dev/null </dev/null) || version=0
+    version=${version#v}
+    major=${version%%.*}
+    minor=${version#*.}
+    minor=${minor%%.*}
+    [[ "$major" -gt 2 || ("$major" -eq 2 && "$minor" -ge 17) ]] \
+        || fail "Docker Compose 2.17 or later is needed. See https://docs.docker.com/compose/install/"
+}
+
+# Prints what the folder holds besides this script.
+content() {
+    local file
+    for file in "$1"/* "$1"/.[!.]*; do
+        [[ ! -e "$file" || "${file##*/}" == install ]] || say "$file"
+    done
+}
+
+# Goes to the folder of the installation and creates it when needed.
+choose_folder() {
+    if [[ ! -f .env && -n "$(content .)" ]]; then
+        [[ ! -e webtrees || -d webtrees ]] || fail "Run the installer in an empty folder."
+        [[ -d webtrees ]] || created=yes
+        mkdir -p webtrees
+        cd webtrees
+        [[ -f .env || -z "$(content .)" ]] \
+            || fail "The folder $PWD holds other files. Run the installer in an empty folder."
+    fi
+    [[ ! -f Dockerfile ]] \
+        || fail "This is the source code. For development add --mode dev, for an installation use an empty folder."
+    if [[ -f compose.yaml ]] && grep -q 'app:/var/www/html' compose.yaml; then
+        fail "This installation has the layout of an earlier version, which this installer cannot move yet. Nothing was changed."
+    fi
+}
+
+# setting <name> prints the value from .env without quotes. Only for values that need no
+# more than that, Docker Compose reads the others.
+setting() {
+    [[ -f .env ]] || return 0
+    sed -n "s/^[[:space:]]*$1=//p" .env | tail -n 1 | sed -e 's/[[:space:]]#.*//' -e 's/[[:space:]]*$//' \
+        -e "s/^'\(.*\)'\$/\1/" -e 's/^"\(.*\)"$/\1/'
+}
+
+# ask <question> <default> asks on the terminal, also behind a pipe. $answer takes the
+# default without a terminal.
+ask() {
+    answer=$2
+    [[ -n "$terminal" ]] || return 0
+    printf '%s%s: ' "$1" "${2:+ [$2]}" >/dev/tty
+    read -r answer </dev/tty || fail "No answer. Nothing was changed."
+    answer=${answer:-$2}
+}
+
+ask_administrator() {
+    admin_user=${admin_user:-$(setting WT_ADMIN_USER)}
+    admin_email=${admin_email:-$(setting WT_ADMIN_EMAIL)}
+    [[ -n "$admin_user" ]] || { ask "User name of the administrator" admin; admin_user=$answer; }
+    [[ -n "$admin_email" ]] || { ask "Email address of the administrator" admin@example.org; admin_email=$answer; }
+}
+
+random() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
+
+# With sudo the files belong to the user who called it.
+give_to_caller() {
+    [[ -z "${SUDO_UID:-}" ]] || chown "$@"
+}
+
+# add <name> <value> adds a setting that .env does not have.
+add() {
+    [[ -n "$(setting "$1")" ]] || printf '%s=%s\n' "$1" "$2" >>"$temporary/env"
+}
+
+# Writes the settings. A present file stays as it is, with the missing ones at its end.
+write_settings() {
+    local chain=compose.yaml user=${SUDO_UID:-$(id -u)} group=${SUDO_GID:-$(id -g)}
+
+    if [[ -n "$(setting MARIADB_HOST)" ]]; then
+        chain+=:compose.external-db.yaml
+    elif [[ -n "$(setting SQLITE_DBNAME)" ]]; then
+        chain+=:compose.sqlite.yaml
+    else
+        chain+=:compose.mariadb.yaml
+    fi
+    if [[ -n "$domain" ]]; then
+        chain+=:compose.traefik.yaml
+    else
+        chain+=:compose.publish.yaml
+    fi
+    [[ -z "$(setting WEBTREES_MEDIA_DIR)" ]] || chain+=:compose.media.yaml
+    chain+=:compose.override.yaml
+
+    (
+        umask 077
+        [[ "$installed" == yes ]] || say "$MARK" >"$temporary/env"
+        if [[ -f .env ]]; then
+            cat .env >>"$temporary/env"
+            [[ -z "$(tail -c 1 .env)" ]] || say "" >>"$temporary/env"
         fi
-        _skip_detection=1
+    )
+    add COMPOSE_PROJECT_NAME "$name"
+    add COMPOSE_FILE "$chain"
+    add WEBTREES_TAG "$tag"
+    if [[ -z "$domain" && "$(setting APP_PORT)" != "$port" ]]; then
+        printf 'APP_PORT=%s\n' "$port" >>"$temporary/env"
+    fi
+    # Files that webtrees writes belong to the user. Root keeps the default.
+    if [[ "$user" -ne 0 ]]; then
+        add LOCAL_USER_ID "$user"
+        add LOCAL_GROUP_ID "$group"
+    fi
+    if [[ "$chain" == *compose.mariadb.yaml* ]]; then
+        add MARIADB_PASSWORD "$(random 16)"
+        add MARIADB_ROOT_PASSWORD "$(random 16)"
+    fi
+    mv -f "$temporary/env" .env
+}
+
+# Takes the compose files and the script `webtrees` out of the image.
+write_files() {
+    mkdir "$temporary/files"
+    chmod 755 "$temporary/files"
+    docker run --rm --network none --entrypoint tar "$image" -C /opt/webtrees-stack -cf - . </dev/null \
+        | tar -xf - -C "$temporary/files" \
+        || fail "The image $image is too old for this installer."
+    [[ -f webtrees ]] || cp -p "$temporary/files/webtrees" webtrees
+    ./webtrees take-files "$temporary/files"
+    if [[ ! -f compose.override.yaml ]]; then
+        printf '%s\n' "# Own changes to the services. An update leaves this file alone." "services: {}" >compose.override.yaml
+    fi
+    mkdir -p backup data modules
+}
+
+# Lets a container open the port, because only Docker knows all ports it can use.
+check_port() {
+    local message
+    if ! message=$(docker run --rm -p "$port:80" --entrypoint true "$image" 2>&1 </dev/null); then
+        say "$message" >&2
+        fail "Port $port cannot be used, probably another program has it. Choose another one with --port."
+    fi
+}
+
+# Creates the administrator in a container that ends, so the password is stored nowhere.
+create_administrator() {
+    local output
+    export WT_ADMIN_USER="$admin_user" WT_ADMIN_EMAIL="$admin_email" WT_ADMIN_PASSWORD
+    local passed=(-e WT_ADMIN_USER -e WT_ADMIN_EMAIL)
+    WT_ADMIN_PASSWORD=""
+    if [[ -z "$(setting WT_ADMIN_PASSWORD)$(setting WT_ADMIN_PASSWORD_FILE)" ]]; then
+        WT_ADMIN_PASSWORD=$(random 10)
+        passed+=(-e WT_ADMIN_PASSWORD)
+    else
+        # An empty variable would win over the one in .env.
+        unset WT_ADMIN_PASSWORD
     fi
 
-    # Skip detection inside cloud dev environments (GitHub Codespaces,
-    # Gitpod, VS Code Dev Containers). These platforms expose ports
-    # via TLS-terminating tunnels (`<codespace>-<port>.app.github.dev`,
-    # `<port>-<workspace>.<region>.gitpod.io`) — the container's
-    # overlay IPv4 from `hostname -I` is not routable from anywhere.
-    # The platform's own UI surfaces the correct forwarded URL.
-    if [ "$_skip_detection" -eq 0 ] \
-        && [ -n "${CODESPACES:-}${GITHUB_CODESPACES:-}${GITPOD_WORKSPACE_ID:-}${REMOTE_CONTAINERS:-}${DEVCONTAINER:-}" ]; then
-        _skip_detection=1
+    if ! output=$(docker compose run --rm -T "${passed[@]}" phpfpm true </dev/null); then
+        say "$output" >&2
+        fail "webtrees could not be set up."
+    fi
+    if [[ "$output" == *"Created the administrator"* ]]; then
+        account="User:      $admin_user
+Password:  ${WT_ADMIN_PASSWORD:-the one from .env, remove it there now}"
+    fi
+    unset WT_ADMIN_USER WT_ADMIN_EMAIL WT_ADMIN_PASSWORD
+}
+
+main() {
+    local port="" admin_user="" admin_email="" yes="" terminal="" answer
+    local installed="" name image tag domain address link account="" sudo=""
+
+    [[ " $* " != *" --mode dev "* && " $* " != *" --mode=dev "* ]] || develop "$@"
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --port | --admin-user | --admin-email)
+                [[ -n "${2:-}" ]] || fail "$1 needs a value." ;;
+        esac
+        case "$1" in
+            --port) port=$2; shift ;;
+            --admin-user) admin_user=$2; shift ;;
+            --admin-email) admin_email=$2; shift ;;
+            --yes) yes=yes ;;
+            -h | --help) usage; exit 0 ;;
+            *) usage >&2; fail "Unknown option $1. Settings without an option go into .env." ;;
+        esac
+        shift
+    done
+    [[ -z "$port" || "$port" =~ ^[1-9][0-9]{0,4}$ && "$port" -le 65535 ]] || fail "--port needs a number from 1 to 65535."
+
+    hint="Nothing was installed."
+    trap at_exit EXIT
+    check_docker
+    choose_folder
+
+    [[ -n "$yes" ]] || ! { : </dev/tty; } 2>/dev/null || terminal=yes
+    [[ ! -f .env ]] || ! grep -qxF "$MARK" .env || installed=yes
+    domain=$(setting DOMAIN)
+    port=${port:-$(setting APP_PORT)}
+    port=${port:-28080}
+    tag=$(setting WEBTREES_TAG)
+    tag=${tag:-2.2}
+    image=$(setting WEBTREES_IMAGE)
+    image=${image:-ghcr.io/magicsunday/webtrees-php-full}:$tag
+    name=$(setting COMPOSE_PROJECT_NAME)
+    name=${name:-$(project_name)}
+    address=$(lan_address)
+    link="http://${address:-localhost}:$port"
+    [[ -z "$domain" ]] || link="https://$domain"
+    # These would lead to another installation than the one of this folder.
+    unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES
+
+    if [[ -z "$installed" ]]; then
+        [[ -z "$(docker ps --all --quiet --filter "label=com.docker.compose.project=$name" </dev/null)" \
+            && -z "$(docker volume ls --quiet --filter "label=com.docker.compose.project=$name" </dev/null)" ]] \
+            || fail "Docker has an installation with the name $name already. Use a folder with another name, or write COMPOSE_PROJECT_NAME=<other name> into $PWD/.env."
+        if [[ -z "$domain$(setting COMPOSE_FILE)" ]]; then
+            [[ -z "$terminal" ]] || cat >/dev/tty <<QUESTION
+Where should webtrees be reachable?
+  1) only in the home network   $link
+  2) on the internet            own domain with HTTPS
+QUESTION
+            ask ">" 1
+            if [[ "$answer" == 2 ]]; then
+                say "This needs a Traefik that runs already and gets certificates. Write DOMAIN=<your domain> into $PWD/.env and start the installer again."
+                hint=""
+                exit 0
+            fi
+        fi
+        ask_administrator
+        say "Loading webtrees"
+        docker pull "$image" </dev/null || docker image inspect "$image" >/dev/null 2>&1 </dev/null \
+            || fail "The image $image could not be loaded."
+        [[ -n "$domain" ]] || check_port
     fi
 
-    if [ "$_skip_detection" -eq 0 ]; then
-        # Issue #135: the default route goes before `hostname -I`. The
-        # result passes the same block-list, so a default route over a
-        # docker bridge, CGNAT or link-local address falls back to the
-        # next probe.
-        if [ -z "$_lan_ip" ] && command -v ip >/dev/null 2>&1; then
-            _lan_ip=$(_filter_lan_ipv4 "$(_default_route_ipv4)")
-        fi
-
-        # Capture-then-process (AGENTS.md "Recent traps to avoid":
-        # never `hostname … | awk` under pipefail because the awk
-        # early-exit SIGPIPEs the upstream, then pipefail swallows
-        # the upstream exit code — fragile). Capture into a
-        # variable first, then operate on it.
-        if [ -z "$_lan_ip" ] && command -v hostname >/dev/null 2>&1; then
-            _hostname_out=$(hostname -I 2>/dev/null) || _hostname_out=""
-            # First non-loopback IPv4 that is NOT docker bridge
-            # (172.16/12), CGNAT/tailscale (100.64/10), or VPN-style
-            # link-local. Operators on multi-interface hosts where
-            # this heuristic picks the wrong NIC export HOST_LAN_IP
-            # before invoking the installer.
-            _lan_ip=$(_filter_lan_ipv4 "$_hostname_out")
-        fi
-        if [ -z "$_lan_ip" ] && command -v ipconfig >/dev/null 2>&1; then
-            _lan_ip=$(_macos_lan_ipv4)
-        fi
+    hint="The installation is not complete. Start the installer again in $PWD, it goes on from there."
+    temporary=$(mktemp -d ./.webtrees-new.XXXXXX)
+    write_settings
+    write_files
+    if [[ -n "${SUDO_UID:-}" ]]; then
+        sudo="sudo "
+        give_to_caller "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" .env backup compose*.yaml data modules webtrees .webtrees-files
+        [[ -z "$created" ]] || give_to_caller "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" .
     fi
-    # Probe readonly status before assigning. `readonly -p` lists
-    # every readonly variable; if HOST_LAN_IP is in that list we
-    # cannot reassign it (bash aborts under `set -o errexit` and the
-    # error is NOT catchable via `|| true` because the readonly trap
-    # fires before the OR can evaluate). Skipping the assignment in
-    # that case respects the operator's `readonly HOST_LAN_IP=<value>`
-    # (preserve their value) AND survives the exotic `declare -r
-    # HOST_LAN_IP` (unset) form without aborting the bootstrap.
-    #
-    # Capture-then-process (AGENTS.md "Recent traps to avoid":
-    # `readonly -p | grep -q …` under pipefail is unsafe — grep-q
-    # exits on first match, SIGPIPEs the readonly-p writer, pipefail
-    # picks up 141, and `! 141` evaluates as 0 → branch SKIPPED in
-    # exactly the wrong direction). Capture into `_readonly_p_out` first, then
-    # match the captured string via bash's built-in `[[ =~ ]]` so no
-    # pipe is involved.
-    # Anchor on bash's `readonly -p` line-prefix `declare -…r…
-    # HOST_LAN_IP` to avoid false-positives where another readonly
-    # variable's VALUE contains the substring ` HOST_LAN_IP=` (e.g.
-    # `readonly OTHER=' HOST_LAN_IP=foo'`). bash emits all declare
-    # attribute flags ASCII-alphabetical in any order; the regex
-    # tolerates any cluster of letters that contains `r` so it
-    # survives combined forms like `declare -rl`, `declare -ru`,
-    # `declare -rt`, `declare -airx`, plus any future attribute
-    # letter bash adds (only `r` is the semantic predicate, the
-    # rest are decorative for our purposes).
-    _readonly_p_out=$(readonly -p 2>/dev/null) || _readonly_p_out=""
-    if [[ ! "$_readonly_p_out" =~ (^|$'\n')declare\ -[a-zA-Z]*r[a-zA-Z]*\ HOST_LAN_IP(=|$|$'\n') ]]; then
-        HOST_LAN_IP=${_lan_ip:-}
+
+    say "Setting up webtrees, which takes some minutes at the first time"
+    # The setup of a finished installation needs no administrator.
+    if [[ -z "$installed" ]] || ! docker compose run --rm -T phpfpm true >/dev/null 2>&1 </dev/null; then
+        ask_administrator
+        create_administrator
+        [[ -z "$account" ]] || hint="$account
+
+$hint"
     fi
-fi
-# `export` of an already-readonly variable is a no-op; safe regardless
-# of which branch above ran.
-export HOST_LAN_IP
 
-# Inject host UID/name before user args so --mode dev gets the real values.
-# (Inside the container os.geteuid() returns 0; the wizard cannot see them.
-# Standalone mode ignores both flags. User-supplied values still override.)
-installer_args=(
-    --local-user-id "$(id -u)"
-    --local-user-name "$(id -un)"
-    "$@"
-)
+    say "Starting webtrees"
+    docker compose up --detach --wait </dev/null
+    hint=""
 
-# WORK_DIR carries the host's current directory into the wizard. Dev mode
-# needs it because compose.development.yaml's bind-mount device-paths use
-# ${WORK_DIR:-${PWD}}: inside the installer container ${PWD} resolves to
-# /work, which does not exist on the host docker daemon and breaks the
-# mount. The launcher reads the path from the host shell where ${PWD} is
-# the real cwd, then the wizard writes WORK_DIR=<host-path> into .env.
-#
-# --pull=always forces a freshness check against the registry on every
-# launch. The installer image ships as a rolling :latest tag; docker's
-# default --pull=missing would otherwise reuse whatever copy the user
-# pulled the first time and silently shadow later bug-fix releases.
-# The wizard reuses an already-pulled image for its internal port-probe
-# and admin-password seed instead of pulling a separate Alpine layer
-# from Docker Hub. Default to the installer image (guaranteed on disk
-# by `--pull=always` below), but honour a pre-existing operator export
-# so a power user can point both helpers at their own throwaway image.
-#
-# Resolved into a local variable rather than mutating the caller's
-# environment so a `readonly WEBTREES_HELPER_IMAGE=` in shell init does
-# not abort the launcher (mirrors the HOST_LAN_IP guard above).
-helper_image="${WEBTREES_HELPER_IMAGE:-$INSTALLER_IMAGE}"
-exec docker run --rm --pull=always ${tty_flags[@]+"${tty_flags[@]}"} \
-    -e WORK_DIR="$PWD" \
-    -e COMPOSE_PROJECT_NAME \
-    -e HOST_LAN_IP \
-    -e WEBTREES_HELPER_IMAGE="$helper_image" \
-    -v "$PWD:/work" \
-    -v /var/run/docker.sock:/var/run/docker.sock \
-    "$INSTALLER_IMAGE" "${installer_args[@]}"
+    say
+    say "webtrees runs"
+    say "Address:   $link"
+    [[ -n "$domain" || -n "$address" ]] || say "           From another device use the address of this computer in place of localhost."
+    [[ -z "$account" ]] || say "$account"
+    say "Folder:    $PWD"
+    say "Update:    cd $PWD && $sudo./webtrees update"
+}
+
+# The only call, so that a download that breaks off runs nothing.
+main "$@"
