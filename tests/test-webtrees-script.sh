@@ -25,7 +25,11 @@ set -o nounset
 # shellcheck source=/dev/null
 source /check.sh
 
-mkdir /stand-in /new
+mkdir /stand-in /new /archived
+# The backup comes from a computer on which the user has another id.
+echo "made-up file" > /archived/hostname
+chown -R 1000:1000 /archived
+chmod 700 /archived
 cat > /stand-in/docker <<'DOCKER'
 #!/usr/local/bin/bash
 call=$(printf '%s ' "$@" | tr '\n' ' ')
@@ -42,7 +46,7 @@ case "$call" in
     "inspect "*) echo "sha256:old webtrees:2.2 phpfpm made-up-project" ;;
     *mariadb-dump*) printf 'CREATE TABLE wt_user;\n%s\n' "${LAST_LINE--- Dump completed on 2026-01-01}" ;;
     *webtrees-stack*) tar -C /new -cf - . ;;
-    *"tar -cf - "*) tar -C /etc -cf - hostname ;;
+    *"tar -cf - "*) tar -C /archived -cf - . ;;
     *"DROP TABLE"*) cat > /dev/null ;;
     *"tar -xf -"* | *".sqlite.new"*)
         while [[ "$1" != -c ]]; do shift; done
@@ -230,13 +234,21 @@ check "the message says how to go on" says "Run the same command again"
 
 # The owner in the archives is another one than that of webtrees.
 chown 4321:4321 /var/www/data/media "/var/www/modules/own folder"
+chmod 750 /var/www/data/media
 touch /var/www/data/media/other.jpg "/var/www/modules/own folder/other.php"
-chown 4321:4321 /var/www/data/media/other.jpg "/var/www/modules/own folder/other.php"
+chown 4322:4322 /var/www/data/media/other.jpg
+chown 4321:4321 "/var/www/modules/own folder/other.php"
 check "a restore with own folders ends well" run restore "$saved" --yes
 check "data belongs to webtrees" test "$(stat -c %u:%g /var/www/data/hostname)" = 1234:1235
 check "modules belong to webtrees" test "$(stat -c %u:%g /var/www/modules/hostname)" = 1234:1235
-check "an own folder for pictures keeps its owner" test "$(stat -c %u /var/www/data/media)" = 4321
-check "its files keep their owner" test "$(stat -c %u /var/www/data/media/other.jpg)" = 4321
+check "an own folder for pictures keeps its owner and mode" \
+    test "$(stat -c %u:%g:%a /var/www/data/media)" = 4321:4321:750
+check "the pictures of the backup belong to that owner" test "$(stat -c %u:%g /var/www/data/media/hostname)" = 4321:4321
+chown -R 4321:1000 /archived
+check "a backup from another group ends well" run backup
+check "a restore with another group ends well" run restore "$(folder)" --yes
+check "the pictures keep the group of the folder" test "$(stat -c %g /var/www/data/media/hostname)" = 4321
+check "the files of others keep their owner" test "$(stat -c %u /var/www/data/media/other.jpg)" = 4322
 check "an own folder below keeps its owner" test "$(stat -c %u "/var/www/modules/own folder/other.php")" = 4321
 
 installation

@@ -355,18 +355,31 @@ restore_files() {
         directory=$1
         mkdir -p "$directory"
         cd "$directory"
+        # An own folder keeps its owner and mode, because others can use it as well.
+        own=$(while read -r _ _ _ _ mount _; do
+            case "$mount" in
+                /var/www/data/media | "$directory"/*)
+                    mount=$(printf "%b" "$mount")
+                    echo "$(stat -c "%u:%g %a" "$mount") $mount"
+                    ;;
+            esac
+        done </proc/self/mountinfo)
         tar -xf -
         set --
         if [ "$directory" = /var/www/data ]; then
             rm -rf ./cache
             set -- -path /var/www/data/media -prune -o
         fi
-        # An own folder keeps its owners, because others can use it as well.
-        while read -r _ _ _ _ mount _; do
-            case "$mount" in
-                /var/www/data/media | "$directory"/*) set -- "$@" -path "$(printf "%b" "$mount")" -prune -o ;;
-            esac
-        done </proc/self/mountinfo
+        while read -r owner mode folder; do
+            [ -n "$folder" ] || continue
+            set -- "$@" -path "$folder" -prune -o
+            # The ids of the backup differ after a move to another computer.
+            former=$(stat -c %u:%g "$folder")
+            [ "$former" = "$owner" ] || find "$folder" -user "${former%:*}" -exec chown -h "$owner" {} +
+            chmod "$mode" "$folder"
+        done <<OWN
+$own
+OWN
         find "$directory" "$@" -exec chown -h "${LOCAL_USER_ID:-82}:${LOCAL_GROUP_ID:-82}" {} +' sh "$2"
 }
 
