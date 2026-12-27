@@ -31,9 +31,10 @@ case "$call" in
     *parse_ini_file*) printf '%s\nwebtrees\n%s\n' "${KIND:-mysql}" "${PREFIX:-wt_}" ;;
     *VACUUM*) echo "made-up file" ;;
     *"config --services "*) printf 'phpfpm\nnginx\n%s\n' "${SERVICE:-db}" ;;
+    *"config --images "*) printf 'nginx:1\nwebtrees:%s\n' "${CONFIGURED:-2.2}" ;;
     *"ps --services "*) printf 'phpfpm\nnginx\n%s\n' "${RUNNING-db}" ;;
     *"ps --all "*) echo "${CONTAINERS-one}" ;;
-    "inspect "*) echo "sha256:old webtrees:2.2" ;;
+    "inspect "*) echo "sha256:old webtrees:2.2 phpfpm" ;;
     *mariadb-dump*) printf 'CREATE TABLE wt_user;\n%s\n' "${LAST_LINE--- Dump completed on 2026-01-01}" ;;
     *webtrees-stack*) tar -C /new -cf - . ;;
     *"tar -cf - "*) tar -C /etc -cf - hostname ;;
@@ -161,6 +162,17 @@ done
 check "the named way back works" run restore "$(ls -d backup/2*)" --yes
 check "it uses the old images" called "tag webtrees-backup:"
 check "it brings the old files back" test "$(cat compose.yaml)" = one
+check "settings that lead to the old image stay" test "$(cat .env)" = "MARIADB_PASSWORD='made-up secret'"
+printf '%s' "WEBTREES_TAG=2.3" >> .env
+chmod 600 .env
+first=$(ls -d backup/2* | head -n 1)
+echo "webtrees-backup:other nginx:0 nginx" >> "$first/images"
+check "a way back after a change of the version works" run CONFIGURED=2.3 restore "$first" --yes
+check "the settings lead to the old version" test "$(cat .env)" = "MARIADB_PASSWORD='made-up secret'
+WEBTREES_IMAGE=webtrees
+WEBTREES_TAG=2.2"
+check "the settings stay private" test "$(stat -c %a .env)" = 600
+check "the message names the version" says "webtrees:2.2 again"
 
 # Everything that can be wrong is found before webtrees stops.
 installation

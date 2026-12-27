@@ -209,13 +209,14 @@ backup() {
 # Gives the images of the running containers a name of their own, because an update moves
 # the present names to the new images. The list allows to remove them later.
 keep_images() {
-    local container image name count=0 kept=""
+    local container image name service count=0 kept=""
     for container in $1; do
-        read -r image name <<<"$(docker inspect --format '{{.Image}} {{.Config.Image}}' "$container")"
+        read -r image name service <<<"$(docker inspect \
+            --format '{{.Image}} {{.Config.Image}} {{index .Config.Labels "com.docker.compose.service"}}' "$container")"
         count=$((count + 1))
         docker tag "$image" "webtrees-backup:${folder##*/}-$count" 2>"$log" \
             || fail "The image of the running version is gone, because a newer one was loaded before. Run ./webtrees backup, then docker compose up -d --wait."
-        printf '%s %s\n' "webtrees-backup:${folder##*/}-$count" "$name" >>"$folder/images"
+        printf '%s %s %s\n' "webtrees-backup:${folder##*/}-$count" "$name" "$service" >>"$folder/images"
     done
 
     # The images of a backup that the user removed are not needed any more.
@@ -228,7 +229,7 @@ keep_images() {
             fi
         done <backup/images
     fi
-    while read -r image name; do
+    while read -r image name _; do
         kept+="$image ${folder##*/}"$'\n'
     done <"$folder/images"
     printf '%s' "$kept" >backup/images
@@ -237,9 +238,29 @@ keep_images() {
 
 # use_images <folder> gives the images of a backup their names back.
 use_images() {
-    local image name
-    while read -r image name; do
+    local image name _
+    while read -r image name _; do
         docker tag "$image" "$name"
+    done <"$1/images"
+}
+
+# use_version <folder> makes .env lead to the php-fpm image of a backup. The version
+# there changes when the user moves to another line of webtrees.
+use_version() {
+    local name service
+    while read -r _ name service; do
+        [[ "$service" == phpfpm ]] || continue
+        ! grep -qxF "$name" <<<"$(docker compose config --images </dev/null)" || continue
+        (
+            umask 077
+            {
+                grep -vE '^[[:space:]]*WEBTREES_(IMAGE|TAG)=' .env || true
+                printf '%s\n' "WEBTREES_IMAGE=${name%:*}" "WEBTREES_TAG=${name##*:}"
+            } >./.env.new
+        )
+        mv -f ./.env.new .env
+        give_to_caller .env
+        say "The settings in .env lead to $name again."
     done <"$1/images"
 }
 
@@ -368,7 +389,7 @@ restore() {
             || fail "$source/$file is broken."
     done
     if [[ -f "$source/images" ]]; then
-        while read -r image name; do
+        while read -r image name _; do
             docker image inspect "$image" >/dev/null 2>&1 </dev/null \
                 || fail "The image $image of this backup is gone, so the version from before the update cannot start."
         done <"$source/images"
@@ -406,6 +427,7 @@ restore() {
         chmod 644 compose*.yaml
         chmod 755 webtrees
         give_to_caller compose*.yaml webtrees .webtrees-files
+        use_version "$source"
     fi
 
     say "Restoring the database"
