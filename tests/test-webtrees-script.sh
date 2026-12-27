@@ -39,7 +39,7 @@ case "$call" in
     *"config --images "*) printf 'nginx:1\nwebtrees:%s\n' "${CONFIGURED:-2.2}" ;;
     *"ps --services "*) printf 'phpfpm\nnginx\n%s\n' "${RUNNING-db}" ;;
     *"ps --all "*) echo "${CONTAINERS-one}" ;;
-    "inspect "*) echo "sha256:old webtrees:2.2 phpfpm" ;;
+    "inspect "*) echo "sha256:old webtrees:2.2 phpfpm made-up-project" ;;
     *mariadb-dump*) printf 'CREATE TABLE wt_user;\n%s\n' "${LAST_LINE--- Dump completed on 2026-01-01}" ;;
     *webtrees-stack*) tar -C /new -cf - . ;;
     *"tar -cf - "*) tar -C /etc -cf - hostname ;;
@@ -143,6 +143,7 @@ echo three > /new/compose.yaml
 check "the next update ends well" run update
 check "it leaves no changed file" test "$(ls -d ./*.bak-* | wc -l)" -eq 1
 check "the image of a removed backup goes" called "image rm webtrees-backup:"
+check "the name of the image tells the installations apart" called "tag sha256:old webtrees-backup:made-up-project-2"
 
 for broken in mariadb-dump "docker tag" "compose pull" webtrees-stack; do
     installation

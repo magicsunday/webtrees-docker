@@ -219,14 +219,17 @@ backup() {
 # Gives the images of the running containers a name of their own, because an update moves
 # the present names to the new images. The list allows to remove them later.
 keep_images() {
-    local container image name service count=0 kept=""
+    local container image name service project own count=0 kept=""
     for container in $1; do
-        read -r image name service <<<"$(docker inspect \
-            --format '{{.Image}} {{.Config.Image}} {{index .Config.Labels "com.docker.compose.service"}}' "$container")"
+        read -r image name service project <<<"$(docker inspect \
+            --format '{{.Image}} {{.Config.Image}} {{index .Config.Labels "com.docker.compose.service"}} {{index .Config.Labels "com.docker.compose.project"}}' \
+            "$container")"
         count=$((count + 1))
-        docker tag "$image" "webtrees-backup:${folder##*/}-$count" 2>"$log" \
+        # Another installation of this host can be updated in the same second.
+        own="webtrees-backup:$project-${folder##*/}-$count"
+        docker tag "$image" "$own" 2>"$log" \
             || fail "The image of the running version is gone, because a newer one was loaded before. Run ./webtrees backup, then docker compose up -d --wait."
-        printf '%s %s %s\n' "webtrees-backup:${folder##*/}-$count" "$name" "$service" >>"$folder/images"
+        printf '%s %s %s\n' "$own" "$name" "$service" >>"$folder/images"
     done
 
     # The images of a backup that the user removed are not needed any more.
