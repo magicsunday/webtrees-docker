@@ -222,7 +222,7 @@ remapped() {
     [[ "$(owner /tmp/file)" == "$1:$2" && "$(as_www_data 'echo "$(id -u):$(id -g)"')" == "$1:$2" ]] \
         && php-fpm -t 2>/dev/null
 }
-for ids in 1026:100 1000:10 1000:82 1000:1000; do
+for ids in 1026:100 1000:10 1000:82 1234801103:1234800513 4294967294:4294967294 1000:1000; do
     check "www-data gets the ids $ids" remapped "${ids%:*}" "${ids#*:}"
 done
 LOCAL_USER_ID=me
@@ -232,9 +232,13 @@ LOCAL_USER_ID=0
 check "the user root is ignored" remap_www_data
 LOCAL_USER_ID=00
 check "another spelling of the user root is refused" refused remap_www_data
+LOCAL_USER_ID=4294967295
+check "the user id behind the last one is refused" refused remap_www_data
 LOCAL_USER_ID=4294967296
 check "a user id beyond the range of Linux is refused" refused remap_www_data
-LOCAL_USER_ID=1000 LOCAL_GROUP_ID=4294967296
+LOCAL_USER_ID=1000 LOCAL_GROUP_ID=4294967295
+check "the group id behind the last one is refused" refused remap_www_data
+LOCAL_GROUP_ID=4294967296
 check "a group id beyond the range of Linux is refused" refused remap_www_data
 LOCAL_USER_ID=1000 LOCAL_GROUP_ID=0
 check "the group root is refused" refused remap_www_data

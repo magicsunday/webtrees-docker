@@ -586,8 +586,10 @@ remap_www_data() {
 
     [[ -n "$user_id" && "$user_id" != 0 ]] || return 0
 
-    if [[ ! "$user_id" =~ ^[1-9][0-9]{0,8}$ || ! "$group_id" =~ ^[1-9][0-9]{0,8}$ ]]; then
-        log_error "LOCAL_USER_ID and LOCAL_GROUP_ID must be numbers above 0 with at most nine digits, see the output of the command id on the host"
+    # Linux keeps ids in 32 bits, a larger one becomes another id, for example that of root.
+    if [[ ! "$user_id" =~ ^[1-9][0-9]{0,9}$ || "$user_id" -gt 4294967294 \
+        || ! "$group_id" =~ ^[1-9][0-9]{0,9}$ || "$group_id" -gt 4294967294 ]]; then
+        log_error "LOCAL_USER_ID and LOCAL_GROUP_ID must be numbers from 1 to 4294967294, see the output of the command id on the host"
         return 1
     fi
 
