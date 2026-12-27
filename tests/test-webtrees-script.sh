@@ -1,0 +1,215 @@
+#!/usr/bin/env bash
+#
+# Tests what the script `webtrees` does when a step fails or a backup is not usable.
+# A stand-in for docker answers its calls. The Bash is the one of macOS.
+#
+# Usage:
+#   ./tests/test-webtrees-script.sh
+
+set -o errexit -o nounset -o pipefail
+
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." >/dev/null && pwd)
+# shellcheck source=scripts/lib/images.env
+source "$repo/scripts/lib/images.env"
+
+docker run --rm -i --network none \
+    -v "$repo/webtrees:/webtrees:ro" \
+    -v "$repo/tests/lib/check.sh:/check.sh:ro" \
+    "$CI_IMAGE_BASH_MACOS" bash -s <<'CHECKS'
+set -o nounset
+# shellcheck source=/dev/null
+source /check.sh
+
+mkdir /stand-in /new
+cat > /stand-in/docker <<'DOCKER'
+#!/usr/local/bin/bash
+call=$(printf '%s ' "$@" | tr '\n' ' ')
+echo "$call" >> /tmp/calls
+[[ -z "${COMPOSE_FILE:-}" ]] || { echo "made-up other installation" >&2; exit 1; }
+[[ -z "${FAIL_ON:-}" || "$call" != *"$FAIL_ON"* ]] || { echo "made-up failure" >&2; exit 1; }
+case "$call" in
+    *parse_ini_file*) printf '%s\nwebtrees\n%s\n' "${KIND:-mysql}" "${PREFIX:-wt_}" ;;
+    *VACUUM*) echo "made-up file" ;;
+    *"config --services "*) printf 'phpfpm\nnginx\n%s\n' "${SERVICE:-db}" ;;
+    *"ps --services "*) printf 'phpfpm\nnginx\n%s\n' "${RUNNING-db}" ;;
+    *"ps --all "*) echo "${CONTAINERS-one}" ;;
+    "inspect "*) echo "sha256:old webtrees:2.2" ;;
+    *mariadb-dump*) printf 'CREATE TABLE wt_user;\n%s\n' "${LAST_LINE--- Dump completed on 2026-01-01}" ;;
+    *webtrees-stack*) tar -C /new -cf - . ;;
+    *"tar -cf - "*) tar -C /etc -cf - hostname ;;
+    *"tar -xf -"* | *"DROP TABLE"* | *".sqlite.new"*) cat > /dev/null ;;
+esac
+DOCKER
+# The stand-in is so fast that the real time would give two backups the same name.
+cat > /stand-in/date <<'DATE'
+#!/usr/local/bin/bash
+echo $(($(cat /tmp/clock 2>/dev/null || echo 100000) + 1)) > /tmp/clock
+echo "2026-01-01-$(cat /tmp/clock)"
+DATE
+chmod +x /stand-in/docker /stand-in/date
+PATH="/stand-in:$PATH"
+
+# installation makes a folder with a finished installation and goes there.
+installation() {
+    rm -rf /site
+    mkdir /site
+    cd /site || exit 1
+    cp /webtrees webtrees
+    chmod +x webtrees
+    echo "MARIADB_PASSWORD='made-up secret'" > .env
+    echo "one" > compose.yaml
+    echo "one" > compose.publish.yaml
+    cksum -- *.yaml webtrees > .webtrees-files
+    cp compose.yaml compose.publish.yaml webtrees /new/
+    : > /tmp/calls
+}
+# run [<VARIABLE=value>...] <argument>..., the output lies in /tmp/out
+run() {
+    local settings=()
+    while [[ "$1" == *=* ]]; do
+        settings[${#settings[@]}]=$1
+        shift
+    done
+    : > /tmp/calls
+    env COMPOSE_FILE=other.yaml ${settings[@]+"${settings[@]}"} ./webtrees "$@" > /tmp/out 2>&1 < /dev/null
+}
+refused() { ! run "$@"; }
+says() { grep -qF -- "$1" /tmp/out; }
+called() { grep -qF -- "$1" /tmp/calls; }
+never() { ! called "$1"; }
+folder() { sed -n 's/^Saved to //p' /tmp/out | head -n 1; }
+only_incomplete() { [[ "$(ls backup)" == *.incomplete ]]; }
+
+installation
+check "a backup ends well" run backup
+saved=$(folder)
+check "the backup holds everything" test "$(ls "$saved" | tr '\n' ' ')" \
+    = "compose.publish.yaml compose.yaml data.tar.gz database.sql.gz env media.tar.gz modules.tar.gz webtrees "
+check "only the user can read the backup" test "$(stat -c %a "$saved")" = 700
+check "the cache is left out" called "--exclude=./cache"
+check "no password is in an argument" never "made-up secret"
+check "a running database is not stopped" never "compose stop"
+(cd / && /site/webtrees backup --database-only > /tmp/out 2>&1)
+check "the script works from another folder" test -f "/site/$(folder)/database.sql.gz"
+check "the backup of the database alone has no files" test ! -e "/site/$(folder)/data.tar.gz"
+check "a stopped database is started" run RUNNING= backup
+check "it is started as it is" called "up --detach --wait --no-recreate db"
+check "it is stopped again" called "compose stop db"
+check "an external server is saved" run SERVICE=db-client backup --database-only
+check "its programs run in a container of their own" called "run --rm --no-deps -T db-client"
+
+# A backup that breaks off never looks complete.
+for broken in "FAIL_ON=mariadb-dump" "LAST_LINE=CREATE TABLE wt_name;" "FAIL_ON=/var/www/data/media" "FAIL_ON=/var/www/modules"; do
+    installation
+    check "$broken: the backup ends with an error" refused "$broken" backup
+    check "$broken: the folder says that it is not complete" only_incomplete
+    check "$broken: the message says so" says "not complete"
+done
+installation
+refused FAIL_ON=mariadb-dump backup
+check "the message of the failed program is shown" says "made-up failure"
+check "a prefix that is no name is refused" refused "PREFIX=wt';" backup
+check "the message names the prefix" says "unusual table prefix"
+installation
+check "an installation without a setup is refused" refused FAIL_ON=parse_ini_file backup
+check "the message says so" says "not set up yet"
+check "a silent Docker is refused" refused FAIL_ON=info backup
+check "the message names sudo" says "sudo"
+
+installation
+echo two > /new/compose.yaml
+echo mine > compose.publish.yaml
+sed 's/webtrees is up to date/The new script ran/' webtrees > /new/webtrees
+check "an update ends well" run update
+check "the new script finishes it" says "The new script ran"
+check "the new file is there" test "$(cat compose.yaml)" = two
+check "a changed file is kept" test "$(cat compose.publish.yaml.bak-*)" = mine
+check "it is replaced" test "$(cat compose.publish.yaml)" = one
+check "a file that nobody changed has no copy" test ! -e "$(echo compose.yaml.bak-*)"
+check "the setup runs before the start" test "$(grep -oE 'phpfpm true|up --detach --wait --remove-orphans' /tmp/calls | tr '\n' ' ')" \
+    = "phpfpm true up --detach --wait --remove-orphans "
+rm -r backup/2*
+echo three > /new/compose.yaml
+check "the next update ends well" run update
+check "it leaves no changed file" test "$(ls -d ./*.bak-* | wc -l)" -eq 1
+check "the image of a removed backup goes" called "image rm webtrees-backup:"
+
+for broken in mariadb-dump "docker tag" "compose pull" webtrees-stack; do
+    installation
+    echo two > /new/compose.yaml
+    [[ "$broken" != "docker tag" ]] || broken="tag sha256:old"
+    check "$broken fails: the update ends with an error" refused "FAIL_ON=$broken" update
+    check "$broken fails: the message says that nothing changed" says "before it changed anything"
+    check "$broken fails: the files are the old ones" test "$(cat compose.yaml)" = one
+    check "$broken fails: webtrees keeps running" never "stop nginx phpfpm"
+    [[ "$broken" == compose* || "$broken" == webtrees* ]] || continue
+    check "$broken fails: the names lead to the old images again" \
+        grep -q "^tag webtrees-backup:.* webtrees:2.2" <(tail -n 1 /tmp/calls)
+done
+check "an installation without containers is refused" refused CONTAINERS= update
+check "the message says how to start it" says "docker compose up"
+rm /new/webtrees
+check "an image without the files is refused" refused update
+check "no temporary folder stays" test -z "$(ls -d .webtrees-new.* 2>/dev/null)"
+
+for broken in "phpfpm true" "--remove-orphans"; do
+    installation
+    echo two > /new/compose.yaml
+    check "$broken fails: the update ends with an error" refused "FAIL_ON=$broken" update
+    check "$broken fails: the message names the way back" says "./webtrees restore $(folder)"
+done
+check "the named way back works" run restore "$(ls -d backup/2*)" --yes
+check "it uses the old images" called "tag webtrees-backup:"
+check "it brings the old files back" test "$(cat compose.yaml)" = one
+
+# Everything that can be wrong is found before webtrees stops.
+installation
+run backup
+saved=$(folder)
+cannot() {
+    check "$1 is refused" refused "${@:3}" --yes
+    check "$1: the message says why" says "$2"
+    check "$1: webtrees keeps running" never "stop nginx phpfpm"
+    check "$1: the database is left alone" never "DROP TABLE"
+}
+cannot "a missing backup" "no backup" restore other
+cp -r "$saved" backup/part.incomplete
+cannot "a backup that is not complete" "not complete" restore part.incomplete
+cannot "a backup of the other kind of database" "other kind" KIND=sqlite restore "$saved"
+cannot "a failing backup of the present database" "--skip-backup" FAIL_ON=mariadb-dump restore "$saved"
+for file in database.sql.gz data.tar.gz modules.tar.gz; do
+    cp -r "$saved" backup/broken
+    head -c 40 "$saved/$file" > "backup/broken/$file"
+    cannot "a broken $file" "broken" restore broken
+    rm -r backup/broken
+done
+cp -r "$saved" backup/old
+echo "webtrees-backup:old-1 webtrees:2.2" > backup/old/images
+cannot "a backup whose image is gone" "is gone" FAIL_ON="image inspect" restore old
+check "a restore without a terminal needs --yes" refused restore "$saved"
+check "the message names --yes" says "--yes"
+check "nothing is stopped without the answer" never "stop nginx phpfpm"
+check "a restore ends well" run restore "$saved" --yes
+check "the present database is saved before" says "Saved to"
+steps='stop nginx phpfpm|up --detach --wait db|DROP TABLE|sh /var/www/[a-z/]+|phpfpm true|up --detach --wait --remove'
+check "the steps follow each other" test "$(grep -oE "$steps" /tmp/calls | tr '\n' ',')" = "stop nginx phpfpm,\
+up --detach --wait db,DROP TABLE,sh /var/www/data,sh /var/www/data/media,sh /var/www/modules,\
+stop nginx phpfpm,phpfpm true,up --detach --wait --remove,"
+check "equal settings are not mentioned" bash -c "! grep -q differ /tmp/out"
+echo "OTHER=1" >> .env
+check "a restore can leave that out" run FAIL_ON=mariadb-dump restore "${saved##*/}" --yes --skip-backup
+check "other settings are mentioned" says "differ"
+check "a restore that breaks off ends with an error" refused FAIL_ON="DROP TABLE" restore "$saved" --yes
+check "the message says how to go on" says "Run the same command again"
+
+for wrong in "backup --other" "update now" "restore" "other"; do
+    # shellcheck disable=SC2086 # The words are the arguments.
+    run $wrong
+    check "'$wrong' shows the help" test "$?" = 2
+done
+rm .env
+check "a folder without an installation is refused" refused backup
+check "the message names .env" says ".env is missing"
+
+exit "$fail"
+CHECKS

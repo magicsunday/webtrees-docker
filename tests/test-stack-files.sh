@@ -14,14 +14,15 @@ trap 'rm -rf -- "$stack" "$stack.tar"' EXIT
 docker build --quiet --target stack-files --output "type=tar,dest=$stack.tar" "$repo_root" >/dev/null
 tar -xf "$stack.tar" -C "$stack"
 
-# Every compose file belongs to an installation, except the ones for development and
-# the own changes of a user.
+# The script and every compose file belong to an installation, except the files for
+# development and the own changes of a user.
 expected=$(cd "$repo_root" && for file in compose*.yaml; do
     case "$file" in
         compose.development.yaml | compose.external.yaml | compose.modules.yaml | compose.override.yaml | compose.pma.yaml) ;;
         *) echo "$file" ;;
     esac
-done)
+done
+echo webtrees)
 actual=$(cd "$stack" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)
 
 if [[ "$actual" != "$(LC_ALL=C sort <<<"$expected")" ]]; then
@@ -35,7 +36,9 @@ while IFS= read -r file; do
         echo "FAIL  $file differs from the one in the repository"
         exit 1
     fi
-    if [[ "$(tar -tvf "$stack.tar" "$file" | cut -c 1-10)" != -rw-r--r-- ]]; then
+    mode=-rw-r--r--
+    [[ "$file" != webtrees ]] || mode=-rwxr-xr-x
+    if [[ "$(tar -tvf "$stack.tar" "$file" | cut -c 1-10)" != "$mode" ]]; then
         echo "FAIL  $file takes its mode from the checkout"
         exit 1
     fi

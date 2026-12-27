@@ -12,6 +12,7 @@
 !/compose.traefik.yaml
 /version
 /persistent
+/backup
 /app
 /setup/vendor
 !.env.dist

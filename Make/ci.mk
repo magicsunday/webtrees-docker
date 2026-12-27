@@ -24,7 +24,7 @@
 # ci-repository-checks stays serial to keep the output of its checks apart.
 .NOTPARALLEL: ci-test ci-repository-checks
 
-.PHONY: ci-test ci-long-checks ci-repository-checks ci-prereqs ci-pytest ci-ruff ci-mypy ci-vulture ci-cpd ci-entrypoint ci-nginx-config ci-hadolint ci-shellcheck ci-alpine-lockstep ci-images-lockstep ci-readme-badge-lockstep ci-php-versions-lockstep ci-nginx-tag-derivation-lockstep ci-php-digests-lockstep ci-versions-latest-semver-max-lockstep ci-env-dist-pins-lockstep ci-compose-chains-lockstep ci-compose-files ci-stack-files ci-remote-adds-lockstep ci-dockerfile-arg-defaults-lockstep ci-composer-patches-lockstep ci-patches-apply-lockstep ci-webtrees-patches ci-stage-dist ci-portainer-templates-lockstep ci-healthcheck-lockstep ci-port-default-lockstep ci-tls-verify-lockstep ci-diy-env-vars-lockstep ci-notify-needs-lockstep ci-cron-poll-perms-lockstep ci-cache-ignore-error-lockstep ci-lockstep-tests ci-shared-scripts-tests ci-launchers-tests ci-host-lan-ip-detect-tests
+.PHONY: ci-test ci-long-checks ci-repository-checks ci-prereqs ci-pytest ci-ruff ci-mypy ci-vulture ci-cpd ci-entrypoint ci-nginx-config ci-hadolint ci-shellcheck ci-alpine-lockstep ci-images-lockstep ci-readme-badge-lockstep ci-php-versions-lockstep ci-nginx-tag-derivation-lockstep ci-php-digests-lockstep ci-versions-latest-semver-max-lockstep ci-env-dist-pins-lockstep ci-compose-chains-lockstep ci-compose-files ci-stack-files ci-webtrees-script ci-remote-adds-lockstep ci-dockerfile-arg-defaults-lockstep ci-composer-patches-lockstep ci-patches-apply-lockstep ci-webtrees-patches ci-stage-dist ci-portainer-templates-lockstep ci-healthcheck-lockstep ci-port-default-lockstep ci-tls-verify-lockstep ci-diy-env-vars-lockstep ci-notify-needs-lockstep ci-cron-poll-perms-lockstep ci-cache-ignore-error-lockstep ci-lockstep-tests ci-shared-scripts-tests ci-launchers-tests ci-host-lan-ip-detect-tests
 
 # Naming note: documentation and tracking issues call this aggregate
 # `ci:test`. Makefile targets cannot contain `:` in their names, so the
@@ -37,7 +37,7 @@ ci-long-checks: ## Runs the entrypoint tests at the same time as the checks and 
 	# group writes a file, container or volume that the other one uses.
 	./tests/lib/run-parallel.sh "$(MAKE) ci-repository-checks" "$(MAKE) ci-entrypoint"
 
-ci-repository-checks: ci-alpine-lockstep ci-images-lockstep ci-readme-badge-lockstep ci-php-versions-lockstep ci-nginx-tag-derivation-lockstep ci-php-digests-lockstep ci-versions-latest-semver-max-lockstep ci-env-dist-pins-lockstep ci-compose-chains-lockstep ci-compose-files ci-stack-files ci-remote-adds-lockstep ci-dockerfile-arg-defaults-lockstep ci-composer-patches-lockstep ci-patches-apply-lockstep ci-webtrees-patches ci-stage-dist ci-portainer-templates-lockstep ci-healthcheck-lockstep ci-port-default-lockstep ci-tls-verify-lockstep ci-diy-env-vars-lockstep ci-notify-needs-lockstep ci-cron-poll-perms-lockstep ci-cache-ignore-error-lockstep ci-lockstep-tests ci-shared-scripts-tests ci-launchers-tests ci-host-lan-ip-detect-tests ci-nginx-config ## Runs the lockstep, patch, script, launcher and nginx checks one after the other.
+ci-repository-checks: ci-alpine-lockstep ci-images-lockstep ci-readme-badge-lockstep ci-php-versions-lockstep ci-nginx-tag-derivation-lockstep ci-php-digests-lockstep ci-versions-latest-semver-max-lockstep ci-env-dist-pins-lockstep ci-compose-chains-lockstep ci-compose-files ci-stack-files ci-webtrees-script ci-remote-adds-lockstep ci-dockerfile-arg-defaults-lockstep ci-composer-patches-lockstep ci-patches-apply-lockstep ci-webtrees-patches ci-stage-dist ci-portainer-templates-lockstep ci-healthcheck-lockstep ci-port-default-lockstep ci-tls-verify-lockstep ci-diy-env-vars-lockstep ci-notify-needs-lockstep ci-cron-poll-perms-lockstep ci-cache-ignore-error-lockstep ci-lockstep-tests ci-shared-scripts-tests ci-launchers-tests ci-host-lan-ip-detect-tests ci-nginx-config ## Runs the lockstep, patch, script, launcher and nginx checks one after the other.
 
 ci-prereqs: .logo ## Verifies the host-side tools the ci-test pipeline, make help, and the bundled shell scripts shell out to.
 	echo -e "${FBLUE}▶ host toolchain check${FRESET}"
@@ -220,7 +220,7 @@ ci-compose-files: .logo ## Tests what Docker Compose makes of the compose files 
 	echo -e "${FBLUE}▶ compose file tests${FRESET}"
 	./tests/test-compose-files.sh
 
-ci-stack-files: .logo ## Tests which compose files the image brings along for an installation.
+ci-stack-files: .logo ## Tests which files the image brings along for an installation.
 	echo -e "${FBLUE}▶ stack file tests${FRESET}"
 	./tests/test-stack-files.sh
 
@@ -311,6 +311,10 @@ ci-launchers-tests: .logo ## Behaviour tests for the root operator launchers (in
 	# reach Docker, fails a test here instead of silently mis-serving
 	# operators.
 	./tests/test-launchers.sh
+
+ci-webtrees-script: .logo ## Tests backup, restore and update with a stand-in for docker.
+	echo -e "${FBLUE}▶ webtrees script tests${FRESET}"
+	./tests/test-webtrees-script.sh
 
 ci-hadolint: .logo ## Lints the Dockerfiles.
 	echo -e "${FBLUE}▶ hadolint (Dockerfile)${FRESET}"

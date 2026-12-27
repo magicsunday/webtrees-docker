@@ -1,0 +1,469 @@
+#!/usr/bin/env bash
+#
+# Backup, restore and update of the webtrees installation in this folder.
+# Every other task is a command of `docker compose`.
+#
+# Bash 3.2 has to run this script, because macOS brings no newer one.
+
+set -o errexit -o nounset -o pipefail
+
+usage() {
+    cat <<'USAGE'
+Usage: ./webtrees <command>
+
+  backup                Save database, data, pictures and modules to backup/
+  restore <folder>      Bring a backup back
+  update                Save the database, then update webtrees
+
+Options:
+  --database-only       backup: leave out data, pictures and modules
+  --skip-backup         restore: do not save the present database before
+  --yes                 restore: do not ask
+USAGE
+}
+
+say() { printf '%s\n' "$*"; }
+
+# Ends the script. Not for a function whose result a condition reads, because Bash
+# goes on after a failed command there.
+fail() {
+    printf 'Error: %s\n' "$*" >&2
+    exit 1
+}
+
+# What to do after a break, printed by the trap below.
+hint=""
+log=""
+
+# shellcheck disable=SC2329 # The trap calls it.
+at_exit() {
+    local status=$?
+    [[ -z "$log" ]] || rm -f "$log"
+    if [[ "$status" -ne 0 && -n "$hint" ]]; then
+        printf '\n%s\n' "$hint" >&2
+    fi
+}
+
+# quiet <command>... shows the messages of the command only when it fails.
+quiet() {
+    local status=0
+    "$@" 2>"$log" || status=$?
+    [[ "$status" -eq 0 ]] || cat "$log" >&2
+    return "$status"
+}
+
+# With sudo the files belong to the user who called it.
+give_to_caller() {
+    [[ -z "${SUDO_UID:-}" ]] || chown -R "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" "$@"
+}
+
+# in_phpfpm <program> [<argument>...] runs a program with the mounts of php-fpm. The
+# entrypoint is left out, because it writes messages and changes the database.
+# shellcheck disable=SC2329 # quiet calls it.
+in_phpfpm() {
+    docker compose run --rm --no-deps -T --entrypoint "$1" phpfpm "${@:2}"
+}
+
+# in_database <shell program> [<argument>...] runs in the container of MariaDB, or in
+# one with its programs for an external server.
+# shellcheck disable=SC2329 # quiet calls it.
+in_database() {
+    if [[ "$database" == db ]]; then
+        docker compose exec -T db sh -c "$1" sh "${@:2}"
+    else
+        docker compose run --rm --no-deps -T db-client sh -c "$1" sh "${@:2}"
+    fi
+}
+
+# The arguments of the MariaDB programs and the tables of webtrees as a list. Another
+# application can share the database, so only the tables with the prefix count.
+# shellcheck disable=SC2016 # The shell in the container expands it.
+readonly CONNECT='
+    set -o errexit
+    prefix=$1
+    export MYSQL_PWD="${MARIADB_PASSWORD:-${MYSQL_PWD:-}}"
+    set -- --user="$MARIADB_USER" --default-character-set=utf8mb4
+    [ -z "${MARIADB_HOST:-}" ] || set -- "$@" --host="$MARIADB_HOST" --port="$MARIADB_PORT"
+    tables=$(mariadb "$@" --batch --skip-column-names "$MARIADB_DATABASE" --execute="
+        SELECT table_name FROM information_schema.tables
+        WHERE table_schema = DATABASE() AND table_type = '\''BASE TABLE'\''
+            AND LEFT(table_name, CHAR_LENGTH('\''$prefix'\'')) = '\''$prefix'\''")
+'
+
+# Reads which database the installation uses: "db", "db-client" or "sqlite" in
+# $database, the name of the SQLite file and the prefix of the tables.
+read_settings() {
+    local settings services
+    # shellcheck disable=SC2016 # PHP expands it.
+    settings=$(quiet in_phpfpm php -d error_reporting=0 -r '
+        $config = parse_ini_file("/var/www/data/config.ini.php") ?: exit(1);
+        echo $config["dbtype"], "\n", $config["dbname"], "\n", $config["tblpfx"], "\n";' </dev/null) \
+        || fail "webtrees is not set up yet, data/config.ini.php is missing or broken."
+    { read -r database && read -r sqlite_name && read -r prefix; } <<<"$settings"
+
+    [[ "$prefix" =~ ^[A-Za-z0-9_]*$ && "$sqlite_name" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] \
+        || fail "data/config.ini.php holds an unusual table prefix or database name."
+
+    if [[ "$database" != sqlite ]]; then
+        services=$(docker compose --profile tools config --services </dev/null)
+        case $'\n'"$services"$'\n' in
+            *$'\n'db$'\n'*) database=db ;;
+            *$'\n'db-client$'\n'*) database=db-client ;;
+            *) fail "COMPOSE_FILE in .env names neither compose.mariadb.yaml nor compose.external-db.yaml." ;;
+        esac
+    fi
+}
+
+# Starts a stopped database as it is, without a newer image or changed settings.
+start_database() {
+    local running
+    database_was_stopped=""
+    [[ "$database" == db ]] || return 0
+    running=$(docker compose ps --services --status running </dev/null)
+    if [[ $'\n'"$running"$'\n' != *$'\n'db$'\n'* ]]; then
+        database_was_stopped=yes
+        quiet docker compose up --detach --wait --no-recreate db </dev/null
+    fi
+}
+
+# archive <file> <directory in the container> [<tar option>...]
+archive() {
+    # tar ends with 1 when a file changed while it was read, which is no error here.
+    # shellcheck disable=SC2016 # The shell in the container expands it.
+    quiet in_phpfpm sh -c '
+        cd "$1" 2>/dev/null || exec tar -cf - -T /dev/null
+        shift
+        tar -cf - "$@" .
+        [ "$?" -le 1 ]' sh "${@:2}" </dev/null | gzip >"$folder/$1"
+}
+
+save_database() {
+    if [[ "$database" == sqlite ]]; then
+        # shellcheck disable=SC2016 # PHP expands it.
+        quiet in_phpfpm php -r '
+            $copy     = "/tmp/copy.sqlite";
+            $database = new SQLite3("/var/www/data/" . $argv[1] . ".sqlite", SQLITE3_OPEN_READONLY);
+            $database->enableExceptions(true);
+            $database->busyTimeout(60000);
+            $database->exec("VACUUM INTO \"$copy\"");
+            readfile($copy);' "$sqlite_name" </dev/null | gzip >"$folder/database.sqlite.gz"
+    else
+        # shellcheck disable=SC2016 # The shell in the container expands it.
+        quiet in_database "$CONNECT"'
+            [ -n "$tables" ] || { echo "The database holds no table of webtrees." >&2; exit 1; }
+            # The names of the tables hold no character that the shell splits.
+            exec mariadb-dump "$@" --single-transaction --no-tablespaces "$MARIADB_DATABASE" $tables' \
+            "$prefix" </dev/null | gzip >"$folder/database.sql.gz"
+    fi
+    check_database "$folder"
+}
+
+# check_database <folder> ends the script when the copy of the database is not complete.
+check_database() {
+    local last
+    if [[ -f "$1/database.sqlite.gz" ]]; then
+        gzip -t "$1/database.sqlite.gz" || fail "The copy of the database in $1 is broken."
+    elif [[ -f "$1/database.sql.gz" ]]; then
+        last=$(gzip -dc "$1/database.sql.gz" | tail -n 1) || fail "The copy of the database in $1 is broken."
+        [[ "$last" == "-- Dump completed"* ]] || fail "The copy of the database in $1 is not complete."
+    else
+        fail "$1 holds no copy of a database."
+    fi
+}
+
+# backup <all|database> writes to $folder, whose name says so until all of it is there.
+backup() {
+    local mask file name
+    read_settings
+    mask=$(umask)
+    umask 077
+    name=$(date +%Y-%m-%d-%H%M%S)
+    folder="backup/$name.incomplete"
+    mkdir -p backup
+    mkdir "$folder"
+
+    say "Saving the database"
+    start_database
+    save_database
+    [[ -z "$database_was_stopped" ]] || quiet docker compose stop db </dev/null
+
+    if [[ "$1" == all ]]; then
+        say "Saving data, pictures and modules"
+        archive data.tar.gz /var/www/data --exclude=./cache --exclude=./media \
+            --exclude="./$sqlite_name.sqlite" --exclude="./$sqlite_name.sqlite-*"
+        archive media.tar.gz /var/www/data/media
+        archive modules.tar.gz /var/www/modules
+    fi
+
+    cp .env "$folder/env"
+    for file in compose*.yaml webtrees .webtrees-files; do
+        [[ ! -f "$file" ]] || cp "$file" "$folder/"
+    done
+    mv "$folder" "backup/$name"
+    folder="backup/$name"
+    give_to_caller backup
+    umask "$mask"
+    say "Saved to $folder"
+}
+
+# Gives the images of the running containers a name of their own, because an update moves
+# the present names to the new images. The list allows to remove them later.
+keep_images() {
+    local container image name count=0 kept=""
+    for container in $1; do
+        read -r image name <<<"$(docker inspect --format '{{.Image}} {{.Config.Image}}' "$container")"
+        count=$((count + 1))
+        docker tag "$image" "webtrees-backup:${folder##*/}-$count" 2>"$log" \
+            || fail "The image of the running version is gone, because a newer one was loaded before. Run ./webtrees backup, then docker compose up -d --wait."
+        printf '%s %s\n' "webtrees-backup:${folder##*/}-$count" "$name" >>"$folder/images"
+    done
+
+    # The images of a backup that the user removed are not needed any more.
+    if [[ -f backup/images ]]; then
+        while read -r image name; do
+            if [[ -d "backup/$name" ]]; then
+                kept+="$image $name"$'\n'
+            else
+                docker image rm "$image" >/dev/null 2>&1 </dev/null || true
+            fi
+        done <backup/images
+    fi
+    while read -r image name; do
+        kept+="$image ${folder##*/}"$'\n'
+    done <"$folder/images"
+    printf '%s' "$kept" >backup/images
+    give_to_caller backup
+}
+
+# use_images <folder> gives the images of a backup their names back.
+use_images() {
+    local image name
+    while read -r image name; do
+        docker tag "$image" "$name"
+    done <"$1/images"
+}
+
+# take_files <directory> puts the files of the image into this folder. A file that the
+# user changed is kept under another name.
+take_files() {
+    local path file copy
+    for path in "$1"/*; do
+        file=${path##*/}
+        if [[ -f "$file" ]] && ! cmp -s "$path" "$file" \
+            && ! grep -qxF "$(cksum "$file")" .webtrees-files 2>/dev/null; then
+            copy="$file.bak-$(date +%Y-%m-%d-%H%M%S)"
+            cp -p "$file" "$copy"
+            say "You changed $file. It is replaced, your version is $copy. Own settings belong in compose.override.yaml."
+        fi
+    done
+    (cd "$1" && cksum -- *) >"$1/.webtrees-files"
+    give_to_caller "$1"
+    mv -f "$1"/* "$1/.webtrees-files" .
+    rmdir "$1"
+}
+
+update() {
+    local containers new
+    containers=$(docker compose ps --all --quiet </dev/null)
+    [[ -n "$containers" ]] || fail "The installation has no containers. Start it first with: docker compose up -d --wait"
+
+    hint="The update stopped before it changed anything. webtrees runs as before."
+    backup database
+    keep_images "$containers"
+
+    if ! docker compose pull </dev/null; then
+        use_images "$folder"
+        fail "The new images could not be loaded."
+    fi
+
+    new=$(mktemp -d ./.webtrees-new.XXXXXX)
+    chmod 755 "$new"
+    if ! quiet in_phpfpm tar -C /opt/webtrees-stack -cf - . </dev/null | tar -xf - -C "$new" \
+        || [[ ! -f "$new/webtrees" ]]; then
+        rm -rf "$new"
+        use_images "$folder"
+        fail "The new image brings no files for this installation."
+    fi
+
+    hint="The update is not complete. Bring the state before it back with: ./webtrees restore $folder"
+    take_files "$new"
+    rm -f "$log"
+    # The new script knows what the new version needs.
+    exec ./webtrees finish-update "$folder"
+}
+
+finish_update() {
+    hint="The update failed. Bring the state before it back with: ./webtrees restore $1"
+    start_webtrees
+    say "webtrees is up to date. The database from before the update is in $1."
+}
+
+# The setup runs on its own first, because it ends with an error where a container that
+# keeps restarting would be awaited for minutes.
+start_webtrees() {
+    say "Setting up webtrees"
+    quiet docker compose stop nginx phpfpm </dev/null
+    docker compose run --rm -T phpfpm true </dev/null
+    say "Starting webtrees"
+    quiet docker compose up --detach --wait --remove-orphans </dev/null
+}
+
+# restore_files <archive> <directory in the container>
+restore_files() {
+    [[ -f "$source/$1" ]] || return 0
+    # shellcheck disable=SC2016 # The shell in the container expands it.
+    gzip -dc "$source/$1" | quiet in_phpfpm sh -c '
+        set -o errexit
+        mkdir -p "$1"
+        cd "$1"
+        tar -xf -
+        owner="${LOCAL_USER_ID:-82}:${LOCAL_GROUP_ID:-82}"
+        case "$1" in
+            */data)
+                rm -rf ./cache
+                find . -path ./media -prune -o -exec chown "$owner" {} +
+                ;;
+            # A folder of its own keeps its owners, because others can use it as well.
+            */media) mountpoint -q "$1" || chown -R "$owner" . ;;
+            *) chown -R "$owner" . ;;
+        esac' sh "$2"
+}
+
+restore_database() {
+    if [[ -f "$source/database.sqlite.gz" ]]; then
+        # shellcheck disable=SC2016 # The shell in the container expands it.
+        gzip -dc "$source/database.sqlite.gz" | quiet in_phpfpm sh -c '
+            set -o errexit
+            cd /var/www/data
+            cat >"$1.sqlite.new"
+            chown "${LOCAL_USER_ID:-82}:${LOCAL_GROUP_ID:-82}" "$1.sqlite.new"
+            rm -f "$1.sqlite-journal" "$1.sqlite-wal" "$1.sqlite-shm"
+            mv "$1.sqlite.new" "$1.sqlite"' sh "$sqlite_name"
+    else
+        # shellcheck disable=SC2016 # The shell in the container expands it.
+        gzip -dc "$source/database.sql.gz" | quiet in_database "$CONNECT"'
+            {
+                echo "SET FOREIGN_KEY_CHECKS = 0;"
+                for table in $tables; do echo "DROP TABLE \`$table\`;"; done
+                cat
+            } | mariadb "$@" "$MARIADB_DATABASE"' "$prefix"
+    fi
+}
+
+# restore <folder> <skip the backup: yes or empty> <do not ask: yes or empty>
+restore() {
+    local file image name answer=""
+    source="backup/${1##*/}"
+    if [[ "$1" == */ ]]; then
+        source="${1%/}"
+        source="backup/${source##*/}"
+    fi
+
+    # Everything that can be wrong with the backup is found before the first change.
+    [[ -d "$source" ]] || fail "There is no backup $source. Name one of the folders in backup/."
+    [[ "$source" != *.incomplete ]] || fail "$source is not complete."
+    check_database "$source"
+    for file in data.tar.gz media.tar.gz modules.tar.gz; do
+        [[ ! -f "$source/$file" ]] || gzip -dc "$source/$file" | tar -tf - >/dev/null \
+            || fail "$source/$file is broken."
+    done
+    if [[ -f "$source/images" ]]; then
+        while read -r image name; do
+            docker image inspect "$image" >/dev/null 2>&1 </dev/null \
+                || fail "The image $image of this backup is gone, so the version from before the update cannot start."
+        done <"$source/images"
+    fi
+
+    read_settings
+    [[ "$database" == sqlite && -f "$source/database.sqlite.gz" ]] \
+        || [[ "$database" != sqlite && -f "$source/database.sql.gz" ]] \
+        || fail "The backup comes from the other kind of database (SQLite or MariaDB)."
+
+    if [[ -z "$3" ]]; then
+        { : </dev/tty; } 2>/dev/null || fail "There is no terminal to ask. Add --yes to restore without a question."
+        say "The family trees and settings of this installation are replaced by those of $source."
+        printf 'Go on? [y/N] ' >/dev/tty
+        read -r answer </dev/tty
+        [[ "$answer" == [yY]* ]] || fail "Nothing was changed."
+    fi
+
+    hint="Nothing was changed."
+    if [[ -z "$2" ]]; then
+        hint="Nothing was changed. If the present database is broken, add --skip-backup."
+        backup database
+    fi
+
+    hint="The restore is not complete, webtrees is stopped. Run the same command again."
+    quiet docker compose stop nginx phpfpm </dev/null
+    if [[ -f "$source/images" ]]; then
+        use_images "$source"
+        for file in "$source"/compose*.yaml "$source/webtrees" "$source/.webtrees-files"; do
+            [[ -f "$file" ]] || continue
+            # A rename, because this script is one of the files.
+            cp "$file" ./.restored
+            mv -f ./.restored "./${file##*/}"
+        done
+        chmod 644 compose*.yaml
+        chmod 755 webtrees
+        give_to_caller compose*.yaml webtrees .webtrees-files
+    fi
+
+    say "Restoring the database"
+    if [[ "$database" == db ]]; then
+        quiet docker compose up --detach --wait db </dev/null
+    fi
+    restore_database
+    if [[ -f "$source/data.tar.gz" ]]; then
+        say "Restoring data, pictures and modules"
+        restore_files data.tar.gz /var/www/data
+        restore_files media.tar.gz /var/www/data/media
+        restore_files modules.tar.gz /var/www/modules
+    fi
+
+    start_webtrees
+    say "The backup $source is back. Files that were added after it are still there."
+    cmp -s .env "$source/env" || say "The settings in .env differ from those of the backup, which are in $source/env."
+}
+
+main() {
+    local command="${1:-help}" scope=all skip="" yes="" target=""
+    [[ $# -eq 0 ]] || shift
+
+    while [[ $# -gt 0 ]]; do
+        case "$command $1" in
+            "backup --database-only") scope=database ;;
+            "restore --skip-backup") skip=yes ;;
+            "restore --yes") yes=yes ;;
+            restore\ -* | backup\ * | update\ *) usage >&2; exit 2 ;;
+            *) target=$1 ;;
+        esac
+        shift
+    done
+
+    case "$command" in
+        help | -h | --help) usage; exit 0 ;;
+        backup | update) ;;
+        restore | finish-update | take-files) [[ -n "$target" ]] || { usage >&2; exit 2; } ;;
+        *) usage >&2; exit 2 ;;
+    esac
+
+    cd "$(dirname "${BASH_SOURCE[0]}")"
+    # These would lead to another installation than the one of this folder.
+    unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES
+    [[ -f .env ]] || fail "This folder holds no installation, the file .env is missing."
+    log=$(mktemp)
+    trap at_exit EXIT
+    docker info >/dev/null 2>&1 </dev/null \
+        || fail "Docker does not answer. Start it, or run this command with sudo."
+
+    case "$command" in
+        backup) hint="The backup is not complete."; backup "$scope" ;;
+        restore) restore "$target" "$skip" "$yes" ;;
+        update) update ;;
+        finish-update) finish_update "$target" ;;
+        take-files) take_files "$target" ;;
+    esac
+}
+
+# One line, so that Bash has read all of it when the update replaces this file.
+main "$@"; exit

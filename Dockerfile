@@ -313,8 +313,8 @@ RUN stage-dist.sh /build /opt/webtrees-dist \
 ###############
 # STACK FILES #
 ###############
-# The compose files of an installation. The image brings them along, so that they
-# always fit its code. A stage of its own lets a test read them without the image.
+# The compose files of an installation and the script for backup and update. The image
+# brings them along, so that they always fit its code. A stage of its own lets a test read them without the image.
 FROM scratch AS stack-files
 
 COPY --chmod=0644 \
@@ -326,6 +326,7 @@ COPY --chmod=0644 \
      compose.sqlite.yaml \
      compose.traefik.yaml \
      /
+COPY --chmod=0755 webtrees /
 
 
 ###############
