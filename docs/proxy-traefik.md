@@ -43,7 +43,7 @@ TRAEFIK_CERTRESOLVER=letsencrypt
 COMPOSE_FILE=compose.yaml:compose.mariadb.yaml:compose.traefik.yaml:compose.override.yaml
 ```
 
-Then run `docker compose up -d --wait`.
+Remove a line `WEBTREES_BASE_URL` with the former address, because webtrees would go on using it for its links. Then run `docker compose up -d --wait`.
 
 ## More than one webtrees
 

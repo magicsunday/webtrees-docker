@@ -77,10 +77,10 @@ All settings stand in the file `.env`. Change a line and run `docker compose up 
 
 | What you want | Line in `.env` |
 |---|---|
-| Another port | `APP_PORT=8080` |
+| Another port | `APP_PORT=8080`. If there is a line `WEBTREES_BASE_URL`, change the port in it as well |
 | Larger uploads | `PHP_UPLOAD_MAX_FILESIZE=256M` and `PHP_POST_MAX_SIZE=256M` |
 | More memory for a large tree | `PHP_MEMORY_LIMIT=512M` |
-| Readable addresses such as `/tree/smith` | `WEBTREES_REWRITE_URLS=1` and the address of the site, for example `WEBTREES_BASE_URL=http://192.168.1.10:28080`. With a line `DOMAIN` the first one is enough |
+| Readable addresses such as `/tree/smith` | `WEBTREES_REWRITE_URLS=1` and the address of the site, for example `WEBTREES_BASE_URL=http://192.168.1.10:28080`. With a line `DOMAIN` leave `WEBTREES_BASE_URL` out |
 | Stay on webtrees 2.1 | `WEBTREES_TAG=2.1`, before the first start |
 | Exactly one version | `WEBTREES_TAG=2.2.7-php8.5` |
 | webtrees without the additional charts | `WEBTREES_IMAGE=ghcr.io/magicsunday/webtrees-php` |
