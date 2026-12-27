@@ -37,6 +37,17 @@ merge() {
         docker compose config --format json)
 }
 
+# oldest_accepts <name> <chain> hands the files and the .env of the last merge to
+# the oldest Compose that install accepts.
+oldest_accepts() {
+    if docker run --rm --network none -v "$project:/project:ro" -w /project -e COMPOSE_FILE="$2" \
+        --entrypoint /docker-compose "$CI_IMAGE_COMPOSE_OLDEST" config --quiet; then
+        pass "$1: the oldest Compose accepts $2"
+    else
+        fail "$1: the oldest Compose accepts $2"
+    fi
+}
+
 # check <name> <jq condition> notes a check of the configuration in $merged.
 names=()
 conditions=""
@@ -72,6 +83,7 @@ installation() {
         return
     fi
     pass "$name: Compose accepts $chain"
+    oldest_accepts "$name" "$chain"
 
     check "$name: code, data and modules are mounts of their own" '
         [.services.phpfpm.volumes[].target] | contains(["/var/www/html", "/var/www/data", "/var/www/modules"])'
@@ -84,6 +96,13 @@ installation() {
     check "$name: no development service" '
         .services | has("pma") or has("buildbox") or has("browser") | not'
 }
+
+oldest=${CI_IMAGE_COMPOSE_OLDEST#*:v}
+if grep -qF "Docker Compose ${oldest%.*} or later" "$repo_root/install"; then
+    pass "the oldest Compose is the one that install asks for"
+else
+    fail "the oldest Compose is the one that install asks for"
+fi
 
 database=(MARIADB_PASSWORD=made-up MARIADB_ROOT_PASSWORD=made-up)
 external=(MARIADB_HOST=192.0.2.7 MARIADB_PASSWORD=made-up)
@@ -151,6 +170,7 @@ fi
 if merged=$(merge compose.yaml:compose.mariadb.yaml:compose.publish.yaml:compose.media.yaml "${database[@]}" \
     WEBTREES_MEDIA_DIR=/srv/pictures WEBTREES_DATA_DIR=/srv/data WEBTREES_MODULES_DIR=/srv/modules \
     WEBTREES_DATABASE_DIR=/srv/database); then
+    oldest_accepts "own folders" compose.yaml:compose.mariadb.yaml:compose.publish.yaml:compose.media.yaml
     check "own folders replace the defaults" '
         [.services[].volumes[] | select(.type == "bind") | .source] | sort
         == ["/srv/data", "/srv/database", "/srv/modules", "/srv/pictures"]'
@@ -180,8 +200,6 @@ refused "MariaDB without a root password is refused" "Set MARIADB_ROOT_PASSWORD 
     compose.yaml:compose.mariadb.yaml MARIADB_PASSWORD=made-up
 refused "an external database without a host is refused" "Set MARIADB_HOST in .env" \
     compose.yaml:compose.external-db.yaml MARIADB_PASSWORD=made-up
-refused "Traefik without a domain is refused" "Set DOMAIN in .env" \
-    compose.yaml:compose.sqlite.yaml:compose.traefik.yaml
 
 # The wizard writes external last, a .env can have development last as well.
 development=(PHP_VERSION=8.5 WEBTREES_VERSION=2.2.7 WEBTREES_NGINX_VERSION=1.30-r1

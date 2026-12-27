@@ -1,5 +1,6 @@
 # Access through a Traefik that runs already, with its entry point `websecure`.
-# DEV_DOMAIN is the name of the setting in a development .env.
+# DEV_DOMAIN is the name of the setting in a development .env. It has no check with
+# `:?`, because an older Compose then asks for it although DOMAIN is set.
 
 services:
     phpfpm:
@@ -17,7 +18,7 @@ services:
             # nginx is in more than one network, and Traefik reaches only this one.
             - traefik.docker.network=${TRAEFIK_NETWORK:-traefik}
             - traefik.http.routers.${COMPOSE_PROJECT_NAME}.service=${COMPOSE_PROJECT_NAME}-service
-            - traefik.http.routers.${COMPOSE_PROJECT_NAME}.rule=Host(`${DOMAIN:-${DEV_DOMAIN:?Set DOMAIN in .env to the address of the site}}`)
+            - traefik.http.routers.${COMPOSE_PROJECT_NAME}.rule=Host(`${DOMAIN:-${DEV_DOMAIN:-}}`)
             - traefik.http.routers.${COMPOSE_PROJECT_NAME}.entrypoints=websecure
             - traefik.http.routers.${COMPOSE_PROJECT_NAME}.tls=true
             # A router with TLS of its own does not take the default resolver.

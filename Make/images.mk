@@ -46,6 +46,9 @@ CI_IMAGE_SHELLCHK := koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f6
 # version as long as macOS ships it.
 CI_IMAGE_BASH_MACOS := bash:3.2.57@sha256:cf0cad9724a4ef6abc3a94e83bb3b7622770ed3063f4a4827339c0ab62d2b643
 
+# The oldest version that install accepts.
+CI_IMAGE_COMPOSE_OLDEST := docker/compose-bin:v2.17.0@sha256:d2a86390139eec236dc06cc0c2488469bcb876167eef031ba03a5e90cd5f86f5
+
 # =============================================================================
 # CI run wrappers — full `docker run` invocations consumers expand verbatim.
 # =============================================================================
