@@ -112,6 +112,15 @@ folder
 check "a known address goes first" run HOST_LAN_IP=192.168.9.9 --yes
 check "it is shown" says "http://192.168.9.9:28080"
 
+# The image of an earlier version has no compose files.
+folder
+check "an image without the files is refused" refused "FAIL_ON=webtrees-stack" --yes
+check "the message says why" says "too old"
+check "the next run ends well" run --yes
+check "it loads the image again" called "pull"
+check "a run after that loads nothing" run --yes
+check "the image stays" never "pull"
+
 folder
 check "all options are taken" run --port 8080 --admin-user eva --admin-email eva@example.org --yes
 check "the port is" test "$(value APP_PORT)" = 8080

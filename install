@@ -266,6 +266,12 @@ write_settings() {
     mv -f "$temporary/env" .env
 }
 
+load_image() {
+    say "Loading webtrees"
+    docker pull "$image" </dev/null || docker image inspect "$image" >/dev/null 2>&1 </dev/null \
+        || fail "The image $image could not be loaded."
+}
+
 # Takes the compose files and the script `webtrees` out of the image.
 write_files() {
     mkdir "$temporary/files"
@@ -377,10 +383,11 @@ QUESTION
             fi
         fi
         ask_administrator
-        say "Loading webtrees"
-        docker pull "$image" </dev/null || docker image inspect "$image" >/dev/null 2>&1 </dev/null \
-            || fail "The image $image could not be loaded."
+        load_image
         [[ -n "$domain" ]] || check_port
+    # The image was too old for this installer, and a newer one can exist by now.
+    elif [[ ! -f .webtrees-files ]]; then
+        load_image
     fi
 
     hint="The installation is not complete. Start the installer again in $PWD, it goes on from there."
