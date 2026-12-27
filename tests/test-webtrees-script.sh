@@ -44,7 +44,7 @@ case "$call" in
     *"ps --services "*) printf 'phpfpm\nnginx\n%s\n' "${RUNNING-db}" ;;
     *"ps --all "*) echo "${CONTAINERS-one}" ;;
     "inspect "*) echo "sha256:old webtrees:2.2 phpfpm made-up-project" ;;
-    *mariadb-dump*) printf 'CREATE TABLE wt_user;\n%s\n' "${LAST_LINE--- Dump completed on 2026-01-01}" ;;
+    *mariadb-dump*) printf 'CREATE TABLE `wt_user` (\n%s\n' "${LAST_LINE--- Dump completed on 2026-01-01}" ;;
     *webtrees-stack*) tar -C /new -cf - . ;;
     *"tar -cf - "*) tar -C /archived -cf - . ;;
     *"DROP TABLE"*) cat > /dev/null ;;
@@ -122,6 +122,13 @@ done
 installation
 refused FAIL_ON=mariadb-dump backup
 check "the message of the failed program is shown" says "made-up failure"
+installation
+run backup --database-only
+saved=$(folder)
+check "a backup with another prefix is refused" refused PREFIX=test_ restore "$saved" --yes
+check "the message names the table" says "holds the table wt_user, but the tables of this installation begin with test_"
+check "webtrees is not stopped for it" never "compose stop"
+check "a backup of a server that stores names in lower case is taken" run PREFIX=WT_ restore "$saved" --yes
 check "a prefix that is no name is refused" refused "PREFIX=wt';" backup
 check "the message names the prefix" says "unusual table prefix"
 installation
@@ -289,18 +296,22 @@ set -o nounset
 # shellcheck source=/dev/null
 source /check.sh
 
-docker-entrypoint.sh mariadbd > /tmp/server 2>&1 < /dev/null &
-for _ in {1..120}; do
-    healthcheck.sh --connect --innodb_initialized > /dev/null 2>&1 && break
-    sleep 1
-done
+# start_server [<option>...] waits until the server answers.
+start_server() {
+    docker-entrypoint.sh mariadbd "$@" > /tmp/server 2>&1 < /dev/null &
+    for _ in {1..120}; do
+        healthcheck.sh --connect --innodb_initialized > /dev/null 2>&1 && break
+        sleep 1
+    done
+}
+start_server
 sql() { MYSQL_PWD=made-up mariadb --user=webtrees --batch --skip-column-names webtrees --execute="$1"; }
 
 mkdir /stand-in /site
 cat > /stand-in/docker <<'DOCKER'
 #!/bin/bash
 case "$*" in
-    *parse_ini_file*) printf 'mysql\nwebtrees\nwt_\n' ;;
+    *parse_ini_file*) printf 'mysql\nwebtrees\n%s\n' "${PREFIX:-wt_}" ;;
     *"config --services"* | *"ps --services"*) echo db ;;
     "compose exec -T db "*) exec "${@:5}" ;;
 esac
@@ -323,12 +334,35 @@ check "a newer table of webtrees is gone" test -z "$(sql "SHOW TABLES LIKE 'wt_n
 check "the table of another application stays as it is" test "$(sql "SELECT v FROM other_app")" = 2
 check "a prefix in capitals is another one" test "$(sql "SELECT v FROM WT_app")" = 2
 
-sql "CREATE TABLE wt_anna_site_setting (v INT)"
 refused() { ! ./webtrees "$@" > /tmp/out 2>&1; }
+sql "UPDATE wt_site_setting SET v = 3"
+export PREFIX=WT_
+check "the backup of another webtrees is refused" refused restore "$saved" --yes --skip-backup
+check "the message says that the database is unchanged" grep -q 'wt_site_setting, .* The database was not changed' /tmp/out
+check "its table stays as it is" test "$(sql "SELECT v FROM wt_site_setting")" = 3
+check "the table of the present webtrees stays" test "$(sql "SELECT v FROM WT_app")" = 2
+export PREFIX=wt_
+
+sql "CREATE TABLE wt_anna_site_setting (v INT)"
 check "a backup with the tables of another webtrees is refused" refused backup --database-only
 check "the message names the table" grep -q wt_anna_site_setting /tmp/out
 check "a restore is refused" refused restore "$saved" --yes --skip-backup
 check "the tables of the other webtrees stay" test -n "$(sql "SHOW TABLES LIKE 'wt_anna_site_setting'")"
+
+kill %1
+wait %1
+rm -rf /var/lib/mysql/* backup
+start_server --lower-case-table-names=1
+export PREFIX=WT_
+sql "CREATE TABLE WT_site_setting (v INT); INSERT INTO WT_site_setting VALUES (1)"
+check "names in lower case: a backup finds the tables" ./webtrees backup --database-only
+saved=$(echo backup/*)
+sql "UPDATE wt_site_setting SET v = 2; CREATE TABLE WT_new (v INT)"
+check "names in lower case: its restore ends well" ./webtrees restore "$saved" --yes --skip-backup
+check "names in lower case: the table is back" test "$(sql "SELECT v FROM wt_site_setting")" = 1
+check "names in lower case: a newer table is gone" test -z "$(sql "SHOW TABLES LIKE 'wt_new'")"
+sql "CREATE TABLE WT_anna_site_setting (v INT)"
+check "names in lower case: the tables of another webtrees are refused" refused backup --database-only
 
 exit "$fail"
 CHECKS

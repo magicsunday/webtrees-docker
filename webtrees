@@ -77,23 +77,35 @@ in_database() {
 
 # The arguments of the MariaDB programs and the tables of webtrees as a list. Another
 # application can share the database, so only the tables with the prefix count. A server
-# can store all names in lower case, otherwise WT_ is another prefix than wt_.
+# can store all names in lower case, otherwise WT_ is another prefix than wt_. The dump
+# of a restore replaces the tables that it names, so all of them need the prefix as well.
 # shellcheck disable=SC2016 # The shell in the container expands it.
 readonly CONNECT='
     set -o errexit
     prefix=$1
+    restored=${2:-}
     export MYSQL_PWD="${MARIADB_PASSWORD:-${MYSQL_PWD:-}}"
     set -- --user="$MARIADB_USER" --default-character-set=utf8mb4
     [ -z "${MARIADB_HOST:-}" ] || set -- "$@" --host="$MARIADB_HOST" --port="$MARIADB_PORT"
+    lower=$(mariadb "$@" --batch --skip-column-names --execute="SELECT @@lower_case_table_names")
+    [ "$lower" != 1 ] || prefix=$(echo "$prefix" | tr "[:upper:]" "[:lower:]")
     tables=$(mariadb "$@" --batch --skip-column-names "$MARIADB_DATABASE" --execute="
         SELECT table_name FROM information_schema.tables
         WHERE table_schema = DATABASE() AND table_type = '\''BASE TABLE'\''
-            AND CAST(LEFT(table_name, CHAR_LENGTH('\''$prefix'\'')) AS BINARY)
-                = IF(@@lower_case_table_names = 1, LOWER('\''$prefix'\''), '\''$prefix'\'')")
+            AND CAST(LEFT(table_name, CHAR_LENGTH('\''$prefix'\'')) AS BINARY) = '\''$prefix'\''")
     for table in $tables; do
         case "$table" in
             "$prefix"?*site_setting)
                 echo "The table $table belongs to another webtrees, whose prefix begins with $prefix as well. Only the prefix tells the tables apart." >&2
+                exit 1
+                ;;
+        esac
+    done
+    for table in $restored; do
+        case "$table" in
+            "$prefix"*) ;;
+            *)
+                echo "The backup holds the table $table, but the tables of this installation begin with $prefix. The database was not changed." >&2
                 exit 1
                 ;;
         esac
@@ -402,13 +414,13 @@ restore_database() {
                 echo "SET FOREIGN_KEY_CHECKS = 0;"
                 for table in $tables; do echo "DROP TABLE \`$table\`;"; done
                 cat
-            } | mariadb "$@" "$MARIADB_DATABASE"' "$prefix"
+            } | mariadb "$@" "$MARIADB_DATABASE"' "$prefix" "$restored"
     fi
 }
 
 # restore <folder> <skip the backup: yes or empty> <do not ask: yes or empty>
 restore() {
-    local file image name answer=""
+    local file image name restored="" answer=""
     source="backup/${1##*/}"
     if [[ "$1" == */ ]]; then
         source="${1%/}"
@@ -434,6 +446,15 @@ restore() {
     [[ "$database" == sqlite && -f "$source/database.sqlite.gz" ]] \
         || [[ "$database" != sqlite && -f "$source/database.sql.gz" ]] \
         || fail "The backup comes from the other kind of database (SQLite or MariaDB)."
+    if [[ "$database" != sqlite ]]; then
+        # shellcheck disable=SC2016 # The backticks belong to the names in the dump.
+        restored=$(gzip -dc "$source/database.sql.gz" | sed -n 's/^CREATE TABLE `\([^`]*\)`.*/\1/p')
+        for name in $restored; do
+            # A server that stores names in lower case wrote them that way into the backup.
+            [[ "$name" == "$prefix"* || "$name" == "$(tr '[:upper:]' '[:lower:]' <<<"$prefix")"* ]] \
+                || fail "The backup holds the table $name, but the tables of this installation begin with $prefix. See WEBTREES_TABLE_PREFIX in docs/byod.md. Nothing was changed."
+        done
+    fi
 
     if [[ -z "$3" ]]; then
         { : </dev/tty; } 2>/dev/null || fail "There is no terminal to ask. Add --yes to restore without a question."

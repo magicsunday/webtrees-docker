@@ -72,7 +72,7 @@ The command checks the backup, asks once and saves the present database. Then it
 
 If the present database is broken and cannot be saved, add `--skip-backup`.
 
-To move to another computer, install webtrees there in an empty folder, copy the folder of the backup into its `backup/` and restore it. Take over lines that you need from the file `env` of the backup, but keep the new `MARIADB_PASSWORD` and `MARIADB_ROOT_PASSWORD`. The backup has to come from the same kind of database, SQLite or MariaDB, and from the same or an earlier version of webtrees.
+To move to another computer, install webtrees there in an empty folder. If the `.env` of the old installation has a line `WEBTREES_TABLE_PREFIX`, write the same one into the new `.env` before. Then copy the folder of the backup into its `backup/` and restore it. Take over lines that you need from the file `env` of the backup, but keep the new `MARIADB_PASSWORD` and `MARIADB_ROOT_PASSWORD`. The backup has to come from the same kind of database, SQLite or MariaDB, and from the same or an earlier version of webtrees.
 
 ### Every night
 
