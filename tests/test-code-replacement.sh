@@ -239,10 +239,14 @@ LOCAL_USER_ID=4294967295
 check "the user id behind the last one is refused" refused remap_www_data
 LOCAL_USER_ID=4294967296
 check "a user id beyond the range of Linux is refused" refused remap_www_data
+LOCAL_USER_ID=18446744073709551616
+check "a user id that Bash takes for 0 is refused" refused remap_www_data
 LOCAL_USER_ID=1000 LOCAL_GROUP_ID=4294967295
 check "the group id behind the last one is refused" refused remap_www_data
 LOCAL_GROUP_ID=4294967296
 check "a group id beyond the range of Linux is refused" refused remap_www_data
+LOCAL_GROUP_ID=18446744073709551616
+check "a group id that Bash takes for 0 is refused" refused remap_www_data
 LOCAL_USER_ID=1000 LOCAL_GROUP_ID=0
 check "the group root is refused" refused remap_www_data
 check "the ids stay for root" test "$(id -u www-data):$(id -g www-data)" = 1000:1000
