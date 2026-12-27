@@ -69,6 +69,12 @@ trust gate notes after the example snippets apply.
 
 Install webtrees as described in the [README](../README.md#install) and note the port.
 
+Write the public address into `.env`, in place of a line `WEBTREES_BASE_URL` that is there already, and run `docker compose up -d --wait`. webtrees then uses it for all links, also for those in mails:
+
+```dotenv
+WEBTREES_BASE_URL=https://webtrees.example.org
+```
+
 Then configure your host proxy. Example for nginx on the host
 terminating TLS:
 
@@ -251,3 +257,4 @@ layers. Quick triage:
 | Browser stays on `http://` | `ENFORCE_HTTPS=FALSE` in `.env` | Set `ENFORCE_HTTPS=TRUE` and run `docker compose up -d --wait` |
 | `Bad Gateway` | Webtrees container not healthy yet | `docker compose logs phpfpm`, wait for the entrypoint banner |
 | Mixed-content warnings | Reverse proxy not setting `X-Forwarded-Proto` | Add `proxy_set_header X-Forwarded-Proto https;` (nginx) or `header_up X-Forwarded-Proto https` (Caddy) |
+| Links or pictures lead to a former address | webtrees has stored that address | Write the present one into `.env` as `WEBTREES_BASE_URL` and run `docker compose up -d --wait` |
