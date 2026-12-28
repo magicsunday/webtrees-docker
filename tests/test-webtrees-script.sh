@@ -210,13 +210,14 @@ chmod 600 .env
 first=$(ls -d backup/2* | head -n 1)
 echo "webtrees-backup:other nginx:0 nginx" >> "$first/images"
 echo "mine" > compose.override.yaml
+chmod 600 compose.override.yaml
 echo "former" > "$first/compose.override.yaml"
 chmod 600 compose.yaml
 check "a way back after a change of the version works" run CONFIGURED=2.3 restore "$first" --yes
 check "the settings lead to the old version" test "$(cat .env)" = "MARIADB_PASSWORD='made-up secret'
 WEBTREES_IMAGE=webtrees
 WEBTREES_TAG=2.2"
-check "own changes to the services stay" test "$(cat compose.override.yaml)" = mine
+check "own changes to the services stay" test "$(cat compose.override.yaml):$(stat -c %a compose.override.yaml)" = mine:600
 check "the message says so" says "compose.override.yaml stays"
 check "others can read the compose files" test "$(stat -c %a compose.yaml)" = 644
 check "the settings stay private" test "$(stat -c %a .env)" = 600

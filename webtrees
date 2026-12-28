@@ -525,9 +525,9 @@ restore() {
             fi
             # A rename, because this script is one of the files.
             cp "$file" ./.restored
+            chmod 644 ./.restored
             mv -f ./.restored "./${file##*/}"
         done
-        chmod 644 compose*.yaml
         chmod 755 webtrees
         give_to_caller compose*.yaml webtrees .webtrees-files
         use_version "$source"
