@@ -103,10 +103,6 @@ def _seed_repo(root: Path, tag: str = "1.30-r1") -> None:
         f"image: ghcr.io/magicsunday/webtrees-nginx:{tag}\n",
         encoding="utf-8",
     )
-    (root / "README.md").write_text(
-        f"docker pull ghcr.io/magicsunday/webtrees-nginx:{tag}\n",
-        encoding="utf-8",
-    )
 
 
 def test_bump_writes_canonical_and_syncs_all_mirrors(
@@ -128,7 +124,6 @@ def test_bump_writes_canonical_and_syncs_all_mirrors(
         "tests/test-trust-proxy-extra.sh",
         "compose.yaml",
         "templates/portainer/compose.yaml",
-        "README.md",
     ):
         body = (tmp_path / relative).read_text(encoding="utf-8")
         assert "webtrees-nginx:1.32-r1" in body

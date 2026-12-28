@@ -44,7 +44,6 @@ _MIRROR_SITES: tuple[str, ...] = (
     "tests/test-trust-proxy-extra.sh",
     "compose.yaml",
     "templates/portainer/compose.yaml",
-    "README.md",
 )
 
 _MINOR_RE = re.compile(r"^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$")

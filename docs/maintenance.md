@@ -180,8 +180,9 @@ image. A directive-level regression surfaces here.
   * Open a PR. `build.yml` builds the images when a `v*` release tag is pushed
     or when the workflow is started by hand. A push to a branch does not
     rebuild the nginx image stage.
-  * After the image is built, pull it on the live host:
-    `docker pull ghcr.io/magicsunday/webtrees-nginx:<new-tag>`.
+  * After `build.yml` has published the images, an installation gets the new
+    nginx with `./webtrees update`, because the compose files with the new
+    tag come out of the image of webtrees.
   * Close the tracking issue with a comment linking the merge commit.
 
 ## Bumping the MariaDB pin

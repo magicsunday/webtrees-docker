@@ -53,6 +53,9 @@ See [Bumping a PHP minor](../docs/maintenance.md#bumping-a-php-minor).
 
 ## Bumping nginx
 
+`./scripts/bump/bump-nginx.sh` changes all places in one step, the compose
+files included, see [`docs/maintenance.md`](../docs/maintenance.md). By hand:
+
 - Base bump only (1.30 → 1.31): bump `nginx_base`, reset
   `config_revision` to 1, set `tag` to the derived form. Run
   `make ci-test`.
