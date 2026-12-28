@@ -31,6 +31,11 @@ mkdir /stand-in /new /archived
 echo "made-up file" > /archived/hostname
 mkdir "/archived/fixed [1]" "/archived/fixed 1"
 touch "/archived/fixed [1]/module.php" "/archived/fixed 1/module.php"
+# More than a pipe holds.
+head -c 3000000 /dev/urandom > /archived/picture.jpg
+# The second line of the name must not become an option of a program.
+touch "/archived/name
+-delete"
 chown -R 1000:1000 /archived
 chmod 700 /archived
 cat > /stand-in/docker <<'DOCKER'
@@ -63,7 +68,14 @@ cat > /stand-in/date <<'DATE'
 [[ -n "${SAME_SECOND:-}" ]] || echo $(($(cat /tmp/clock 2>/dev/null || echo 100000) + 1)) > /tmp/clock
 echo "2026-01-01-$(cat /tmp/clock)"
 DATE
-chmod +x /stand-in/docker /stand-in/date
+# GNU tar, which the image has, writes a line break in a name as it is.
+cat > /stand-in/tar <<'TAR'
+#!/usr/local/bin/bash
+[[ " $* " == *" -xvf "* ]] || exec /bin/tar "$@"
+names=$(/bin/tar "$@") || exit
+tr '?' '\n' <<< "$names"
+TAR
+chmod +x /stand-in/docker /stand-in/date /stand-in/tar
 PATH="/stand-in:$PATH"
 
 # installation makes a folder with a finished installation and goes there.
@@ -282,6 +294,7 @@ check "a backup from another group ends well" run backup
 check "a restore with another group ends well" run restore "$(folder)" --yes
 check "the pictures keep the group of the folder" test "$(stat -c %g /var/www/data/media/hostname)" = 4321
 check "the files of others keep their owner" test "$(stat -c %u /var/www/data/media/other.jpg)" = 4322
+check "a name with a line break removes nothing" test -s /var/www/data/media/picture.jpg
 check "a folder that is read-only is left out" test ! -e "/var/www/modules/fixed [1]/module.php"
 check "the message names it" says "/var/www/modules/fixed [1] is mounted read-only"
 check "a folder with a name like it is back" test -e "/var/www/modules/fixed 1/module.php"

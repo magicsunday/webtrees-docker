@@ -429,7 +429,7 @@ restore_files() {
             # The ids of the backup differ after a move to another computer. Only the files
             # of the backup change, because the folder can hold those of others.
             former=$(stat -c %u:%g "$folder")
-            [ "$former" = "$owner" ] || sed "s|^\.|$directory|" "$names" | tr "\n" "\0" | xargs -0 sh -c '\''
+            [ "$former" = "$owner" ] || sed -n "s|^\.|$directory|p" "$names" | tr "\n" "\0" | xargs -0 sh -c '\''
                 pattern=$1 user=$2 owner=$3
                 shift 3
                 find "$@" -maxdepth 0 "(" -path "$pattern" -o -path "$pattern/*" ")" -user "$user" -exec chown -h "$owner" {} +
