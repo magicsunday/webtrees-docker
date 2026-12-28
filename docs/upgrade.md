@@ -28,7 +28,7 @@ Do not use the upgrade wizard in the control panel of webtrees. The code comes f
 
 The images of the old version take up space. Remove a folder in `backup/` that you do not need any more, and the next update removes its images.
 
-Several installations on one computer share the images of a version. After you brought one of them back to an older version, run `./webtrees update` in the others before you start them anew.
+Several installations on one computer share the images of a version. After you brought one of them back to an older version, run `./webtrees update` in the others before you start them anew. In an installation that you stopped with `docker compose down`, run `docker compose pull` before you start it.
 
 ## Which version you get
 
