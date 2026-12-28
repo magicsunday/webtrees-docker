@@ -46,9 +46,64 @@ An update never moves from webtrees 2.1 to 2.2 by itself. To do so, make a backu
 
 ## Installations of an earlier version
 
-Folders whose `compose.yaml` mounts a volume `app` were made with an earlier version of the installer. The new installer recognizes them, changes nothing and ends with a message. They cannot be moved yet, which [issue #300](https://github.com/magicsunday/webtrees-docker/issues/300) tracks.
+Folders whose `compose.yaml` mounts a volume `app` were made with an earlier version of the installer. The new installer recognizes them, changes nothing and ends with a message. Do not remove their `app` volume, because it contains `data/config.ini.php` and, with SQLite, the database.
 
-Leave such an installation on its version until then. Do not remove its `app` volume, because it contains `data/config.ini.php` and, with SQLite, the database. The script `upgrade` ends without a change for the same reason.
+Such an installation is moved by hand. You save the database and the files of the old folder, install webtrees anew in a second folder and bring the saved state in there. The old folder and its volumes stay as they are, so you can go back.
+
+The steps below are for an installation with the MariaDB that comes along or with SQLite. With a database server of your own or with own folders, [open an issue](https://github.com/magicsunday/webtrees-docker/issues/new) first.
+
+### Save the old installation
+
+Run these commands in the old folder while webtrees is running. The name of the new folder has to differ from the old one, because Docker names the volumes after the folder.
+
+```bash
+set -o pipefail
+to=../webtrees-new/backup/from-old
+mkdir -p "$to"
+chmod 700 ../webtrees-new/backup
+docker compose exec -T phpfpm tar -C /var/www/html/data --exclude=./cache --exclude=./media --exclude=./config.ini.php --exclude='./*.sqlite*' -cf - . | gzip > "$to/data.tar.gz"
+docker compose exec -T phpfpm tar -C /var/www/html/data/media -cf - . | gzip > "$to/media.tar.gz"
+```
+
+Save the database with MariaDB like this:
+
+```bash
+docker compose exec -T db sh -c 'MYSQL_PWD=$(cat /secrets/mariadb_root_password) exec mariadb-dump -uroot --single-transaction --no-tablespaces webtrees' | gzip > "$to/database.sql.gz"
+```
+
+With SQLite, use this command in its place:
+
+```bash
+docker compose exec -T phpfpm php -r '$db = new SQLite3("/var/www/html/data/webtrees.sqlite", SQLITE3_OPEN_READONLY); $db->enableExceptions(true); $db->busyTimeout(60000); $db->exec("VACUUM INTO \"/tmp/copy.sqlite\""); readfile("/tmp/copy.sqlite");' | gzip > "$to/database.sqlite.gz"
+```
+
+If you added modules of your own to `modules_v4`, save them as well:
+
+```bash
+docker compose exec -T phpfpm tar -C /var/www/html/modules_v4 -cf - . | gzip > "$to/modules.tar.gz"
+```
+
+Then stop the old installation, so that its port is free:
+
+```bash
+docker compose stop
+```
+
+### Install anew and bring the data in
+
+Go to the new folder and write its `.env`. `WEBTREES_TAG` is `2.2`, or `2.1` if `WEBTREES_VERSION` in the old `.env` starts with 2.1. With SQLite, add the line `SQLITE_DBNAME=webtrees`. An installation behind Traefik needs the lines that [the Traefik guide](proxy-traefik.md) names.
+
+```bash
+cd ../webtrees-new
+echo WEBTREES_TAG=2.2 > .env
+curl -fsSL https://raw.githubusercontent.com/magicsunday/webtrees-docker/main/install | bash -s -- --port 8080 --yes
+cp .env backup/from-old/env
+./webtrees restore from-old --yes
+```
+
+Use the port of the old installation, which `APP_PORT` in its `.env` names. After the restore you sign in with the users and passwords of the old installation. The administrator password that the installer showed is no longer valid.
+
+Check your family trees and pictures. To go back, run `docker compose down` in the new folder and `docker compose start` in the old one.
 
 ## One folder, one mode
 
