@@ -40,7 +40,7 @@ add() {
 project_name() {
     local name
     name=$(basename "$PWD" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-' | sed 's/^[_-]*//')
-    [[ -n "$name" && "$name" != webtrees ]] || name=webtrees-dev
+    [[ -n "$name" && "$name" != webtrees ]] || name="webtrees-dev"
     printf '%s' "$name"
 }
 

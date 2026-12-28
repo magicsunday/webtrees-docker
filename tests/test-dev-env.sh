@@ -48,6 +48,7 @@ value() {
     sed -n "s/^$1=//p" "$dir/.env" | tail -n 1 | sed -e "s/^'\(.*\)'\$/\1/"
 }
 
+# shellcheck disable=SC2329 # check runs it by name.
 is() {
     [[ "$(value "$1")" == "$2" ]]
 }
@@ -56,6 +57,7 @@ mode() {
     stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"
 }
 
+# shellcheck disable=SC2329 # check runs it by name.
 valid_for_scripts() (
     set -o allexport
     # shellcheck disable=SC1091 # Written by the script under test.
