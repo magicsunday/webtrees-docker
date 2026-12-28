@@ -76,7 +76,7 @@ $(error CONFIG_REVISION contains shell metacharacters; only digits allowed)
 endif
 endif
 
-bump-nginx: .logo ## Bump dev/nginx-version.json + sync 5 mirror sites. Args: VERSION=1.32 [CONFIG_REVISION=1]
+bump-nginx: .logo ## Bump dev/nginx-version.json + sync the mirror sites. Args: VERSION=1.32 [CONFIG_REVISION=1]
 	@if [ -z "$(VERSION)" ]; then \
 		echo "::error::bump-nginx requires VERSION=X.Y (e.g. VERSION=1.32)" >&2; \
 		exit 2; \
@@ -89,7 +89,7 @@ bump-nginx: .logo ## Bump dev/nginx-version.json + sync 5 mirror sites. Args: VE
 		$(if $(CONFIG_REVISION),--config-revision $(CONFIG_REVISION)) \
 		"$(VERSION)"
 
-bump-mariadb: .logo ## Bump mariadb pin across all 4 shipped compose sites. Args: VERSION=11.9
+bump-mariadb: .logo ## Bump mariadb pin across the shipped compose sites. Args: VERSION=11.9
 	@if [ -z "$(VERSION)" ]; then \
 		echo "::error::bump-mariadb requires VERSION=X.Y (e.g. VERSION=11.9)" >&2; \
 		exit 2; \
