@@ -17,6 +17,9 @@ fi
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." >/dev/null && pwd)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
+# The output of the program under test, which check() shows on a failure. The
+# other host tests run at the same time.
+OUT=$work/out
 chmod 0755 "$work"
 printf '[user]\n\tname = Test\n' >"$work/gitconfig"
 chmod 0644 "$work/gitconfig"
@@ -25,7 +28,7 @@ chmod 0644 "$work/gitconfig"
 source "$repo/tests/lib/check.sh"
 
 # Runs the entrypoint with the given ids and names, then a command as that user.
-# The output and the status of the run are kept in /tmp/out and $status.
+# The output and the status of the run are kept in "$OUT" and $status.
 run_entrypoint() {
     local uid=$1 gid=$2 user=$3 group=$4
     status=0
@@ -36,7 +39,7 @@ run_entrypoint() {
         -v "$work/gitconfig":/root/.gitconfig:ro \
         --entrypoint sh "$TEST_IMAGE" -c \
         'apk add --no-cache shadow >/dev/null 2>&1 && mkdir -p /work && cd /work && exec bash /entrypoint.sh sh -c "id -u; id -g; stat -c %u:%g \"\$HOME\"; stat -c bashrc:%u:%g \"\$HOME/.bashrc\""' \
-        >/tmp/out 2>&1 || status=$?
+        >"$OUT" 2>&1 || status=$?
 }
 
 # expect <description> <uid> <gid> <user name> <group name>
@@ -44,10 +47,10 @@ expect() {
     LAYOUT=$1
     run_entrypoint "$2" "$3" "$4" "$5"
     check "the run ends well" test "$status" -eq 0
-    check "the user id is $2" grep -qx -- "$2" /tmp/out
-    check "the group id is $3" grep -qx -- "$3" /tmp/out
-    check "the home folder belongs to $2:$3" grep -qx -- "$2:$3" /tmp/out
-    check "the profile belongs to $2:$3" grep -qx -- "bashrc:$2:$3" /tmp/out
+    check "the user id is $2" grep -qx -- "$2" "$OUT"
+    check "the group id is $3" grep -qx -- "$3" "$OUT"
+    check "the home folder belongs to $2:$3" grep -qx -- "$2:$3" "$OUT"
+    check "the profile belongs to $2:$3" grep -qx -- "bashrc:$2:$3" "$OUT"
 }
 
 # refuse <description> <uid> <gid> <user name> <text of the message>
@@ -55,8 +58,8 @@ refuse() {
     LAYOUT=$1
     run_entrypoint "$2" "$3" "$4" www-data
     check "the run fails" test "$status" -ne 0
-    check "the message names $5" grep -qF -- "$5" /tmp/out
-    check "no environment is set up" test -z "$(grep -F "Setting up user environment" /tmp/out)"
+    check "the message names $5" grep -qF -- "$5" "$OUT"
+    check "no environment is set up" test -z "$(grep -F "Setting up user environment" "$OUT")"
 }
 
 expect "ids of macOS" 501 20 developer staff
@@ -72,5 +75,4 @@ refuse "a user name of the image" 1000 82 ftp "LOCAL_USER_NAME"
 refuse "the name of the web server user" 1000 1000 www-data "LOCAL_USER_NAME"
 refuse "the ids of the web server user" 82 82 www-data "LOCAL_USER_ID"
 
-rm -f /tmp/out
 exit "$fail"

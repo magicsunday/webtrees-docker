@@ -9,6 +9,9 @@ set -o errexit -o nounset -o pipefail
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." >/dev/null && pwd)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
+# The output of the program under test, which check() shows on a failure. The
+# other host tests run at the same time.
+OUT=$work/out
 
 # shellcheck source=tests/lib/check.sh
 source "$repo/tests/lib/check.sh"
@@ -37,14 +40,14 @@ folder() {
     dir=$work/$1
 }
 
-# write [<home>] runs the script in $dir. Output in /tmp/out, status in $status.
+# write [<home>] runs the script in $dir. Output in $OUT, status in $status.
 # write_env holds further variables of the run.
 write_env=()
 write() {
     status=0
     env -u DOCKER_HOST -u SUDO_UID -u SUDO_GID HOME="${1:-$work/home}" PATH="$work/bin:$PATH" \
         ${write_env[@]+"${write_env[@]}"} \
-        bash "$dir/scripts/dev/write-env.sh" >/tmp/out 2>&1 || status=$?
+        bash "$dir/scripts/dev/write-env.sh" >"$OUT" 2>&1 || status=$?
 }
 
 # The value that Docker Compose would take: the last line of the name, without quotes.
@@ -98,7 +101,7 @@ check "only the owner reads .env" test "$(mode "$dir/.env")" = 600
 check "the database folder is there" test -d "$dir/persistent/database"
 check "the media folder is there" test -d "$dir/persistent/media"
 check "the application folder is there" test -d "$dir/app"
-check "no password is printed" test -z "$(grep -F -- "$(value MARIADB_PASSWORD)" /tmp/out)"
+check "no password is printed" test -z "$(grep -F -- "$(value MARIADB_PASSWORD)" "$OUT")"
 check "the build scripts accept the settings" valid_for_scripts
 check "the environment is the development one" is ENVIRONMENT development
 for key in WEBTREES_VERSION WEBTREES_NGINX_VERSION NGINX_CONFIG_REVISION NGINX_BASE DOCKER_SERVER \
@@ -255,7 +258,7 @@ refused() {
     cp "$dir/.env" "$work/before"
     write
     check "the run fails" test "$status" -ne 0
-    check "the message names $2" grep -qF -- "$2" /tmp/out
+    check "the message names $2" grep -qF -- "$2" "$OUT"
     check ".env stays as it is" cmp -s "$work/before" "$dir/.env"
 }
 
@@ -294,7 +297,7 @@ write
 check "the run ends well" test "$status" -eq 0
 check "HTTPS is enforced" is ENFORCE_HTTPS TRUE
 check "the domain stays" is DEV_DOMAIN tree.example.org
-check "no hint about HTTPS is given" test -z "$(grep -F ENFORCE_HTTPS /tmp/out)"
+check "no hint about HTTPS is given" test -z "$(grep -F ENFORCE_HTTPS "$OUT")"
 
 LAYOUT="HTTPS without a proxy"
 folder https
@@ -302,13 +305,13 @@ printf 'ENFORCE_HTTPS=TRUE\n' >"$dir/.env"
 write
 check "the run ends well" test "$status" -eq 0
 check "the setting stays" is ENFORCE_HTTPS TRUE
-check "the user is told" grep -qF -- "ENFORCE_HTTPS" /tmp/out
+check "the user is told" grep -qF -- "ENFORCE_HTTPS" "$OUT"
 
 LAYOUT="HTTPS in lower case without a proxy"
 folder https-lower
 printf 'ENFORCE_HTTPS=true\n' >"$dir/.env"
 write
-check "the user is told" grep -qF -- "ENFORCE_HTTPS" /tmp/out
+check "the user is told" grep -qF -- "ENFORCE_HTTPS" "$OUT"
 
 # The project check, with a stand-in for Docker. STUB_FOLDER is the folder of a
 # container of the project, STUB_APP and STUB_DATABASE are the folders of its two
@@ -342,7 +345,7 @@ chmod +x "$work/bin/docker"
 project_check() {
     status=0
     (cd "$from" && STUB_FOLDER=$1 STUB_APP=$2 STUB_DATABASE=$3 PATH="$work/bin:$PATH" \
-        bash "$repo/scripts/dev/check-project.sh" demo) >/tmp/out 2>&1 || status=$?
+        bash "$repo/scripts/dev/check-project.sh" demo) >"$OUT" 2>&1 || status=$?
 }
 
 LAYOUT="project check"
@@ -360,7 +363,7 @@ project_check "" "" "<no value>"
 check "a plain database volume of an installation is refused" test "$status" -ne 0
 project_check "" "" "${dir}2/persistent/database"
 check "a volume of a folder with a longer name is refused" test "$status" -ne 0
-check "the message names the setting" grep -qF -- COMPOSE_PROJECT_NAME /tmp/out
+check "the message names the setting" grep -qF -- COMPOSE_PROJECT_NAME "$OUT"
 
 # Compose records the path it was called with, which can be the link or its target.
 LAYOUT="project check through a link"
@@ -381,35 +384,34 @@ folder make
 cp -R "$repo/Makefile" "$repo/Make" "$dir/"
 printf 'COMPOSE_PROJECT_NAME=demo\n' >"$dir/.env"
 
-# dry_run <target> writes the commands of the target into /tmp/out.
+# dry_run <target> writes the commands of the target into $OUT.
 dry_run() {
     status=0
     (cd "$dir" && env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u TERM GITHUB_TOKEN= \
-        PATH="$work/make-bin:$PATH" make -n "$1") >/tmp/out 2>&1 || status=$?
+        PATH="$work/make-bin:$PATH" make -n "$1") >"$OUT" 2>&1 || status=$?
 }
 
 # line <pattern> prints the number of the first command that matches.
 line() {
-    grep -n -m 1 -- "$1" /tmp/out | cut -d: -f1
+    grep -n -m 1 -- "$1" "$OUT" | cut -d: -f1
 }
 
 LAYOUT="make down"
 dry_run down
 check "the dry run ends well" test "$status" -eq 0
-check "the test browser is stopped too" grep -qx 'docker compose --profile browser down' /tmp/out
+check "the test browser is stopped too" grep -qx 'docker compose --profile browser down' "$OUT"
 
 LAYOUT="make down-volumes"
 dry_run down-volumes
 check "the dry run ends well" test "$status" -eq 0
-check "the test browser is removed too" grep -qx 'docker compose --profile browser down -v' /tmp/out
+check "the test browser is removed too" grep -qx 'docker compose --profile browser down -v' "$OUT"
 
 LAYOUT="make _install"
 dry_run _install
 check "the dry run ends well" test "$status" -eq 0
-check "the project name is checked" grep -qxF './scripts/dev/check-project.sh "demo"' /tmp/out
-check "the images are built" grep -qx 'make build' /tmp/out
+check "the project name is checked" grep -qxF './scripts/dev/check-project.sh "demo"' "$OUT"
+check "the images are built" grep -qx 'make build' "$OUT"
 check "the check runs before the build" test "$(line check-project.sh)" -lt "$(line '^make build$')"
-check "the language files are updated" grep -qF ./scripts/build/update-languages.sh /tmp/out
+check "the language files are updated" grep -qF ./scripts/build/update-languages.sh "$OUT"
 
-rm -f /tmp/out
 exit "$fail"
