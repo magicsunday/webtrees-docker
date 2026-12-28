@@ -20,7 +20,7 @@ Docker images, and the compose chain. Self-hosters should follow the
 | `compose.*.yaml` | Overlays merged into the chain via `COMPOSE_FILE` (publish, traefik, development, pma, modules, external) |
 | `Make/*.mk` | Make targets grouped by topic (application, build, docker, test, helpers) |
 | `dev/versions.json` | Manifest of supported webtrees + PHP version pairs driving CI |
-| `.github/workflows/` | `build.yml` (image build + smoke matrix) and `check-versions.yml` |
+| `.github/workflows/` | `build.yml` (image build + smoke matrix) and the `check-*.yml` pollers |
 | `tests/` | Host-side tests of the images, the launchers and the scripts, `make test` runs those of the entrypoint |
 
 ## Setup
@@ -83,15 +83,17 @@ To try the self-host stack, install it in a folder of its own. See
 
 ### Iterating on entrypoint or nginx config
 
-The compose dev overlay bind-mounts `rootfs/etc/nginx/` and
-`rootfs/docker-entrypoint.sh` from the source tree, so edits land live:
+The development setup mounts the nginx configuration under `rootfs/etc/nginx/` into the running container, so a change there applies after a restart:
 
 ```bash
-# nginx config tweak
 docker compose restart nginx
+```
 
-# entrypoint script change
-docker compose down phpfpm && docker compose up -d phpfpm
+The entrypoint scripts are part of the images, so rebuild them after a change:
+
+```bash
+make build
+make up
 ```
 
 PHP application code under `app/` is live by default — restart phpfpm
