@@ -4,7 +4,7 @@ Portainer can run webtrees as a stack straight from this Git repository. In Port
 
 ## Create the stack
 
-1. Open **Stacks** and choose **Add stack**. Give the stack a name that no earlier installation on this Portainer used, because a new stack with that name takes over the old database volume. If an old installation uses the database that the new stack shall use, stop it first.
+1. Open **Stacks** and choose **Add stack**. Give the stack a name that no other installation on this server used, also none that was made without Portainer. A new stack takes over the database volume of an installation with the same name, so do not use `webtrees` if you installed with `install` before. The name is taken when the **Volumes** page lists a volume that starts with the name and ends with `_database`. If an old installation uses the database that the new stack shall use, stop it first.
 2. As build method choose **Repository**.
 3. Fill in these fields:
 
