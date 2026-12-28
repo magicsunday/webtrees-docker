@@ -42,7 +42,7 @@ cat > /stand-in/docker <<'DOCKER'
 #!/usr/local/bin/bash
 call=$(printf '%s ' "$@" | tr '\n' ' ')
 echo "$call" >> /tmp/calls
-[[ -z "${COMPOSE_FILE:-}${WEBTREES_TAG:-}" ]] || { echo "made-up other installation" >&2; exit 1; }
+[[ -z "${!COMPOSE_@}${!MARIADB_@}${!TRAEFIK_@}${!WEBTREES_@}${!LOCAL_@}${APP_PORT:-}${DOMAIN:-}${SQLITE_DBNAME:-}" ]] || { echo "made-up other installation" >&2; exit 1; }
 [[ -z "${FAIL_ON:-}" || "$call" != *"$FAIL_ON"* ]] || { echo "made-up failure" >&2; exit 1; }
 case "$call" in
     *parse_ini_file*) printf '%s\n%s\n%s\n\n\n\n0\n' "${KIND:-mysql}" "${NAME:-webtrees}" "${PREFIX-wt_}" ;;
@@ -56,7 +56,7 @@ case "$call" in
     *webtrees-stack*) tar -C /new -cf - . ;;
     *"tar -cf - "*) tar -C /archived -cf - . ;;
     *"DROP TABLE"*) cat > /dev/null ;;
-    *"tar -xvf -"* | *".sqlite.new"*)
+    *"tar -x"* | *".sqlite.new"*)
         while [[ "$1" != -c ]]; do shift; done
         LOCAL_USER_ID=1234 LOCAL_GROUP_ID=1235 sh "$@"
         ;;
@@ -100,7 +100,7 @@ run() {
         shift
     done
     : > /tmp/calls
-    env COMPOSE_FILE=other.yaml WEBTREES_TAG=other ${settings[@]+"${settings[@]}"} ./webtrees "$@" > /tmp/out 2>&1 < /dev/null
+    env ${settings[@]+"${settings[@]}"} ./webtrees "$@" > /tmp/out 2>&1 < /dev/null
 }
 refused() { ! run "$@"; }
 says() { grep -qF -- "$1" /tmp/out; }
@@ -254,6 +254,10 @@ cannot "a backup whose image is gone" "is gone" FAIL_ON="image inspect" restore 
 check "a restore without a terminal needs --yes" refused restore "$saved"
 check "the message names --yes" says "--yes"
 check "nothing is stopped without the answer" never "stop nginx phpfpm"
+for variable in COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES APP_PORT DOMAIN SQLITE_DBNAME \
+    LOCAL_USER_ID MARIADB_HOST TRAEFIK_NETWORK WEBTREES_TAG; do
+    check "a value of the shell for $variable does not count" run "$variable=other" backup --database-only
+done
 check "a restore ends well" run restore "$saved" --yes
 check "the present database is saved before" says "Saved to"
 steps='stop nginx phpfpm|up --detach --wait db|DROP TABLE|sh /var/www/[a-z/]+|phpfpm true|up --detach --wait --remove'
@@ -460,11 +464,20 @@ check "the message names its table" grep -q wt_test_site_setting /tmp/out
 check "webtrees is not stopped for the longer prefix" bash -c "! grep -q 'compose stop' /tmp/calls"
 check "the table of the installation stays" test "$(sql "SELECT v FROM wt_site_setting")" = 3
 
+mkdir backup/unusual
+gzip -dc "$saved/database.sql.gz" | sed 's/`wt_site_setting`/`wt_x other_app`/g' | gzip > backup/unusual/database.sql.gz
+: > /tmp/calls
+check "a backup with such a name is refused" refused restore unusual --yes --skip-backup
+check "the message names it whole" grep -q "wt_x other_app" /tmp/out
+check "webtrees is not stopped for it" bash -c "! grep -q 'compose stop' /tmp/calls"
+
 sql 'CREATE TABLE `wt_x other_app` (v INT); CREATE TABLE `wt_my-module$1` (v INT)'
 sleep 1
 check "a table whose name the shell splits is refused" refused backup --database-only
 check "the message names it" grep -q "wt_x other_app" /tmp/out
+: > /tmp/calls
 check "a restore refuses it as well" refused restore "$saved" --yes --skip-backup
+check "webtrees keeps running then" bash -c "! grep -q 'compose stop' /tmp/calls"
 check "the other table stays" test "$(sql "SELECT v FROM other_app")" = 2
 sql 'DROP TABLE `wt_x other_app`'
 sleep 1

@@ -12,6 +12,7 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." >/dev/null && pwd)
 
 docker run --rm -i --network none --entrypoint bash \
     -v "$repo/setup/setup.php:/setup.php:ro" \
+    -v "$repo/webtrees:/webtrees:ro" \
     -v "$repo/tests/lib/check.sh:/check.sh:ro" \
     "${TEST_IMAGE:?name the image to test}" -s <<'CHECKS'
 set -o nounset
@@ -109,6 +110,17 @@ check "no file is left behind" test -z "$(find "$data" -name 'config.ini.php*')"
 chown root:root "$data"
 check "a data directory without write access is refused" refused MARIADB_PASSWORD=x -- config
 chown www-data:www-data "$data"
+
+# The settings that the script webtrees reads for a backup
+mkdir -p /var/www/data
+printf '%s\n' 'dbtype="mysql"' 'dbname="name"' 'tblpfx="wt_"' 'dbkey="a.key"' 'dbcert="b.pem"' 'dbca="c.pem"' 'dbverify="1"' \
+    >/var/www/data/config.ini.php
+program=$(sed -n "/ php .* -r '\$/,/' <\/dev\/null/p" /webtrees | sed -e 1d -e "s/' <\/dev\/null.*//")
+check "a backup reads the settings in their order" \
+    test "$(php -r "$program" | tr '\n' ' ')" = "mysql name wt_ a.key b.pem c.pem 1 "
+sed -i 's/^dbverify=.*/dbverify=""/' /var/www/data/config.ini.php
+check "a backup reads that the certificate is not checked" test "$(php -r "$program" | tail -n 1)" = 0
+rm /var/www/data/config.ini.php
 
 # Database and administrator
 all=(SQLITE_DBNAME=webtrees WT_ADMIN_USER='Jane Doe' WT_ADMIN_PASSWORD="$secret")
