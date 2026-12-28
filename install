@@ -23,7 +23,6 @@ Usage: ./install [<option>...]
   --admin-user <name>    User name of the administrator
   --admin-email <email>  Email address of the administrator
   --yes                  Do not ask, take the defaults
-  --mode dev             Set up this repository for development
 
 Every other setting goes into a file .env in the folder before the start, see
 https://github.com/magicsunday/webtrees-docker/blob/main/docs/env-vars.md
@@ -123,23 +122,6 @@ project_name() {
     printf '%s\n' "$name"
 }
 
-# The wizard for the development setup.
-develop() {
-    local image="${INSTALLER_IMAGE:-ghcr.io/magicsunday/webtrees-installer:latest}" name address
-    local flags=()
-    [[ ! -t 0 || ! -t 1 ]] || flags=(-it)
-    name=$(project_name)
-    address=${HOST_LAN_IP-$(lan_address)}
-    exec docker run --rm --pull=always ${flags[@]+"${flags[@]}"} \
-        -e WORK_DIR="$PWD" \
-        -e COMPOSE_PROJECT_NAME="$name" \
-        -e HOST_LAN_IP="$address" \
-        -e WEBTREES_HELPER_IMAGE="${WEBTREES_HELPER_IMAGE:-$image}" \
-        -v "$PWD:/work" \
-        -v /var/run/docker.sock:/var/run/docker.sock \
-        "$image" --local-user-id "$(id -u)" --local-user-name "$(id -un)" "$@"
-}
-
 check_docker() {
     local answer version major minor
     command -v docker >/dev/null \
@@ -179,7 +161,7 @@ choose_folder() {
             || fail "The folder $PWD holds other files. Run the installer in an empty folder."
     fi
     [[ ! -f Dockerfile ]] \
-        || fail "This is the source code. For development add --mode dev, for an installation use an empty folder."
+        || fail "This is the source code. For development run \`make install\`, for an installation use an empty folder."
     if [[ -f compose.yaml ]] && grep -q 'app:/var/www/html' compose.yaml; then
         fail "This installation has the layout of an earlier version, which this installer cannot update. Install webtrees anew in an empty folder with another name. Nothing was changed."
     fi
@@ -335,7 +317,6 @@ main() {
     local port="" admin_user="" admin_email="" yes="" terminal="" answer
     local installed="" name image tag domain address link account="" sudo="" present
 
-    [[ " $* " != *" --mode dev "* && " $* " != *" --mode=dev "* ]] || develop "$@"
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --port | --admin-user | --admin-email)
