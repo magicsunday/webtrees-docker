@@ -20,6 +20,7 @@ docker run --rm -i --network none \
     -v "$repo/tests/lib/check.sh:/check.sh:ro" \
     -v /var/www/data -v /var/www/data/media \
     -v /var/www/modules -v "/var/www/modules/own folder" \
+    --mount "type=volume,destination=/var/www/modules/fixed [1],readonly" \
     "$CI_IMAGE_BASH_MACOS" bash -s <<'CHECKS' || status=1
 set -o nounset
 # shellcheck source=/dev/null
@@ -28,6 +29,8 @@ source /check.sh
 mkdir /stand-in /new /archived
 # The backup comes from a computer on which the user has another id.
 echo "made-up file" > /archived/hostname
+mkdir "/archived/fixed [1]" "/archived/fixed 1"
+touch "/archived/fixed [1]/module.php" "/archived/fixed 1/module.php"
 chown -R 1000:1000 /archived
 chmod 700 /archived
 cat > /stand-in/docker <<'DOCKER'
@@ -48,7 +51,7 @@ case "$call" in
     *webtrees-stack*) tar -C /new -cf - . ;;
     *"tar -cf - "*) tar -C /archived -cf - . ;;
     *"DROP TABLE"*) cat > /dev/null ;;
-    *"tar -xf -"* | *".sqlite.new"*)
+    *"tar -xvf -"* | *".sqlite.new"*)
         while [[ "$1" != -c ]]; do shift; done
         LOCAL_USER_ID=1234 LOCAL_GROUP_ID=1235 sh "$@"
         ;;
@@ -183,14 +186,20 @@ check "the named way back works" run restore "$(ls -d backup/2*)" --yes
 check "it uses the old images" called "tag webtrees-backup:"
 check "it brings the old files back" test "$(cat compose.yaml)" = one
 check "settings that lead to the old image stay" test "$(cat .env)" = "MARIADB_PASSWORD='made-up secret'"
-printf '%s' "WEBTREES_TAG=2.3" >> .env
+printf '%s' "export WEBTREES_TAG = 2.3" >> .env
 chmod 600 .env
 first=$(ls -d backup/2* | head -n 1)
 echo "webtrees-backup:other nginx:0 nginx" >> "$first/images"
+echo "mine" > compose.override.yaml
+echo "former" > "$first/compose.override.yaml"
+chmod 600 compose.yaml
 check "a way back after a change of the version works" run CONFIGURED=2.3 restore "$first" --yes
 check "the settings lead to the old version" test "$(cat .env)" = "MARIADB_PASSWORD='made-up secret'
 WEBTREES_IMAGE=webtrees
 WEBTREES_TAG=2.2"
+check "own changes to the services stay" test "$(cat compose.override.yaml)" = mine
+check "the message says so" says "compose.override.yaml stays"
+check "others can read the compose files" test "$(stat -c %a compose.yaml)" = 644
 check "the settings stay private" test "$(stat -c %a .env)" = 600
 check "the message names the version" says "webtrees:2.2 again"
 
@@ -233,6 +242,7 @@ up --detach --wait db,DROP TABLE,sh /var/www/data,sh /var/www/data/media,sh /var
 stop nginx phpfpm,phpfpm true,up --detach --wait --remove,"
 check "equal settings are not mentioned" bash -c "! grep -q differ /tmp/out"
 echo "OTHER=1" >> .env
+check "a slash at the end of the name is fine" run restore "$saved/" --yes --skip-backup
 check "a restore can leave that out" run FAIL_ON=mariadb-dump restore "${saved##*/}" --yes --skip-backup
 check "other settings are mentioned" says "differ"
 check "a restore with a stopped database ends well" run RUNNING= restore "$saved" --yes --skip-backup
@@ -244,8 +254,9 @@ check "the message says how to go on" says "Run the same command again"
 # The owner in the archives is another one than that of webtrees.
 chown 4321:4321 /var/www/data/media "/var/www/modules/own folder"
 chmod 750 /var/www/data/media
-touch /var/www/data/media/other.jpg "/var/www/modules/own folder/other.php"
+touch /var/www/data/media/other.jpg "/var/www/modules/own folder/other.php" /var/www/data/media/same-id.jpg
 chown 4322:4322 /var/www/data/media/other.jpg
+chown 1000:1000 /var/www/data/media/same-id.jpg
 chown 4321:4321 "/var/www/modules/own folder/other.php"
 # The files behind links belong to somebody else.
 touch /var/www/behind-data /var/www/behind-media
@@ -264,7 +275,12 @@ check "a backup from another group ends well" run backup
 check "a restore with another group ends well" run restore "$(folder)" --yes
 check "the pictures keep the group of the folder" test "$(stat -c %g /var/www/data/media/hostname)" = 4321
 check "the files of others keep their owner" test "$(stat -c %u /var/www/data/media/other.jpg)" = 4322
+check "a folder that is read-only is left out" test ! -e "/var/www/modules/fixed [1]/module.php"
+check "the message names it" says "/var/www/modules/fixed [1] is mounted read-only"
+check "a folder with a name like it is back" test -e "/var/www/modules/fixed 1/module.php"
 check "a link in data does not lead to another owner" test "$(stat -c %u /var/www/behind-data)" = 4323
+check "a file with the former id that is not in the backup keeps it" \
+    test "$(stat -c %u /var/www/data/media/same-id.jpg)" = 1000
 check "a link in the pictures does not lead to another owner" test "$(stat -c %u /var/www/behind-media)" = 4323
 check "an own folder below keeps its owner" test "$(stat -c %u "/var/www/modules/own folder/other.php")" = 4321
 

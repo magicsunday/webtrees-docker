@@ -68,7 +68,7 @@ A backup on the same disk does not help when the disk breaks. Copy the folder `b
 ./webtrees restore backup/<folder>
 ```
 
-The command checks the backup, asks once and saves the present database. Then it replaces the database and the files. Files that were added after the backup stay. The settings in `.env` stay as they are, and the command says when those of the backup differ.
+The command checks the backup, asks once and saves the present database. Then it replaces the database and the files. Files that were added after the backup stay. The settings in `.env` stay as they are, and the command says when those of the backup differ. Only the way back from an update can change `WEBTREES_IMAGE` and `WEBTREES_TAG`, so that the former version starts. A folder that is mounted read-only keeps its files.
 
 If the present database is broken and cannot be saved, add `--skip-backup`.
 

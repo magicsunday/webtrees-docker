@@ -302,7 +302,7 @@ use_version() {
             : >./.env.new
             chmod 600 ./.env.new
             {
-                grep -vE '^[[:space:]]*WEBTREES_(IMAGE|TAG)=' .env || true
+                grep -vE '^[[:space:]]*(export[[:space:]]+)?WEBTREES_(IMAGE|TAG)[[:space:]]*=' .env || true
                 printf '%s\n' "WEBTREES_IMAGE=${name%:*}" "WEBTREES_TAG=${name##*:}"
             } >>./.env.new
         )
@@ -384,33 +384,54 @@ restore_files() {
     gzip -dc "$source/$1" | quiet in_phpfpm sh -c '
         set -o errexit
         directory=$1
+        # tar and find read a name as a pattern.
+        plain() { echo "$1" | sed "s/[][*?\\]/\\\\&/g"; }
         mkdir -p "$directory"
         cd "$directory"
-        # An own folder keeps its owner and mode, because others can use it as well.
-        own=$(while read -r _ _ _ _ mount _; do
+        # An own folder keeps its owner and mode, because others can use it as well. One
+        # that is read-only keeps its files, too.
+        set --
+        own=$(mktemp)
+        while read -r _ _ _ _ mount options _; do
             case "$mount" in
-                /var/www/data/media | "$directory"/*)
-                    mount=$(printf "%b" "$mount")
-                    echo "$(stat -c "%u:%g %a" "$mount") $mount"
+                "$directory" | /var/www/data/media | "$directory"/*) ;;
+                *) continue ;;
+            esac
+            mount=$(printf "%b" "$mount")
+            case "$options" in
+                ro | ro,*)
+                    echo "$mount is mounted read-only, its files stay as they are."
+                    if [ "$mount" = "$directory" ]; then cat >/dev/null; exit 0; fi
+                    set -- "$@" --exclude="./$(plain "${mount#"$directory"/}")"
+                    echo "- - $mount" >>"$own"
+                    ;;
+                *)
+                    [ "$mount" = "$directory" ] && [ "$mount" != /var/www/data/media ] \
+                        || echo "$(stat -c "%u:%g %a" "$mount") $mount" >>"$own"
                     ;;
             esac
-        done </proc/self/mountinfo)
-        tar -xf -
+        done </proc/self/mountinfo
+        names=$(mktemp)
+        TAR_OPTIONS=--quoting-style=literal tar -xvf - "$@" >"$names"
         set --
         if [ "$directory" = /var/www/data ]; then
             rm -rf ./cache
             set -- -path /var/www/data/media -prune -o
         fi
         while read -r owner mode folder; do
-            [ -n "$folder" ] || continue
-            set -- "$@" -path "$folder" -prune -o
-            # The ids of the backup differ after a move to another computer.
+            set -- "$@" -path "$(plain "$folder")" -prune -o
+            [ "$owner" != - ] || continue
+            # The ids of the backup differ after a move to another computer. Only the files
+            # of the backup change, because the folder can hold those of others.
             former=$(stat -c %u:%g "$folder")
-            [ "$former" = "$owner" ] || find "$folder" -user "${former%:*}" -exec chown -h "$owner" {} +
+            [ "$former" = "$owner" ] || sed "s|^\.|$directory|" "$names" | tr "\n" "\0" | xargs -0 sh -c '\''
+                pattern=$1 user=$2 owner=$3
+                shift 3
+                find "$@" -maxdepth 0 "(" -path "$pattern" -o -path "$pattern/*" ")" -user "$user" -exec chown -h "$owner" {} +
+            '\'' sh "$(plain "$folder")" "${former%:*}" "$owner" || echo "Some files in $folder keep the owner of the backup."
             chmod "$mode" "$folder"
-        done <<OWN
-$own
-OWN
+        done <"$own"
+        rm -f "$own" "$names"
         find "$directory" "$@" -exec chown -h "${LOCAL_USER_ID:-82}:${LOCAL_GROUP_ID:-82}" {} +' sh "$2"
 }
 
@@ -493,6 +514,10 @@ restore() {
         use_images "$source"
         for file in "$source"/compose*.yaml "$source/webtrees" "$source/.webtrees-files"; do
             [[ -f "$file" ]] || continue
+            if [[ "${file##*/}" == compose.override.yaml && -f compose.override.yaml ]]; then
+                cmp -s "$file" compose.override.yaml || say "Your compose.override.yaml stays as it is. The one of the backup is $file."
+                continue
+            fi
             # A rename, because this script is one of the files.
             cp "$file" ./.restored
             mv -f ./.restored "./${file##*/}"
