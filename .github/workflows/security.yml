@@ -44,7 +44,7 @@ jobs:
     yamllint:
         uses: magicsunday/.github/.github/workflows/yamllint.yml@main
         with:
-            paths: '.github/ compose.yaml compose.development.yaml compose.external.yaml compose.modules.yaml compose.pma.yaml compose.publish.yaml compose.traefik.yaml templates/portainer/compose.yaml'
+            paths: '.github/ compose.yaml compose.development.yaml compose.external-db.yaml compose.external.yaml compose.mariadb.yaml compose.media.yaml compose.modules.yaml compose.pma.yaml compose.publish.yaml compose.sqlite.yaml compose.traefik.yaml templates/portainer/compose.yaml'
         permissions:
             contents: read
 

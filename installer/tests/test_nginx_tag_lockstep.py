@@ -1,14 +1,14 @@
 """Lockstep guard for the nginx image tag.
 
 The canonical nginx tag lives in `dev/nginx-version.json` (`.tag`).
-Five sites repeat the tag literally — three test-side defaults plus
-two operator-facing artefacts:
+These sites repeat the tag literally, test-side defaults and
+operator-facing artefacts:
 
   * `Make/ci.mk` (the `ci-nginx-config` target's NGINX_IMAGE)
   * `tests/test-nginx-config.sh` (default for `TEST_NGINX_IMAGE`)
   * `tests/test-trust-proxy-extra.sh` (same default)
+  * `compose.yaml` (the files of an installation)
   * `templates/portainer/compose.yaml` (shipped Portainer stack)
-  * `README.md` (operator pull instruction in prose)
 
 Drift between any site and the canonical JSON pin is silently
 survivable while a transitional multi-arch alias still resolves
@@ -34,16 +34,13 @@ _TAG_RE = re.compile(
 
 
 # Sites that pin `webtrees-nginx:X.Y-rN` as a load-bearing reference and
-# therefore must agree with dev/nginx-version.json `.tag`. README.md is
-# intentionally absent — the GHCR-connectivity smoke example in
-# Troubleshooting uses `webtrees-installer:latest` (no version pin) so
-# the example stays fresh across nginx bumps. Re-adding any `:X.Y-rN`
-# literal to README.md will fail this gate; quote a floating tag
-# (`:latest`) or a placeholder (`:<tag>`) instead.
+# therefore must agree with dev/nginx-version.json `.tag`. A guide names a
+# placeholder (`:<tag>`) in place of a tag, so none is listed.
 _TAG_SITES = (
     "Make/ci.mk",
     "tests/test-nginx-config.sh",
     "tests/test-trust-proxy-extra.sh",
+    "compose.yaml",
     "templates/portainer/compose.yaml",
 )
 

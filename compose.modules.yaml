@@ -1,5 +1,7 @@
-# Bind a host directory into webtrees' modules directory so end-users can drop
-# module zips on the host without entering the container.
+# Development only, an installation has the folder modules already.
+#
+# Bind a host directory into webtrees' modules directory, so that module zips can be
+# dropped on the host without entering the container.
 #
 # Webtrees discovers custom modules from MODULES_DIR, which the composer
 # layout resolves to /var/www/html/vendor/fisharebest/webtrees/modules_v4/.

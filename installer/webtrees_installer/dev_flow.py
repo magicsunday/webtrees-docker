@@ -122,7 +122,10 @@ def build_compose_chain(*, proxy_mode: str, use_external_db: bool) -> str:
     (``render_dev_env`` via ``_validate``) leans on that instead of
     re-checking the same condition.
     """
-    chain = ["compose.yaml", "compose.pma.yaml", "compose.development.yaml"]
+    chain = ["compose.yaml"]
+    if not use_external_db:
+        chain.append("compose.mariadb.yaml")
+    chain += ["compose.pma.yaml", "compose.development.yaml"]
     if proxy_mode == "standalone":
         chain.append("compose.publish.yaml")
     elif proxy_mode == "traefik":

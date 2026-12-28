@@ -214,7 +214,7 @@ replace_webtrees_code() {
     if [[ -f "$id_file" ]]; then
         installed_id=$(cat "$id_file") || return 1
     # A first start that was killed can leave a new id file under its random name.
-    elif [[ -n "$(find "$code_dir" -mindepth 1 -maxdepth 1 ! -name '.webtrees-code-id.*' 2>/dev/null)" ]]; then
+    elif [[ -n "$(find "$code_dir" -mindepth 1 -maxdepth 1 ! \( -type f -name '.webtrees-code-id.[0-9]*' \) 2>/dev/null)" ]]; then
         log_error "$code_dir holds files that this image did not put there, for example an older installation with its data. Nothing was changed. Use an empty volume for the code."
         return 1
     fi
@@ -266,6 +266,11 @@ prepare_mounts() {
 
     if [[ "$(stat -c %u "$www_dir/data")" == 0 ]]; then
         chown "$owner" "$www_dir/data" || return 1
+    fi
+    # Docker creates the folder for pictures as root when only a folder below is a mount.
+    if [[ -d "$www_dir/data/media" && ! -L "$www_dir/data/media" && "$(stat -c %u "$www_dir/data/media")" == 0 ]] \
+        && ! awk -v folder="$www_dir/data/media" '$5 == folder { found = 1 } END { exit !found }' /proc/self/mountinfo; then
+        chown "$owner" "$www_dir/data/media" 2>/dev/null || true
     fi
 
     # shellcheck disable=SC2016 # The inner shell expands the variable.
@@ -581,8 +586,10 @@ remap_www_data() {
 
     [[ -n "$user_id" && "$user_id" != 0 ]] || return 0
 
-    if [[ ! "$user_id" =~ ^[1-9][0-9]*$ || ! "$group_id" =~ ^[1-9][0-9]*$ ]]; then
-        log_error "LOCAL_USER_ID and LOCAL_GROUP_ID must be numbers above 0, see the output of the command id on the host"
+    # Linux keeps ids in 32 bits, a larger one becomes another id, for example that of root.
+    if [[ ! "$user_id" =~ ^[1-9][0-9]{0,9}$ || "$user_id" -gt 4294967294 \
+        || ! "$group_id" =~ ^[1-9][0-9]{0,9}$ || "$group_id" -gt 4294967294 ]]; then
+        log_error "LOCAL_USER_ID and LOCAL_GROUP_ID must be numbers from 1 to 4294967294, see the output of the command id on the host"
         return 1
     fi
 
@@ -600,7 +607,7 @@ remap_www_data() {
 
 # Main function
 main() {
-    printf "\033[0;34m[+] Setting up NGINX, PHP and Mail configuration\033[0m\n"
+    printf "\033[0;34m[+] Setting up webtrees and PHP\033[0m\n"
 
     # Resolve any *_FILE secret references first so downstream env reads see
     # the expanded values (Docker Swarm / Kubernetes secret-mount pattern).

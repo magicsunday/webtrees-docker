@@ -18,7 +18,7 @@ from webtrees_installer._volumes import _compose_project_name
 from webtrees_installer.prereq import PrereqError
 
 _DERIVATION_BLOCK = re.compile(
-    r"^COMPOSE_PROJECT_NAME=.*?^export COMPOSE_PROJECT_NAME$",
+    r"^(?:fail|project_name)\(\) \{$.*?^\}$",
     re.MULTILINE | re.DOTALL,
 )
 
@@ -66,12 +66,12 @@ def project_dir(
 def _run_launcher_derivation(
     repo_root: Path, cwd: Path,
 ) -> subprocess.CompletedProcess[str]:
-    """Run the derivation of the launcher and print the exported name."""
-    block = _DERIVATION_BLOCK.search((repo_root / "install").read_text(encoding="utf-8"))
-    assert block is not None, "derivation of the project name not found"
+    """Run the derivation of the launcher, which prints the name."""
+    functions = _DERIVATION_BLOCK.findall((repo_root / "install").read_text(encoding="utf-8"))
+    assert len(functions) == 2, "derivation of the project name not found"
 
     return subprocess.run(
-        ["bash", "-euo", "pipefail", "-c", f"{block[0]}\nprintenv COMPOSE_PROJECT_NAME"],
+        ["bash", "-euo", "pipefail", "-c", "\n".join([*functions, "project_name"])],
         cwd=cwd,
         text=True,
         capture_output=True,

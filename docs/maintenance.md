@@ -4,8 +4,8 @@ Operator-facing procedures for routine maintenance work on the
 webtrees-docker stack. Where a polling workflow surfaces a new release,
 the section names it.
 
-For day-to-day development workflows see `AGENTS.md`; for the
-installer's user-facing wizard see `docs/installer-reference.md`.
+For day-to-day development workflows see `AGENTS.md`, for the
+installation see `README.md`.
 
 ## Polling workflow overview
 
@@ -180,8 +180,9 @@ image. A directive-level regression surfaces here.
   * Open a PR. `build.yml` builds the images when a `v*` release tag is pushed
     or when the workflow is started by hand. A push to a branch does not
     rebuild the nginx image stage.
-  * After the image is built, pull it on the live host:
-    `docker pull ghcr.io/magicsunday/webtrees-nginx:<new-tag>`.
+  * After `build.yml` has published the images, an installation gets the new
+    nginx with `./webtrees update`, because the compose files with the new
+    tag come out of the image of webtrees.
   * Close the tracking issue with a comment linking the merge commit.
 
 ## Bumping the MariaDB pin
@@ -207,9 +208,10 @@ the Make-injection surface described in the trust model above.)
 
 The script invokes `scripts/bump/bump-mariadb.py` inside a python:3.13-slim
 container, which sed-replaces every
-`image: mariadb:X.Y` line in the four shipped compose sites enforced
+`image: mariadb:X.Y` line in the shipped compose sites enforced
 by `installer/tests/test_mariadb_pin_lockstep`: the standalone +
-traefik installer templates, the dev-mode `compose.yaml`, and the
+traefik installer templates, `compose.mariadb.yaml`,
+`compose.external-db.yaml`, and the
 Portainer compose template. A trailing YAML comment on the image line
 is preserved.
 
@@ -315,8 +317,8 @@ lockstep and entrypoint checks. Open a PR.
        ```
 
     4. `README.md` and [`upgrade.md`](upgrade.md): run
-       `python3 scripts/rewrite-readme-badges.py` for the badges and add
-       the minor to the table of the webtrees lines by hand.
+       `python3 scripts/rewrite-readme-badges.py` for the badges. Read
+       whether the text of both files names PHP versions.
 
     Run `make ci-test` and build the images with the new minor on your
     machine:

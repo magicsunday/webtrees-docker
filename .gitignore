@@ -14,6 +14,8 @@ __pycache__/
 !.gitkeep
 
 /compose.override.yaml
+/backup/
+/.webtrees-files
 /docker-compose.override.yml
 
 /persistent/database/*

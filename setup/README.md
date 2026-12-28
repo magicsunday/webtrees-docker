@@ -60,9 +60,8 @@ Each invariant is enforced by a `ci-*-lockstep` Make target.
 ## Patch lifecycle
 
 * `disable-upgrade-prompt.patch` is **permanent**. The bundled image is
-  immutable, so webtrees never upgrades itself in place. Upgrades of
-  existing installations are temporarily disabled, see
-  [`docs/upgrade.md`](../docs/upgrade.md). The patch forces `isUpgradeAvailable()` to return false so the
+  immutable, so webtrees never upgrades itself in place. An update loads a
+  newer image, see [`docs/upgrade.md`](../docs/upgrade.md). The patch forces `isUpgradeAvailable()` to return false so the
   control panel does not offer an upgrade.
 * `block-upgrade-wizard.patch` is **permanent** for the same reason. The
   pages of the wizard do not ask `isUpgradeAvailable()`, so an address

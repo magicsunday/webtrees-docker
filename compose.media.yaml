@@ -1,0 +1,11 @@
+# A folder of the host for the pictures, instead of data/media.
+
+services:
+    phpfpm:
+        volumes:
+            - type: bind
+              source: ${WEBTREES_MEDIA_DIR:?Set WEBTREES_MEDIA_DIR in .env to the folder with the pictures}
+              target: /var/www/data/media
+              bind:
+                  # A typing error stops the start instead of creating an empty folder.
+                  create_host_path: false

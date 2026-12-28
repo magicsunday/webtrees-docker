@@ -11,8 +11,8 @@ conventions, audit-loop discipline) live in
 
 | | |
 |---|---|
-| Purpose | Docker images + Python wizard for self-hosting [webtrees](https://www.webtrees.net/) |
-| Stacks | Python wizard (`installer/`, ≥3.12), multi-stage `Dockerfile` (PHP-FPM + nginx), bash launchers (`install`, `upgrade`) |
+| Purpose | Docker images + installer for self-hosting [webtrees](https://www.webtrees.net/) |
+| Stacks | Python wizard of the development setup (`installer/`, ≥3.12), multi-stage `Dockerfile` (PHP-FPM + nginx), `install` for a new installation, `upgrade`, which refuses an installation of the former layout, `webtrees` for backup, restore and update of an installation |
 | Distribution | Container images on `ghcr.io/magicsunday/webtrees-{php,php-full,nginx,installer}` and `ghcr.io/magicsunday/webtrees-docker-module-base`; matrix lives in `dev/versions.json` |
 | Entry point for end-users | `curl … /install \| bash` |
 
@@ -24,9 +24,9 @@ conventions, audit-loop discipline) live in
 | `installer/webtrees_installer/templates/*.j2` | Jinja2 sources for the rendered `compose.yaml` / `.env` |
 | `installer/tests/` | pytest suite |
 | `installer/Dockerfile` | Wizard image — separate build, shipped as `installer:<tag>` |
-| `Dockerfile` | Multi-stage build for `php` / `php-full` / `nginx` / `module-base` (stages: `php-extension-installer`, `php-source`, `php-release`, `webtrees-build`, `webtrees-build-full`, `php-base`, `php-build`, `php-build-full`, `node-source`, `build-box`, `module-base`, `nginx-build`). `module-base` is the tooling image for the Make targets of the webtrees modules (Node, gettext, make, git, Composer, PHP CLI), it carries no webtrees |
+| `Dockerfile` | Multi-stage build for `php` / `php-full` / `nginx` / `module-base` (stages: `php-extension-installer`, `stack-files`, `php-source`, `php-release`, `webtrees-build`, `webtrees-build-full`, `php-base`, `php-build`, `php-build-full`, `node-source`, `build-box`, `module-base`, `nginx-build`). `module-base` is the tooling image for the Make targets of the webtrees modules (Node, gettext, make, git, Composer, PHP CLI), it carries no webtrees |
 | `rootfs/` | Files baked into the runtime images at build time |
-| `compose.yaml` + `compose.*.yaml` | Base + override chain; the wizard picks subsets per mode |
+| `compose.yaml` + `compose.*.yaml` | Base + overlays. `install` picks the ones that fit the settings, the wizard those of the development setup |
 | `setup/` | Composer manifests (version-scoped `composer-core-<major.minor>.json` / `composer-full-<major.minor>.json`, selected by `WEBTREES_VERSION`), patch files, `stage-dist.sh` (builds the code tree of the image) and `setup.php` (sets webtrees up at the start) |
 | `dev/versions.json` | PHP × webtrees matrix the build workflow expands |
 | `dev/php-versions.json` | Single source of truth for supported PHP minors; `.supported` is enforced against `versions.json` rows by `ci-php-versions-lockstep` |
@@ -59,6 +59,13 @@ conventions, audit-loop discipline) live in
 
 Multi-platform image builds (linux/amd64 + linux/arm64) are slow under
 qemu emulation; rely on CI for the full matrix.
+
+## Working with the installer
+
+| Task | Path |
+|---|---|
+| Change the installation | `install` + `tests/test-install.sh` (`make ci-install`) |
+| Change backup, restore or update | `webtrees` + `tests/test-webtrees-script.sh` (`make ci-webtrees-script`) |
 
 ## Working with the wizard
 

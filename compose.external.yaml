@@ -1,119 +1,19 @@
-# The external configuration
+# A MariaDB server in another Docker network, for the development setup.
+# compose.external-db.yaml is the variant for a server that is reached by its address.
 #
-# This configuration is designed for connecting to an external database server
-# instead of using the built-in database container. It's useful for:
-# - Sharing a database server across multiple projects
-# - Using an existing database server in your environment
-# - Testing with a production-like database setup
-#
-# This configuration also binds the media directory to a custom location
-# specified by the ${MEDIA_DIR} environment variable in the .env file.
-
-volumes:
-    # Override the media volume to use a custom directory
-    # This allows sharing media files with other applications or
-    # mounting an existing media directory
-    media:
-        driver: local
-        driver_opts:
-            type: none
-            device: ${MEDIA_DIR}
-            o: bind
+# MARIADB_HOST is the name of the server and of its network.
 
 services:
-    # Disable the built-in database container
-    # Since we're connecting to an external database, we don't need the local one
-    db:
-        # Override the entrypoint to make the container exit immediately
-        entrypoint: /bin/bash
-        command: -c "exit 0"
-        # Prevent the container from restarting
-        restart: "no"
-        # Disable health check since the container exits immediately
-        healthcheck:
-            disable: true
-
-    # Connect all services to the external database network
-    # This allows them to communicate with the external database server
-
-    # Development build-box (regular user)
-    buildbox:
-        networks:
-            # Add connection to the external database network
-            - database
-
-    # Development build-box (root user)
-    buildbox-root:
-        networks:
-            # Add connection to the external database network
-            - database
-
-    # PHP-FPM service
     phpfpm:
-        healthcheck:
-            # The probe connects as webtrees does, with the settings and the TLS files
-            # of config.ini.php. Before the setup it sends no real user or password.
-            # Every answer of the server counts, also a refused login, so that the
-            # browser setup can start. Only a connection that failed or broke off is
-            # unhealthy. A bare connection could make the server block the host.
-            test:
-                - CMD-SHELL
-                - |-
-                    pgrep php-fpm > /dev/null && exec php -d error_reporting=0 -r '
-                        // Not /var/www/html/data, a separate directory in the development setup.
-                        $$data    = "/var/www/html/vendor/fisharebest/webtrees/data/";
-                        $$config  = parse_ini_file($$data . "config.ini.php") ?: [];
-                        $$options = [PDO::ATTR_TIMEOUT => 2];
-
-                        if ($$config["dbkey"] && $$config["dbcert"] && $$config["dbca"]) {
-                            $$options[PDO::MYSQL_ATTR_SSL_KEY]                = $$data . $$config["dbkey"];
-                            $$options[PDO::MYSQL_ATTR_SSL_CERT]               = $$data . $$config["dbcert"];
-                            $$options[PDO::MYSQL_ATTR_SSL_CA]                 = $$data . $$config["dbca"];
-                            $$options[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] = (bool) $$config["dbverify"];
-                        }
-
-                        try {
-                            new PDO(
-                                "mysql:host=" . ($$config["dbhost"] ?: getenv("MARIADB_HOST"))
-                                    . ";port=" . ($$config["dbport"] ?: getenv("MARIADB_PORT")),
-                                $$config["dbuser"] ?: "webtrees-healthcheck",
-                                $$config["dbpass"],
-                                $$options
-                            );
-                        } catch (PDOException $$exception) {
-                            fwrite(STDERR, $$exception->getMessage());
-                            exit(in_array($$exception->getCode(), [2002, 2006, 2013], true) ? 1 : 0);
-                        }
-                    '
-        depends_on:
-            db:
-                condition: service_started
+        extends:
+            file: compose.external-db.yaml
+            service: phpfpm
         networks:
-            # Add connection to the external database network
-            - database
-
-    # Nginx web server
-    nginx:
-        networks:
-            # Add connection to the external database network
-            - database
-
-    # phpMyAdmin service
-    pma:
-        networks:
-            # Add connection to the external database network
+            - default
             - database
 
 networks:
-    # External database network configuration
-    # This connects to an existing Docker network where the database server is running
     database:
-        # Specify that this is an external network (not created by this compose file)
         external: true
-        # Use the database hostname as the network name
-        # This should match the network name where your external database is running.
-        # Required (`:?`): an empty MARIADB_HOST would otherwise drop the `name:`
-        # key entirely, making `docker compose up` fail late with the opaque
-        # "network database declared as external, but could not be found" — so
-        # fail fast at config time with a clear message instead.
-        name: ${MARIADB_HOST:?external mode (compose.external.yaml) requires MARIADB_HOST to be set to the external DB network name}
+        # An empty name would only fail at the start, with a message that names no variable.
+        name: ${MARIADB_HOST:?compose.external.yaml needs MARIADB_HOST, the name of the network of the database server}

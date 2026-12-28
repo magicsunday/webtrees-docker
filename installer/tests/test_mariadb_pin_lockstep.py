@@ -1,15 +1,16 @@
 """Lockstep guard for the MariaDB image pin.
 
-The MariaDB tag `mariadb:X.Y` is hardcoded in four sibling files:
+The MariaDB tag `mariadb:X.Y` is hardcoded in these files:
 
   * `installer/webtrees_installer/templates/compose.standalone.j2`
   * `installer/webtrees_installer/templates/compose.traefik.j2`
-  * `compose.yaml` (the dev-stack compose)
+  * `compose.mariadb.yaml`
+  * `compose.external-db.yaml` (the client for the backup)
   * `templates/portainer/compose.yaml`
 
 The check-mariadb.yml cron workflow reads the standalone template as
 the canonical source — it would silently miss a drift in any of the
-other three. This test enforces that all four sites agree.
+others. This test enforces that all of them agree.
 """
 
 from __future__ import annotations
@@ -35,7 +36,8 @@ _PIN_RE = re.compile(
 _PIN_SITES = (
     "installer/webtrees_installer/templates/compose.standalone.j2",
     "installer/webtrees_installer/templates/compose.traefik.j2",
-    "compose.yaml",
+    "compose.mariadb.yaml",
+    "compose.external-db.yaml",
     "templates/portainer/compose.yaml",
 )
 

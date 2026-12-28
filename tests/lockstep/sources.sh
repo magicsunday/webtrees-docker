@@ -93,10 +93,10 @@ mutate_nginx_macro_start_period() {
     fi
 }
 
-echo "Setting up: compose.yaml nginx start_period mutated to 99s"
-mutate_nginx_start_period "$worktree/compose.yaml" "99s"
+echo "Setting up: Portainer template nginx start_period mutated to 99s"
+mutate_nginx_start_period "$worktree/templates/portainer/compose.yaml" "99s"
 assert_lockstep_fails \
-    "ci-healthcheck-lockstep: compose.yaml drift surfaces a clear error" \
+    "ci-healthcheck-lockstep: Portainer template drift surfaces a clear error" \
     ci-healthcheck-lockstep \
     "start_period drift"
 restore_worktree
@@ -157,19 +157,6 @@ assert_lockstep_fails \
     "ci-port-default-lockstep: docs/env-vars.md drift surfaces a clear error" \
     ci-port-default-lockstep \
     "docs/env-vars.md(default)"
-restore_worktree
-
-# ──────────────────────────────────────────────────────────────────────
-# ci-port-default-lockstep — fallback port drift in README
-# ──────────────────────────────────────────────────────────────────────
-echo "Setting up: README.md fallback 28081 mutated"
-# README is the only site that mentions both the default and the
-# fallback port, so it is the canonical fallback mirror.
-sed -i 's|28081|99999|g' "$worktree/README.md"
-assert_lockstep_fails \
-    "ci-port-default-lockstep: README.md fallback drift surfaces a clear error" \
-    ci-port-default-lockstep \
-    "README.md(fallback)"
 restore_worktree
 
 # ──────────────────────────────────────────────────────────────────────
@@ -633,35 +620,30 @@ restore_worktree
 # ci-compose-chains-lockstep
 # ──────────────────────────────────────────────────────────────────────
 
-# The Traefik overlay configures phpMyAdmin and leaves its image to another
-# overlay. The note goes as well, because the error of a variant starts with
-# the text of the chain.
-sed -i \
-    -e '/Add :compose\.modules\.yaml/d' \
-    -e 's/^#COMPOSE_FILE=compose\.yaml:compose\.pma\.yaml:compose\.traefik\.yaml$/#COMPOSE_FILE=compose.yaml:compose.traefik.yaml/' \
-    "$worktree/.env.dist"
+# The development overlay configures phpMyAdmin and leaves its image to another file.
+sed -i '/^# 3\./,/^# 4\./s/:compose\.pma\.yaml//' "$worktree/.env.dist"
 assert_lockstep_fails \
     "ci-compose-chains-lockstep: chain without the phpMyAdmin overlay flagged" \
     "ci-compose-chains-lockstep" \
-    "::error::Docker Compose rejects the chain documented in .env.dist: compose.yaml:compose.traefik.yaml"
+    "::error::Docker Compose rejects the chain documented in .env.dist: compose.yaml:compose.mariadb.yaml:compose.development.yaml:compose.publish.yaml"
 restore_worktree
 
 # The last chain has two notes, each of them is a variant.
-for overlay in publish external; do
-    sed -i "/^# 4\\./,\$s/Add :compose\\.$overlay\\.yaml/Add :compose.absent.yaml/" "$worktree/.env.dist"
+for overlay in publish traefik; do
+    sed -i "/^# 5\\./,\$s/Add :compose\\.$overlay\\.yaml/Add :compose.absent.yaml/" "$worktree/.env.dist"
     assert_lockstep_fails \
         "ci-compose-chains-lockstep: absent overlay in place of the $overlay note flagged" \
         "ci-compose-chains-lockstep" \
-        "compose.traefik.yaml:compose.absent.yaml"
+        "compose.external.yaml:compose.absent.yaml"
     restore_worktree
 done
 
 # shellcheck disable=SC2016  # the variable is for Docker Compose
-printf '\nx-probe: ${MARIADB_HOST:?}\n' >>"$worktree/compose.modules.yaml"
+printf '\nx-probe: ${MARIADB_HOST:?}\n' >>"$worktree/compose.publish.yaml"
 assert_lockstep_fails \
     "ci-compose-chains-lockstep: database host required without the external overlay flagged" \
     "ci-compose-chains-lockstep" \
-    "::error::Docker Compose rejects the chain documented in .env.dist: compose.yaml:compose.publish.yaml:compose.modules.yaml"
+    "::error::Docker Compose rejects the chain documented in .env.dist: compose.yaml:compose.mariadb.yaml:compose.publish.yaml"
 restore_worktree
 
 sed -i '/^#COMPOSE_FILE=/d' "$worktree/.env.dist"
