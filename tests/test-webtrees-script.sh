@@ -36,7 +36,9 @@ head -c 3000000 /dev/urandom > /archived/picture.jpg
 # The second line of the name must not become an option of a program.
 touch "/archived/name
 -delete"
-chown -R 1000:1000 /archived
+# A link among the pictures of the backup, to check that nothing follows it.
+ln -s other.jpg /archived/link-other
+chown -hR 1000:1000 /archived
 chmod 700 /archived
 cat > /stand-in/docker <<'DOCKER'
 #!/usr/local/bin/bash
@@ -73,6 +75,8 @@ cat > /stand-in/tar <<'TAR'
 #!/usr/local/bin/bash
 [[ " $* " == *" -xvf "* ]] || exec /bin/tar "$@"
 names=$(/bin/tar "$@") || exit
+# The tar of this image leaves the link with root, the one of the real image does not.
+[[ ! -L link-other ]] || chown -h "$(stat -c %u:%g hostname)" link-other
 tr '?' '\n' <<< "$names"
 TAR
 chmod +x /stand-in/docker /stand-in/date /stand-in/tar
@@ -294,7 +298,7 @@ check "modules belong to webtrees" test "$(stat -c %u:%g /var/www/modules/hostna
 check "an own folder for pictures keeps its owner and mode" \
     test "$(stat -c %u:%g:%a /var/www/data/media)" = 4321:4321:750
 check "the pictures of the backup belong to that owner" test "$(stat -c %u:%g /var/www/data/media/hostname)" = 4321:4321
-chown -R 4321:1000 /archived
+chown -hR 4321:1000 /archived
 check "a backup from another group ends well" run backup
 check "a restore with another group ends well" run restore "$(folder)" --yes
 check "the pictures keep the group of the folder" test "$(stat -c %g /var/www/data/media/hostname)" = 4321
