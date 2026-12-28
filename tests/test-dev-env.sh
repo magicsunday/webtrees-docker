@@ -422,4 +422,26 @@ check "the images are built" grep -qx 'make build' "$OUT"
 check "the check runs before the build" test "$(line check-project.sh)" -lt "$(line '^make build$')"
 check "the language files are updated" grep -qF ./scripts/build/update-languages.sh "$OUT"
 
+# The real run, up to the check. Make reads .env too, so a quoted name with a comment
+# must reach the check as Compose reads it. The stand-in knows one container, of
+# the project demo in another folder.
+LAYOUT="make _install on a taken name"
+folder taken
+cp -R "$repo/Makefile" "$repo/Make" "$repo/scripts" "$repo/install" "$dir/"
+printf "COMPOSE_PROJECT_NAME='demo' # mine\n" >"$dir/.env"
+mkdir "$work/taken-bin"
+cat >"$work/taken-bin/docker" <<'SH'
+#!/bin/sh
+case "$*" in
+    "ps --all"*"label=com.docker.compose.project=demo "*) echo /srv/other ;;
+    "volume inspect"*) exit 1 ;;
+esac
+SH
+chmod +x "$work/taken-bin/docker"
+status=0
+(cd "$dir" && env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u TERM -u COMPOSE_PROJECT_NAME GITHUB_TOKEN= \
+    PATH="$work/taken-bin:$PATH" make _install) >"$OUT" 2>&1 || status=$?
+check "the run stops" test "$status" -ne 0
+check "the message names the project" grep -qF -- "project name demo " "$OUT"
+
 exit "$fail"
