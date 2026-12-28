@@ -1,10 +1,10 @@
 # webtrees with Portainer
 
-Portainer can run webtrees as a stack straight from this Git repository. This was tried with Portainer Community Edition.
+Portainer can run webtrees as a stack straight from this Git repository. In Portainer Community Edition the stack works with its own database and with a database in another stack.
 
 ## Create the stack
 
-1. Open **Stacks** and choose **Add stack**.
+1. Open **Stacks** and choose **Add stack**. Give the stack a name that no earlier installation on this Portainer used, because a new stack with that name takes over the old database volume. If an old installation uses the database that the new stack shall use, stop it first.
 2. As build method choose **Repository**.
 3. Fill in these fields:
 
@@ -27,6 +27,8 @@ The stack can use your own MariaDB or MySQL server in place of the `db` containe
 |---|---|---|
 | In another stack on the same machine, in a Docker network with the same name as its container | `compose.external.yaml` and `compose.publish.yaml` | That name |
 | Anywhere else, reached by its address | `compose.external-db.yaml` and `compose.publish.yaml` | The address |
+
+With `compose.external.yaml` every container in the Docker network of the database can reach the PHP service of webtrees directly. Use this way only when you trust all of them, otherwise connect by the address of the server.
 
 Leave out `MARIADB_ROOT_PASSWORD`. Set `MARIADB_PASSWORD` to the password of the user on your server, and `MARIADB_DATABASE` and `MARIADB_USER` if they are not `webtrees`. There is no `db` container, so save and restore the database with the tools of your server, not with the steps below.
 
@@ -63,23 +65,31 @@ These variables are optional:
 
 The `WT_ADMIN` variables only create the first administrator. Changing them later does not change that account.
 
+After you signed in for the first time, delete `WT_ADMIN_PASSWORD` from the environment variables of the stack and redeploy the stack. The account stays, and webtrees starts without the password. The other `WT_ADMIN` variables can stay.
+
 ## A reverse proxy with HTTPS
 
-webtrees itself speaks plain HTTP on the port above. For HTTPS you need a reverse proxy in front of it. Set `WEBTREES_BASE_URL` to the public address.
+webtrees itself speaks plain HTTP on the port above. For HTTPS you need a reverse proxy in front of it. When the proxy does HTTPS, make sure that the plain port cannot be reached from outside. Set `WEBTREES_BASE_URL` to the public address.
 
 The redirect from HTTP to HTTPS is off in this stack. You can turn it on with `ENFORCE_HTTPS` set to `TRUE`, but only when such a proxy is in front. If the browser then reports too many redirects, set `NGINX_TRUSTED_PROXIES` to the network of your proxy, for example `10.42.0.0/16`. See [HTTPS trust gate](customizing.md#https-trust-gate).
 
 ## Update
 
+An update does not save anything by itself ([issue 426](https://github.com/magicsunday/webtrees-docker/issues/426)). Save these first:
+
+- The folder in `WEBTREES_DATA_DIR`
+- The folder in `WEBTREES_MODULES_DIR`
+- The environment variables of the stack
+- The database
+
 With your own database server, save the database there and continue with step 3.
 
-An update does not save the database by itself ([issue 426](https://github.com/magicsunday/webtrees-docker/issues/426)). Save it first.
-
 1. Open the console of the `db` container with `/bin/bash`.
-2. Run these two lines. Wait for the message `Backup saved`. Without that message there is no new backup, so do not update.
+2. Run these lines. Wait for the message `Backup saved`. Without that message there is no new backup, so do not update.
 
 ```bash
 set -o pipefail
+umask 077
 MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb-dump -uroot --single-transaction --no-tablespaces "$MARIADB_DATABASE" | gzip > /var/lib/mysql/before-update.sql.gz.part && mv /var/lib/mysql/before-update.sql.gz.part /var/lib/mysql/before-update.sql.gz && echo "Backup saved"
 ```
 
@@ -87,20 +97,22 @@ MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb-dump -uroot --single-transaction --no
 
 The backup file lies in the volume of the database. It is lost when that volume is removed. The next backup replaces it.
 
-Also save these:
-
-- The folder in `WEBTREES_DATA_DIR`
-- The folder in `WEBTREES_MODULES_DIR`
-- The environment variables of the stack
-
 ## Restore the database
 
-Open the console of the `db` container with `/bin/bash` and run these lines:
+The restore removes the database and builds it again from the backup, so tables that a newer webtrees added do not stay. The first command checks the backup file. When the file is missing or broken, the database stays as it is.
+
+1. Stop the `nginx` and `phpfpm` containers of the stack in Portainer.
+2. Open the console of the `db` container with `/bin/bash` and run these lines:
 
 ```bash
 set -o pipefail
 export MYSQL_PWD="$MARIADB_ROOT_PASSWORD"
-gunzip -c /var/lib/mysql/before-update.sql.gz | mariadb -uroot "$MARIADB_DATABASE" && echo "Backup restored"
+gunzip -t /var/lib/mysql/before-update.sql.gz &&
+    mariadb -uroot -e "DROP DATABASE IF EXISTS \`$MARIADB_DATABASE\`; CREATE DATABASE \`$MARIADB_DATABASE\`" &&
+    gunzip -c /var/lib/mysql/before-update.sql.gz | mariadb -uroot "$MARIADB_DATABASE" &&
+    echo "Backup restored"
 ```
+
+3. Wait for the message `Backup restored`, then start the two containers again. Without that message do not start them.
 
 This brings back the database only. It does not bring back an older version of webtrees.
