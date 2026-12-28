@@ -108,6 +108,15 @@ database=(MARIADB_PASSWORD=made-up MARIADB_ROOT_PASSWORD=made-up)
 external=(MARIADB_HOST=192.0.2.7 MARIADB_PASSWORD=made-up)
 domain=(DOMAIN=tree.example.org)
 
+installation "the client for an external database" compose.yaml:compose.external-db.yaml:compose.publish.yaml \
+    "${external[@]}" COMPOSE_PROFILES=tools WEBTREES_DATA_DIR=/srv/data
+check "the client gets the address and the password" '
+    .services["db-client"].environment | .MARIADB_HOST == "192.0.2.7" and .MARIADB_PORT == "3306" and .MYSQL_PWD == "made-up"'
+check "the client can read the TLS files in the data folder" '
+    .services["db-client"].volumes | length == 1
+        and (.[0] | .source == "/srv/data" and .target == "/data" and .read_only)'
+run_checks
+
 for access in publish traefik; do
     installation "MariaDB, $access" "compose.yaml:compose.mariadb.yaml:compose.$access.yaml" \
         "${database[@]}" "${domain[@]}"

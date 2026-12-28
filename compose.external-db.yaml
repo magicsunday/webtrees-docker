@@ -53,3 +53,6 @@ services:
             - MARIADB_DATABASE=${MARIADB_DATABASE:-webtrees}
             - MARIADB_USER=${MARIADB_USER:-webtrees}
             - MYSQL_PWD=${MARIADB_PASSWORD}
+        volumes:
+            # For the TLS files that config.ini.php names.
+            - ${WEBTREES_DATA_DIR:-./data}:/data:ro

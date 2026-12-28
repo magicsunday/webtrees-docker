@@ -71,7 +71,7 @@ in_database() {
     if [[ "$database" == db ]]; then
         docker compose exec -T db sh -c "$1" sh "${@:2}"
     else
-        docker compose run --rm --no-deps -T db-client sh -c "$1" sh "${@:2}"
+        docker compose run --rm --no-deps -T --env "TLS_OPTIONS=$tls_options" db-client sh -c "$1" sh "${@:2}"
     fi
 }
 
@@ -86,7 +86,7 @@ readonly CONNECT='
     restored=${2:-}
     export MYSQL_PWD="${MARIADB_PASSWORD:-${MYSQL_PWD:-}}"
     set -- --user="$MARIADB_USER" --default-character-set=utf8mb4
-    [ -z "${MARIADB_HOST:-}" ] || set -- "$@" --host="$MARIADB_HOST" --port="$MARIADB_PORT"
+    [ -z "${MARIADB_HOST:-}" ] || set -- "$@" --host="$MARIADB_HOST" --port="$MARIADB_PORT" ${TLS_OPTIONS:-}
     lower=$(mariadb "$@" --batch --skip-column-names --execute="SELECT @@lower_case_table_names")
     [ "$lower" != 1 ] || prefix=$(echo "$prefix" | tr "[:upper:]" "[:lower:]")
     tables=$(mariadb "$@" --batch --skip-column-names "$MARIADB_DATABASE" --execute="
@@ -113,18 +113,36 @@ readonly CONNECT='
 '
 
 # Reads which database the installation uses: "db", "db-client" or "sqlite" in
-# $database, the name of the SQLite file and the prefix of the tables.
+# $database, the name of the SQLite file, the prefix of the tables and the options for
+# the TLS files that webtrees uses with a server of its own.
 read_settings() {
-    local settings services
+    local settings services key cert ca verify
+    tls_options=""
     # shellcheck disable=SC2016 # PHP expands it.
     settings=$(quiet in_phpfpm php -d error_reporting=0 -r '
         $config = parse_ini_file("/var/www/data/config.ini.php") ?: exit(1);
-        echo $config["dbtype"], "\n", $config["dbname"], "\n", $config["tblpfx"], "\n";' </dev/null) \
+        echo $config["dbtype"], "\n", $config["dbname"], "\n", $config["tblpfx"], "\n",
+            $config["dbkey"], "\n", $config["dbcert"], "\n", $config["dbca"], "\n", (int) (bool) $config["dbverify"], "\n";' </dev/null) \
         || fail "webtrees is not set up yet, data/config.ini.php is missing or broken."
-    { read -r database && read -r sqlite_name && read -r prefix; } <<<"$settings"
+    {
+        read -r database && read -r sqlite_name && read -r prefix
+        read -r key && read -r cert && read -r ca && read -r verify
+    } <<<"$settings"
 
     [[ "$prefix" =~ ^[A-Za-z0-9_]*$ && "$sqlite_name" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] \
         || fail "data/config.ini.php holds an unusual table prefix or database name."
+    # As in webtrees, only all of them together count.
+    if [[ -n "$key" && -n "$cert" && -n "$ca" ]]; then
+        [[ "$key/$cert/$ca" =~ ^[A-Za-z0-9_./-]+$ ]] \
+            || fail "data/config.ini.php holds an unusual file name in dbkey, dbcert or dbca."
+        tls_options="--ssl-key=/data/$key --ssl-cert=/data/$cert"
+        # The client checks the certificate of the server whenever it gets the authority.
+        if [[ "$verify" == 1 ]]; then
+            tls_options+=" --ssl-ca=/data/$ca --ssl-verify-server-cert"
+        else
+            tls_options+=" --skip-ssl-verify-server-cert"
+        fi
+    fi
 
     if [[ "$database" != sqlite ]]; then
         services=$(docker compose --profile tools config --services </dev/null)

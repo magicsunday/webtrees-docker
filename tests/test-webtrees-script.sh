@@ -37,7 +37,7 @@ echo "$call" >> /tmp/calls
 [[ -z "${COMPOSE_FILE:-}${WEBTREES_TAG:-}" ]] || { echo "made-up other installation" >&2; exit 1; }
 [[ -z "${FAIL_ON:-}" || "$call" != *"$FAIL_ON"* ]] || { echo "made-up failure" >&2; exit 1; }
 case "$call" in
-    *parse_ini_file*) printf '%s\n%s\n%s\n' "${KIND:-mysql}" "${NAME:-webtrees}" "${PREFIX:-wt_}" ;;
+    *parse_ini_file*) printf '%s\n%s\n%s\n\n\n\n0\n' "${KIND:-mysql}" "${NAME:-webtrees}" "${PREFIX:-wt_}" ;;
     *VACUUM*) echo "made-up file" ;;
     *"config --services "*) printf 'phpfpm\nnginx\n%s\n' "${SERVICE:-db}" ;;
     *"config --images "*) printf 'nginx:1\nwebtrees:%s\n' "${CONFIGURED:-2.2}" ;;
@@ -110,7 +110,7 @@ check "a stopped database is started" run RUNNING= backup
 check "it is started as it is" called "up --detach --wait --no-recreate db"
 check "it is stopped again" called "compose stop db"
 check "an external server is saved" run SERVICE=db-client backup --database-only
-check "its programs run in a container of their own" called "run --rm --no-deps -T db-client"
+check "its programs run in a container of their own" called "run --rm --no-deps -T --env TLS_OPTIONS= db-client"
 
 installation
 run backup --database-only
@@ -326,10 +326,18 @@ cat > /stand-in/docker <<'DOCKER'
 #!/bin/bash
 echo "$*" >> /tmp/calls
 case "$*" in
-    *parse_ini_file*) printf 'mysql\nwebtrees\n%s\n' "${PREFIX:-wt_}" ;;
-    *"config --services"* | *"ps --services"*) echo db ;;
+    *parse_ini_file*) printf 'mysql\nwebtrees\n%s\n%s\n%s\n%s\n%s\n' "${PREFIX:-wt_}" "${KEY:-}" "${CERT:-}" "${CA:-}" "${VERIFY:-0}" ;;
+    *"config --services"* | *"ps --services"*) echo "${SERVICE:-db}" ;;
     # The container of the database has settings of its own.
     "compose exec -T db "*) MARIADB_DATABASE=webtrees MARIADB_USER=webtrees MARIADB_PASSWORD=made-up exec "${@:5}" ;;
+    "compose run "*" db-client "*)
+        export MARIADB_HOST=127.0.0.1 MARIADB_PORT=3307 MARIADB_DATABASE=webtrees MARIADB_USER=remote MYSQL_PWD=made-up
+        while [[ "$1" != db-client ]]; do
+            [[ "$1" != --env ]] || export "${2?}"
+            shift
+        done
+        exec "${@:2}"
+        ;;
 esac
 DOCKER
 chmod +x /stand-in/docker
@@ -381,6 +389,44 @@ check "the message names the table" grep -q wt_anna_site_setting /tmp/out
 check "a restore is refused" refused restore "$saved" --yes --skip-backup
 check "webtrees is not stopped for the other tables" bash -c "! grep -q 'compose stop' /tmp/calls"
 check "the tables of the other webtrees stay" test -n "$(sql "SHOW TABLES LIKE 'wt_anna_site_setting'")"
+
+# An own server that asks for a certificate, on a port of its own.
+sql "DROP TABLE wt_anna_site_setting"
+kill %1
+wait %1
+mkdir /data
+cd /data || exit 1
+for name in ca other; do
+    openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=$name" -keyout "$name.key" -out "$name.pem" 2>/dev/null
+done
+for name in server client; do
+    openssl req -newkey rsa:2048 -nodes -subj "/CN=$name" -keyout "$name.key" -out "$name.csr" 2>/dev/null
+    openssl x509 -req -in "$name.csr" -CA ca.pem -CAkey ca.key -CAcreateserial -days 2 \
+        -extfile <(echo "subjectAltName=IP:127.0.0.1") -out "$name.pem" 2>/dev/null
+done
+chmod 644 ./*
+cd /site || exit 1
+rm -rf backup
+start_server --port=3307 --ssl-ca=/data/ca.pem --ssl-cert=/data/server.pem --ssl-key=/data/server.key
+MYSQL_PWD=made-up mariadb --user=root --execute="
+    CREATE USER remote@'%' IDENTIFIED BY 'made-up' REQUIRE X509; GRANT ALL ON webtrees.* TO remote@'%'"
+export SERVICE=db-client KEY=client.key CERT=client.pem CA=ca.pem VERIFY=1
+check "own server: a backup shows the certificate of webtrees" ./webtrees backup --database-only
+saved=$(echo backup/*)
+sql "UPDATE wt_site_setting SET v = 9"
+check "own server: a restore as well" ./webtrees restore "$saved" --yes --skip-backup
+check "own server: the table is back" test "$(sql "SELECT v FROM wt_site_setting")" = 3
+sleep 1
+export CA=other.pem
+check "own server: a certificate of another authority is refused" refused backup --database-only
+check "own server: the message says so" grep -qi "certificate" /tmp/out
+export VERIFY=0
+sleep 1
+check "own server: without the check it is taken" ./webtrees backup --database-only
+export CERT="made up.pem"
+check "own server: a file name with a space is refused" refused backup --database-only
+check "own server: the message names the settings" grep -q "dbkey, dbcert or dbca" /tmp/out
+unset SERVICE KEY CERT CA VERIFY
 
 kill %1
 wait %1

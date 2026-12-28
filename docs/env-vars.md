@@ -58,6 +58,7 @@ yourself, the setup keeps them. `dbkey`, `dbcert` and `dbca` are names of
 files in `data/`, and `dbverify="1"` also checks the certificate of the
 server. **webtrees encrypts only when `dbkey`, `dbcert` and `dbca` are all
 set.** Otherwise it connects without encryption and does not report it.
+`./webtrees` uses the same files for the backup, the restore and the update.
 
 With an external database the health check of phpfpm reads
 `MARIADB_HOST` and `MARIADB_PORT` as well until `config.ini.php` exists.
