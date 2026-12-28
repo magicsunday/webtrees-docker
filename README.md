@@ -78,11 +78,11 @@ All settings stand in the file `.env`. Change a line and run `docker compose up 
 | What you want | Line in `.env` |
 |---|---|
 | Another port | `APP_PORT=8080`. If there is a line `WEBTREES_BASE_URL`, change the port in it as well |
-| Larger uploads | `PHP_UPLOAD_MAX_FILESIZE=256M` and `PHP_POST_MAX_SIZE=256M` |
+| Larger uploads | `PHP_UPLOAD_MAX_FILESIZE=256M` and `PHP_POST_MAX_SIZE=256M`. The web server accepts no more than that |
 | More memory for a large tree | `PHP_MEMORY_LIMIT=512M` |
 | Readable addresses such as `/tree/smith` | `WEBTREES_REWRITE_URLS=1` and the address of the site, for example `WEBTREES_BASE_URL=http://192.168.1.10:28080`. With a line `DOMAIN` leave `WEBTREES_BASE_URL` out |
 | Stay on webtrees 2.1 | `WEBTREES_TAG=2.1`, before the first start |
-| Exactly one version | `WEBTREES_TAG=2.2.7-php8.5` |
+| Exactly one version | `WEBTREES_TAG=<webtrees version>-php<PHP version>` with a pair from [`dev/versions.json`](dev/versions.json) |
 | webtrees without the additional charts | `WEBTREES_IMAGE=ghcr.io/magicsunday/webtrees-php` |
 | Sending mails | The lines `WT_SMTP_…` in [docs/env-vars.md](docs/env-vars.md) |
 
@@ -107,7 +107,7 @@ The template for Portainer is described in [docs/portainer.md](docs/portainer.md
 
 ## Help
 
-- **The port is in use.** Run the installer again with another port: `curl … | bash -s -- --port 8090`. Nothing was written before.
+- **The port is in use.** Run the installer again with another port: `curl -fsSL https://raw.githubusercontent.com/magicsunday/webtrees-docker/main/install | bash -s -- --port 8090`. Nothing was written before.
 - **"You may not use Docker".** Use `sudo bash` in the command. On Linux you can also add your user to the group with `sudo usermod -aG docker "$USER"`, then sign out and in again.
 - **The installation broke off.** Run the same command again in the same folder. It keeps the settings and goes on. If it stops with a table that `already exists`, the break came while webtrees created its tables, and it needs an empty database. Only for an installation that never ran: `docker compose down --volumes` removes the database of the installation, with SQLite also delete `data/*.sqlite`. On a database server of your own, empty the new database yourself, because it can hold tables of others. Then run the installer again.
 - **The password of the administrator is lost.** See [When things go wrong](docs/customizing.md#when-things-go-wrong).

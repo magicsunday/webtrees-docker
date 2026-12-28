@@ -28,6 +28,8 @@ Do not use the upgrade wizard in the control panel of webtrees. The code comes f
 
 The images of the old version take up space. Remove a folder in `backup/` that you do not need any more, and the next update removes its images.
 
+Several installations on one computer share the images of a version. After you brought one of them back to an older version, run `./webtrees update` in the others before you start them anew.
+
 ## Which version you get
 
 The line `WEBTREES_TAG` in `.env` decides it.
@@ -36,7 +38,7 @@ The line `WEBTREES_TAG` in `.env` decides it.
 |---|---|
 | `2.2` | The newest webtrees 2.2, the default |
 | `2.1` | The newest webtrees 2.1 |
-| `2.2.7-php8.5` | Exactly this version of webtrees with this version of PHP. An update then changes nothing until you change the line |
+| `<webtrees version>-php<PHP version>` | Exactly this version of webtrees with this version of PHP. An update then loads only newer images of the web server and the database until you change the line |
 
 [`dev/versions.json`](../dev/versions.json) lists the versions of webtrees and PHP that are built.
 

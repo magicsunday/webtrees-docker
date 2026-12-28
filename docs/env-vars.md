@@ -108,7 +108,7 @@ container start, so they do not carry the first-boot tag.
 |---|---|---|---|
 | `WEBTREES_VERSION` | image build-arg, no runtime fallback | `compose.development.yaml`, `Dockerfile`, `rootfs/docker-entrypoint.sh` | Pins the webtrees release the image bundles. The entrypoint also reads it when one volume holds code and data. |
 | `WEBTREES_IMAGE` | `ghcr.io/magicsunday/webtrees-php-full` | `compose.yaml` | The image of php-fpm. The name without `-full` has webtrees without the charts. |
-| `WEBTREES_TAG` | `2.2` | `compose.yaml` | The release line, `2.2` or `2.1`. A single release has the PHP version in its tag, for example `2.2.7-php8.5`. |
+| `WEBTREES_TAG` | `2.2` | `compose.yaml` | The release line, `2.2` or `2.1`. A single release has the PHP version in its tag, in the form `<webtrees version>-php<PHP version>`. `dev/versions.json` lists the pairs. |
 | `WEBTREES_DATA_DIR` | `./data` | `compose.yaml` | Folder of the host for the data of webtrees: configuration, pictures and a SQLite database. |
 | `WEBTREES_MODULES_DIR` | `./modules` | `compose.yaml` | Folder of the host for own modules. |
 | `WEBTREES_MEDIA_DIR` | none, required with the overlay | `compose.media.yaml` | Folder of the host for the pictures, in place of `media` in the data folder. It has to exist. |
@@ -118,7 +118,7 @@ container start, so they do not carry the first-boot tag.
 | `DOCKER_SERVER` | `ghcr.io/magicsunday` | `compose.development.yaml` | Registry namespace of the images that the development setup builds. |
 | `ENVIRONMENT` | entrypoint defaults to `production` if unset | `compose.yaml`, `rootfs/docker-entrypoint.sh` | Selects the PHP ini bundle (`development` / `production`). |
 | `ENFORCE_HTTPS` | `TRUE` with `compose.traefik.yaml`, otherwise `FALSE` | `compose.yaml`, `compose.publish.yaml`, `compose.traefik.yaml`, `rootfs/etc/nginx/...` | `TRUE` in any spelling enables the nginx HTTP→HTTPS redirect, any other value switches it off. See `docs/customizing.md` → *HTTPS trust gate* for which proxies are allowed to flip the redirect off via `X-Forwarded-Proto`. |
-| `DOMAIN` | none, required with the overlay unless `DEV_DOMAIN` is set | `compose.traefik.yaml` | Address of the site behind Traefik, without `https://`. |
+| `DOMAIN` | none, needed with the overlay unless `DEV_DOMAIN` is set | `compose.traefik.yaml` | Address of the site behind Traefik, without `https://`. |
 | `TRAEFIK_CERTRESOLVER` | none | `compose.traefik.yaml` | Name of the certificate resolver of Traefik that gets the certificate. Without it Traefik takes a certificate from its files. |
 | `TRAEFIK_NETWORK` | `traefik` | `compose.traefik.yaml`, `compose.development.yaml` | Name of the Docker network of Traefik. |
 | `NGINX_TRUSTED_PROXIES` | `192.168.0.0/16` with `compose.traefik.yaml`, otherwise empty (only the baked default CIDRs are trusted) | `compose.yaml`, `compose.traefik.yaml`, `rootfs/docker-entrypoint.d/35-trust-proxy-extra.sh`, `rootfs/etc/nginx/includes/trust-proxy-extra.conf` | Comma-separated CIDR list extending the X-Forwarded-Proto trust gate; the entrypoint rewrites `trust-proxy-extra.conf` on every container start. Wildcards (`*/0`) and characters outside the CIDR alphabet are refused. See `docs/customizing.md` → *HTTPS trust gate*. |
@@ -169,7 +169,7 @@ container start, so they do not carry the first-boot tag.
 | `DEV_DOMAIN` | none | `compose.traefik.yaml` (when `DOMAIN` is unset), `compose.development.yaml`, `scripts/configuration`, `Make/application.mk` (display), `Make/docker.mk` (PROJECT_URL substitution) | Host name of the development setup, also its `base_url`. |
 | `LOCAL_USER_ID` | none | `compose.yaml`, `rootfs/docker-entrypoint.sh` (UID remap on bind-mounts), `rootfs/opt/user-entrypoint.sh` (buildbox user creation), buildbox scripts | Operator UID. Remap fires whenever this is set. `install` writes the id of the user who runs it. |
 | `LOCAL_USER_NAME` | none | `rootfs/opt/user-entrypoint.sh` (buildbox `useradd`), `Make/application.mk` (display) | Operator username. Buildbox-only. |
-| `LOCAL_GROUP_ID` | `82` | `compose.yaml`, `rootfs/docker-entrypoint.sh`, `rootfs/opt/user-entrypoint.sh`, buildbox scripts | Operator GID, paired with `LOCAL_USER_ID`. Any id above 0 works, also one that a group of the image has already, such as `100`. |
+| `LOCAL_GROUP_ID` | `82` | `compose.yaml`, `rootfs/docker-entrypoint.sh`, `rootfs/opt/user-entrypoint.sh`, buildbox scripts | Operator GID, paired with `LOCAL_USER_ID`. Any id from 1 to 4294967294 works, also one that a group of the image has already, such as `100`. |
 | `LOCAL_GROUP_NAME` | `www-data` | `rootfs/opt/user-entrypoint.sh` (buildbox `groupadd`), `scripts/build/update-languages.sh` (setfacl), `Make/application.mk` (display) | Operator group name. Buildbox-only. |
 | `USE_EXISTING_DB` | unset → scripts treat as `1` | `scripts/build/install-application.sh` | Dev-mode toggle: assume an already-initialised DB, write `config.ini.php` from `.env`. |
 | `WORK_DIR` | `$PWD` host-side | `compose.development.yaml`, `installer/webtrees_installer/*`, `install` launcher, `.github/workflows/build.yml` | Host cwd used as the bind-mount source. |

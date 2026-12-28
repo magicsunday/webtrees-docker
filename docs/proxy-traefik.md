@@ -31,17 +31,18 @@ If the network of your Traefik has another name, add it before:
 TRAEFIK_NETWORK=proxy
 ```
 
-The installer then takes `compose.traefik.yaml` in place of `compose.publish.yaml`. webtrees opens no port of its own, and `http` leads to `https`.
+The installer then takes `compose.traefik.yaml` in place of `compose.publish.yaml`. webtrees opens no port of its own. It answers at the `websecure` entry point of Traefik, so `http` leads to `https` only when your Traefik redirects it.
 
 ## An installation that has a port already
 
-Add the domain and the resolver to `.env` and replace `compose.publish.yaml` in the line `COMPOSE_FILE`:
+Add the domain and the resolver to `.env`:
 
 ```dotenv
 DOMAIN=tree.example.org
 TRAEFIK_CERTRESOLVER=letsencrypt
-COMPOSE_FILE=compose.yaml:compose.mariadb.yaml:compose.traefik.yaml:compose.override.yaml
 ```
+
+Then change one name in the line `COMPOSE_FILE`: `compose.publish.yaml` becomes `compose.traefik.yaml`. Leave all other names as they are. They stand for your database and your own folder for pictures.
 
 Remove a line `WEBTREES_BASE_URL` with the former address, because webtrees would go on using it for its links. Then run `docker compose up -d --wait`.
 
@@ -53,7 +54,7 @@ The router has the name of the project, which is the name of the folder. Two ins
 
 ### TLS error on the first visit
 
-Traefik gets the certificate when the router appears, which takes up to a minute. If the error stays, look for `unable to obtain ACME certificate` in the messages of Traefik:
+Traefik asks for the certificate when the router appears, so the first visit can come too early. If the error stays, look for `unable to obtain ACME certificate` in the messages of Traefik:
 
 ```bash
 docker logs traefik 2>&1 | grep -i -E 'acme|certificate'

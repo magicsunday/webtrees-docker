@@ -225,7 +225,7 @@ published earlier contains. The job runs on the default branch, on its schedule
 and by hand, but not on a pull request. Run one cell locally with:
 
 ```bash
-./scripts/workflow/audit-bundled-packages.sh core 2.2.7 8.5
+./scripts/workflow/audit-bundled-packages.sh core <webtrees version> <PHP version>
 ```
 
 Each manifest of `setup/` ignores the advisories of the packages that webtrees
@@ -354,7 +354,9 @@ files of `setup/`. Repeat them when a patch fails, when `make install` refuses
 because `setup/` can have changed since.
 
 1. Update your checkout. If your `.env` sets `WEBTREES_VERSION`, set it to the
-   release of your webtrees line in `dev/versions.json`. Then run `make build`.
+   release of your webtrees line in `dev/versions.json`. If `COMPOSE_FILE` in
+   your `.env` names neither `compose.external.yaml` nor `compose.mariadb.yaml`,
+   add `compose.mariadb.yaml` after `compose.yaml`. Then run `make build`.
 2. Move everything except `README.md` from
    `app/vendor/fisharebest/webtrees/modules_v4` to a directory outside of
    `app/vendor/`.

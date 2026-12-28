@@ -99,8 +99,9 @@ server {
 The `X-Forwarded-Proto: https` header tells the in-container nginx to
 skip its enforce-https 301 redirect — but only when the source IP
 falls inside the trust gate's accepted CIDR set. A host proxy
-reaching webtrees via `127.0.0.1:<APP_PORT>` is in the set whichever
-Docker `userland-proxy` mode is active: with `userland-proxy=true`
+reaching webtrees via `127.0.0.1:<APP_PORT>` is in the set when the
+Docker network of webtrees lies in `172.16.0.0/12`, whichever
+`userland-proxy` mode is active: with `userland-proxy=true`
 (the dockerd binary default), the userspace `docker-proxy` SNATs
 the source to the bridge gateway (e.g. `172.17.0.1`); with
 `userland-proxy=false`, iptables DNAT preserves the source as the

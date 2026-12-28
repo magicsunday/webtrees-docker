@@ -16,7 +16,7 @@ All four stack images live on GHCR (the tooling image `webtrees-docker-module-ba
 | `ghcr.io/magicsunday/webtrees-installer` | The wizard of the development setup. Not used by a DIY stack. |
 
 Tag shape: `<webtrees-version>-php<php-version>` for the two php
-images (e.g. `2.2.7-php8.3`), plain semver for nginx
+images, plain semver for nginx
 (e.g. `1.30-r1`), `latest` available on all four. The full matrix
 lives in [`dev/versions.json`](../dev/versions.json); every
 pair in it has a tag.
@@ -146,8 +146,8 @@ directly. Drop the header only if `ENFORCE_HTTPS` is `FALSE`.
 ## Trusted-proxy / X-Forwarded-* handling
 
 The nginx image carries a `geo` map that decides which client's
-`X-Forwarded-Proto` header is trusted. By default no upstream is
-trusted, so direct-publish stacks work out of the box.
+`X-Forwarded-Proto` header is trusted. By default it trusts the host
+itself and the networks in `172.16.0.0/12`, which Docker uses first.
 
 Behind a reverse proxy / load balancer, set
 `NGINX_TRUSTED_PROXIES=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16` (or
@@ -232,13 +232,13 @@ services:
             start_period: 10s
 
     phpfpm:
-        image: ghcr.io/magicsunday/webtrees-php:2.2.7-php8.3
+        image: ghcr.io/magicsunday/webtrees-php:<webtrees version>-php<PHP version>
         depends_on:
             db:
                 condition: service_healthy
         restart: unless-stopped
         environment:
-            WEBTREES_VERSION: "2.2.7"
+            WEBTREES_VERSION: "<webtrees version>"
             WEBTREES_AUTO_SEED: "true"
             MARIADB_HOST: db
             MARIADB_USER: webtrees
@@ -303,7 +303,7 @@ map to the variables in [`env-vars.md`](env-vars.md).
 
 ## Cross-references
 
-- [`env-vars.md`](env-vars.md) — authoritative env-var inventory.
-- [`byod.md`](byod.md) — own database and own folders with the installer.
-- [`https-certs.md`](https-certs.md) — TLS / trusted-proxy details.
-- [`../README.md`](../README.md) — installation with the installer.
+- [`env-vars.md`](env-vars.md), authoritative env-var inventory.
+- [`byod.md`](byod.md), own database and own folders with the installer.
+- [`https-certs.md`](https-certs.md), TLS / trusted-proxy details.
+- [`../README.md`](../README.md), installation with the installer.

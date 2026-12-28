@@ -317,8 +317,8 @@ lockstep and entrypoint checks. Open a PR.
        ```
 
     4. `README.md` and [`upgrade.md`](upgrade.md): run
-       `python3 scripts/rewrite-readme-badges.py` for the badges and add
-       the minor to the table of the webtrees lines by hand.
+       `python3 scripts/rewrite-readme-badges.py` for the badges. Read
+       whether the text of both files names PHP versions.
 
     Run `make ci-test` and build the images with the new minor on your
     machine:

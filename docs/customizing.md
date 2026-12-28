@@ -38,7 +38,7 @@ Unpack a module into the folder `modules/`, so that `modules/<name>/module.php` 
 docker compose restart phpfpm
 ```
 
-Then turn the module on in the control panel of webtrees. A backup contains the folder.
+webtrees turns a new module on by itself. The control panel can turn it off. A backup contains the folder.
 
 The standard image brings charts of its own. A copy of such a chart in `modules/` replaces the one of the image, so you can run a newer version.
 
@@ -72,7 +72,7 @@ The command checks the backup, asks once and saves the present database. Then it
 
 If the present database is broken and cannot be saved, add `--skip-backup`.
 
-To move to another computer, install webtrees there in an empty folder. If the `.env` of the old installation has a line `WEBTREES_TABLE_PREFIX`, write the same one into the new `.env` before. If it has a line `WEBTREES_BASE_URL` or `DOMAIN`, give the new `.env` one of the two with the new address, because the backup brings the former address along. Then copy the folder of the backup into its `backup/` and restore it. Take over lines that you need from the file `env` of the backup, but keep the new `MARIADB_PASSWORD` and `MARIADB_ROOT_PASSWORD`. The backup has to come from the same kind of database, SQLite or MariaDB, and from the same or an earlier version of webtrees.
+To move to another computer, make a full backup with `./webtrees backup`. The backup of an update is not enough, because it holds the database only and needs the images of this computer. Then install webtrees on the other one in an empty folder. If the `.env` of the old installation has a line `WEBTREES_TABLE_PREFIX`, write the same one into the new `.env` before. If it has a line `WEBTREES_BASE_URL` or `DOMAIN`, give the new `.env` one of the two with the new address, because the backup brings the former address along. Then copy the folder of the backup into its `backup/` and restore it. Take over lines that you need from the file `env` of the backup, but keep the new `MARIADB_PASSWORD` and `MARIADB_ROOT_PASSWORD`. The backup has to come from the same kind of database, SQLite or MariaDB, and from the same or an earlier version of webtrees.
 
 ### Every night
 
@@ -86,7 +86,7 @@ On a NAS use its task scheduler for the same command.
 
 ## HTTPS
 
-`ENFORCE_HTTPS=TRUE` in `.env` lets nginx send visitors from `http` to `https`. It is on with a line `DOMAIN` and off otherwise. nginx has no certificate of its own, so turn it on only when a reverse proxy in front of webtrees does the encryption, see [`https-certs.md`](https-certs.md). `TRUE` in capital letters is the only value that turns it on.
+`ENFORCE_HTTPS=TRUE` in `.env` lets nginx send visitors from `http` to `https`. It is on with a line `DOMAIN` and off otherwise. nginx has no certificate of its own, so turn it on only when a reverse proxy in front of webtrees does the encryption, see [`https-certs.md`](https-certs.md). Only `TRUE` turns it on, in capital or small letters.
 
 ## HTTPS trust gate
 
