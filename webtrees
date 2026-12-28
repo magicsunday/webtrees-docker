@@ -395,7 +395,7 @@ restore_files() {
         # that is read-only keeps its files, too.
         set --
         own=$(mktemp)
-        while read -r _ _ _ _ mount options _; do
+        while read -r _ _ _ _ mount options _ <&3; do
             case "$mount" in
                 "$directory" | /var/www/data/media | "$directory"/*) ;;
                 *) continue ;;
@@ -413,7 +413,7 @@ restore_files() {
                         || echo "$(stat -c "%u:%g %a" "$mount") $mount" >>"$own"
                     ;;
             esac
-        done </proc/self/mountinfo
+        done 3</proc/self/mountinfo
         names=$(mktemp)
         TAR_OPTIONS=--quoting-style=literal tar -xvf - "$@" >"$names"
         set --

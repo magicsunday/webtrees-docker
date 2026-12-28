@@ -318,6 +318,49 @@ check "the message names .env" says ".env is missing"
 exit "$fail"
 CHECKS
 
+# A folder for pictures that is read-only itself.
+docker run --rm -i --network none \
+    -v "$repo/webtrees:/webtrees:ro" \
+    -v "$repo/tests/lib/check.sh:/check.sh:ro" \
+    -v /var/www/data -v /var/www/modules \
+    --mount "type=volume,destination=/var/www/data/media,readonly" \
+    "$CI_IMAGE_BASH_MACOS" bash -s <<'CHECKS' || status=1
+set -o nounset
+# shellcheck source=/dev/null
+source /check.sh
+mkdir -p /stand-in /site/backup/one /archived
+cat > /stand-in/docker <<'DOCKER'
+#!/usr/local/bin/bash
+echo "$*" >> /tmp/calls
+case "$*" in
+    *parse_ini_file*) printf 'mysql\nwebtrees\nwt_\n\n\n\n0\n' ;;
+    *"config --services"* | *"ps --services"*) echo db ;;
+    *"DROP TABLE"*) cat > /dev/null ;;
+    *"tar -xvf -"*)
+        while [[ "$1" != -c ]]; do shift; done
+        sh "$@"
+        ;;
+esac
+DOCKER
+chmod +x /stand-in/docker
+PATH="/stand-in:$PATH"
+cd /site || exit 1
+cp /webtrees webtrees
+chmod +x webtrees
+touch .env
+# More than a pipe holds.
+head -c 3000000 /dev/urandom > /archived/file.jpg
+for name in data media modules; do tar -C /archived -czf "backup/one/$name.tar.gz" .; done
+printf 'CREATE TABLE `wt_user` (\n-- Dump completed on 2026-01-01\n' | gzip > backup/one/database.sql.gz
+check "a restore passes a read-only folder for pictures" bash -c "./webtrees restore one --yes --skip-backup > /tmp/out 2>&1"
+check "the message names the folder" grep -q "/var/www/data/media is mounted read-only" /tmp/out
+check "the folder stays empty" test -z "$(ls -A /var/www/data/media)"
+check "the modules are back" test -s /var/www/modules/file.jpg
+check "webtrees starts" grep -q "up --detach --wait --remove-orphans" /tmp/calls
+
+exit "$fail"
+CHECKS
+
 image=$(sed -n 's/^ *image: *//p' "$repo/compose.mariadb.yaml")
 docker run --rm -i --network none \
     -v "$repo/webtrees:/webtrees:ro" \
