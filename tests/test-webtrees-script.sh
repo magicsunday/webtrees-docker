@@ -151,6 +151,9 @@ check "it is replaced" test "$(cat compose.publish.yaml)" = one
 check "a file that nobody changed has no copy" test ! -e "$(echo compose.yaml.bak-*)"
 check "the setup runs before the start" test "$(grep -oE 'phpfpm true|up --detach --wait --remove-orphans' /tmp/calls | tr '\n' ' ')" \
     = "phpfpm true up --detach --wait --remove-orphans "
+: > /tmp/calls
+check "an update with the backup of the last one still there ends well" run update
+check "the images of that backup stay" never "image rm webtrees-backup:"
 rm -r backup/2*
 echo three > /new/compose.yaml
 check "the next update ends well" run update

@@ -585,6 +585,8 @@ main() {
         backup) hint="The backup is not complete."; backup "$scope" ;;
         restore) restore "$target" "$skip" "$yes" ;;
         update) update ;;
+        # Called by the script of an earlier version and by install, so the names and
+        # arguments have to stay.
         finish-update) finish_update "$target" ;;
         take-files) take_files "$target" ;;
     esac

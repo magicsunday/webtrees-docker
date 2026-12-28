@@ -79,7 +79,7 @@ services:
                 restart: true
         environment:
             - ENFORCE_HTTPS=${ENFORCE_HTTPS:-FALSE}
-            # Networks of a proxy outside the private ranges, see docs/customizing.md
+            # Further networks of a proxy that nginx trusts, see docs/customizing.md
             - NGINX_TRUSTED_PROXIES=${NGINX_TRUSTED_PROXIES:-}
         healthcheck:
             # The login page, because `/` answers 404 until a tree exists. The header

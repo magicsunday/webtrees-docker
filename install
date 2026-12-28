@@ -5,8 +5,8 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/magicsunday/webtrees-docker/main/install | bash
 #
-# The settings stand in the file .env. One that lies in the folder before is kept,
-# and only the missing settings are added.
+# The settings stand in the file .env. The lines of one that lies in the folder before
+# are kept. Missing settings and a port from --port are added at its end.
 #
 # Bash 3.2 has to run this script, because macOS brings no newer one.
 
@@ -52,8 +52,9 @@ at_exit() {
     [[ -z "$created" ]] || rmdir "$PWD" 2>/dev/null || true
 }
 
-# Prints the first address of the list that is no loopback, Docker bridge, VPN
-# (100.64/10) or link-local address.
+# Prints the first IPv4 address of the list outside of loopback, 172.16/12 (most Docker
+# bridges), 100.64/10 (VPN) and link-local. A Docker bridge in 192.168/16 looks like a
+# home network and is not recognized.
 _filter_lan_ipv4() {
     awk -v ips="$1" 'BEGIN {
         n = split(ips, a, " ")
@@ -221,7 +222,8 @@ add() {
     [[ -n "$(setting "$1")" ]] || printf '%s=%s\n' "$1" "$2" >>"$temporary/env"
 }
 
-# Writes the settings. A present file stays as it is, with the missing ones at its end.
+# Writes the settings. The lines of a present file stay, missing settings follow at its
+# end. A port from --port also goes there and wins over an earlier line.
 write_settings() {
     local chain=compose.yaml user=${SUDO_UID:-$(id -u)} group=${SUDO_GID:-$(id -g)}
 

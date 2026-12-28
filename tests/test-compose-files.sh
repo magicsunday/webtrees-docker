@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# Checks what Docker Compose makes of the compose files in every combination that
-# an installation or the development setup uses.
+# Checks what Docker Compose makes of the compose files, for each database with each
+# access and for the chains of the development setup.
 #
 # Usage:
 #   ./tests/test-compose-files.sh
@@ -153,6 +153,19 @@ else
     fail "defaults: Compose accepts the files"
 fi
 
+if merged=$(merge compose.yaml:compose.sqlite.yaml:compose.publish.yaml APP_PORT=8080 \
+    WEBTREES_IMAGE=example.invalid/webtrees WEBTREES_TAG=made-up WEBTREES_TABLE_PREFIX=own_ \
+    WT_SMTP_HOST=mail.example.org LOCAL_USER_ID=1026 LOCAL_GROUP_ID=100); then
+    check "settings: the port arrives" '.services.nginx.ports[0].published == "8080"'
+    check "settings: the image arrives" '.services.phpfpm.image == "example.invalid/webtrees:made-up"'
+    check "settings: prefix, mail server and ids arrive" '
+        .services.phpfpm.environment | .WEBTREES_TABLE_PREFIX == "own_" and .WT_SMTP_HOST == "mail.example.org"
+            and .LOCAL_USER_ID == "1026" and .LOCAL_GROUP_ID == "100"'
+    run_checks
+else
+    fail "settings: Compose accepts the files"
+fi
+
 if merged=$(merge compose.yaml:compose.sqlite.yaml:compose.traefik.yaml "${domain[@]}" TRAEFIK_NETWORK=proxy \
     TRAEFIK_CERTRESOLVER=made-up); then
     check "Traefik: the router takes the resolver for certificates" '
@@ -209,6 +222,8 @@ refused "MariaDB without a root password is refused" "Set MARIADB_ROOT_PASSWORD 
     compose.yaml:compose.mariadb.yaml MARIADB_PASSWORD=made-up
 refused "an external database without a host is refused" "Set MARIADB_HOST in .env" \
     compose.yaml:compose.external-db.yaml MARIADB_PASSWORD=made-up
+refused "an external database without a password is refused" "Set MARIADB_PASSWORD in .env" \
+    compose.yaml:compose.external-db.yaml MARIADB_HOST=192.0.2.7
 
 # The wizard writes external last, a .env can have development last as well.
 development=(PHP_VERSION=8.5 WEBTREES_VERSION=2.2.7 WEBTREES_NGINX_VERSION=1.30-r1

@@ -102,7 +102,9 @@ check "the image is loaded before the port is checked" test "$(grep -oE '^pull|-
 check "webtrees starts" called "compose up --detach --wait"
 first=$(cat .env)
 
+echo "services: {nginx: {}}" > compose.override.yaml
 check "a second run ends well" run --yes
+check "it keeps own changes to the services" grep -q nginx compose.override.yaml
 check "it changes no setting" test "$(cat .env)" = "$first"
 check "it loads no newer image" never "pull"
 check "it creates no other administrator" never WT_ADMIN_USER
@@ -161,9 +163,11 @@ check "the port is" test "$(value APP_PORT)" = 8080
 check "the port is checked" called "-p 8080:80"
 check "the administrator is" grep -q "phpfpm true eva eva@example.org" /tmp/passed
 folder
+check "the highest port is taken" run --port 65535 --yes
+folder
 run --port
 check "an option without its value says so" says "--port needs a value"
-for wrong in "--port" "--port 0" "--port 70000" "--port x" "--edition full" "--mode standalone"; do
+for wrong in "--port" "--port 0" "--port 65536" "--port x" "--edition full" "--mode standalone"; do
     folder
     # shellcheck disable=SC2086 # The words are the arguments.
     check "'$wrong' is refused" refused $wrong
@@ -213,6 +217,10 @@ check "a folder with other files ends well" run --yes
 check "the installation has a folder of its own" test -f webtrees/.env -a ! -e .env
 check "a second run there finds it" run --yes
 check "it loads nothing" never "pull"
+folder
+touch .photo
+check "a hidden file counts as well" run --yes
+check "the installation has its own folder there" test -f webtrees/.env -a ! -e .env
 folder
 mkdir webtrees
 touch webtrees/photo.jpg

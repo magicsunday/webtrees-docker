@@ -386,6 +386,7 @@ COPY rootfs/usr/local/etc/php-fpm.d/*.conf /usr/local/etc/php-fpm.d/
 # Entrypoint
 COPY rootfs/docker-entrypoint.sh /docker-entrypoint.sh
 COPY setup/setup.php /opt/webtrees-setup/setup.php
+# The scripts of existing installations read this path, so it has to stay.
 COPY --from=stack-files / /opt/webtrees-stack/
 # www-data runs the setup script, whatever the rights in the checkout are.
 # `COPY --chmod` would also set the mode of the new directory.
