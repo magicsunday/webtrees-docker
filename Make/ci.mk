@@ -134,6 +134,7 @@ ci-entrypoint: .logo ## Runs the entrypoint and database health check tests.
 	IMAGE="ghcr.io/magicsunday/webtrees-php:$(LATEST_PHP_TAG)"; \
 		./scripts/lib/pull-or-fail.sh "$$IMAGE" && \
 		TEST_IMAGE="$$IMAGE" ./tests/test-entrypoint.sh && \
+		TEST_IMAGE="$$IMAGE" ./tests/test-user-entrypoint.sh && \
 		TEST_IMAGE="$$IMAGE" ./tests/test-code-replacement.sh && \
 		TEST_IMAGE="$$IMAGE" ./tests/test-start-setup.sh && \
 		TEST_IMAGE="$$IMAGE" ./tests/test-fpm-environment.sh && \
