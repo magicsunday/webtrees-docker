@@ -28,7 +28,9 @@ cat > /stand-in/docker <<'DOCKER'
 # The input belongs to the installer, so a call that reads it breaks the test.
 cat > /dev/null
 echo "$*" >> /tmp/calls
-[[ -z "${COMPOSE_FILE:-}" || "$1" != compose || "$2" == version ]] || { echo "made-up other installation" >&2; exit 1; }
+[[ -z "${COMPOSE_FILE:-}${APP_PORT:-}${MARIADB_HOST:-}${WEBTREES_TAG:-}" || "$1" != compose || "$2" == version ]] \
+    || { echo "made-up other installation" >&2; exit 1; }
+[[ -z "${QUERY_FAILS:-}" || "$*" != "$QUERY_FAILS"* ]] || exit 1
 echo "$* ${WT_ADMIN_USER:-} ${WT_ADMIN_EMAIL:-} ${WT_ADMIN_PASSWORD-unset}" >> /tmp/passed
 [[ -z "${FAIL_ON:-}" || "$*" != *"$FAIL_ON"* ]] || { echo "${MESSAGE:-made-up failure}" >&2; exit 1; }
 case "$*" in
@@ -67,7 +69,7 @@ run() {
     done
     : > /tmp/calls
     : > /tmp/passed
-    env COMPOSE_FILE=other.yaml ${settings[@]+"${settings[@]}"} bash -s -- "$@" < /repo/install > /tmp/out 2>&1
+    env COMPOSE_FILE=other.yaml APP_PORT=1 MARIADB_HOST=other WEBTREES_TAG=other ${settings[@]+"${settings[@]}"} bash -s -- "$@" < /repo/install > /tmp/out 2>&1
 }
 refused() { ! run "$@"; }
 says() { grep -qF -- "$1" /tmp/out; }
@@ -138,6 +140,20 @@ check "the next run ends well" run --yes
 check "it loads the image again" called "pull"
 check "a run after that loads nothing" run --yes
 check "the image stays" never "pull"
+
+# Docker Compose reads these forms as well.
+folder "APP_PORT = 8099" "export MARIADB_HOST=db.example.org" "  export  WEBTREES_TAG = '2.1'"
+check "other forms of a line are read" run --yes
+check "the port of the line is checked" called "-p 8099:80"
+check "no other port is added" test "$(grep -c APP_PORT .env)" -eq 1
+check "the own server is" grep -q "^COMPOSE_FILE=.*compose.external-db.yaml" .env
+check "the version of the line is loaded" called "webtrees-php-full:2.1"
+
+for query in "ps --all" "volume ls"; do
+    folder
+    check "a failed '$query' ends the installation" refused "QUERY_FAILS=$query" --yes
+    check "nothing is written after a failed '$query'" nothing_there
+done
 
 folder
 check "all options are taken" run --port 8080 --admin-user eva --admin-email eva@example.org --yes

@@ -202,6 +202,7 @@ backup() {
     name=$(date +%Y-%m-%d-%H%M%S)
     folder="backup/$name.incomplete"
     mkdir -p backup
+    [[ ! -d "backup/$name" ]] || fail "The backup backup/$name was made in this second. Start the command again."
     mkdir "$folder"
     # The volume of a NAS can ignore the umask.
     chmod 700 "$folder"
@@ -523,9 +524,11 @@ main() {
         *) usage >&2; exit 2 ;;
     esac
 
+    unset CDPATH
     cd "$(dirname "${BASH_SOURCE[0]}")"
-    # These would lead to another installation than the one of this folder.
-    unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES
+    # Docker Compose would take a value of the shell in place of the line in .env.
+    unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES APP_PORT DOMAIN SQLITE_DBNAME \
+        "${!LOCAL_@}" "${!MARIADB_@}" "${!TRAEFIK_@}" "${!WEBTREES_@}"
     [[ -f .env ]] || fail "This folder holds no installation, the file .env is missing."
     log=$(mktemp)
     trap at_exit EXIT

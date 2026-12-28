@@ -185,10 +185,10 @@ choose_folder() {
 }
 
 # setting <name> prints the value from .env without quotes. Only for values that need no
-# more than that, Docker Compose reads the others.
+# more than that, Docker Compose reads the others. It accepts the same forms of a line.
 setting() {
     [[ -f .env ]] || return 0
-    sed -n "s/^[[:space:]]*$1=//p" .env | tail -n 1 | sed -e 's/[[:space:]]#.*//' -e 's/[[:space:]]*$//' \
+    sed -nE "s/^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*=[[:space:]]*//p" .env | tail -n 1 | sed -e 's/[[:space:]]#.*//' -e 's/[[:space:]]*$//' \
         -e "s/^'\(.*\)'\$/\1/" -e 's/^"\(.*\)"$/\1/'
 }
 
@@ -331,7 +331,7 @@ $hint"
 
 main() {
     local port="" admin_user="" admin_email="" yes="" terminal="" answer
-    local installed="" name image tag domain address link account="" sudo=""
+    local installed="" name image tag domain address link account="" sudo="" present
 
     [[ " $* " != *" --mode dev "* && " $* " != *" --mode=dev "* ]] || develop "$@"
     while [[ $# -gt 0 ]]; do
@@ -351,6 +351,7 @@ main() {
     done
     [[ -z "$port" || "$port" =~ ^[1-9][0-9]{0,4}$ && "$port" -le 65535 ]] || fail "--port needs a number from 1 to 65535."
 
+    unset CDPATH
     hint="Nothing was installed."
     trap at_exit EXIT
     check_docker
@@ -370,12 +371,14 @@ main() {
     address=${HOST_LAN_IP-$(lan_address)}
     link="http://${address:-localhost}:$port"
     [[ -z "$domain" ]] || link="https://$domain"
-    # These would lead to another installation than the one of this folder.
-    unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES
+    # Docker Compose would take a value of the shell in place of the line in .env.
+    unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES APP_PORT DOMAIN SQLITE_DBNAME \
+        "${!LOCAL_@}" "${!MARIADB_@}" "${!TRAEFIK_@}" "${!WEBTREES_@}"
 
     if [[ -z "$installed" ]]; then
-        [[ -z "$(docker ps --all --quiet --filter "label=com.docker.compose.project=$name" </dev/null)" \
-            && -z "$(docker volume ls --quiet --filter "label=com.docker.compose.project=$name" </dev/null)" ]] \
+        present=$(docker ps --all --quiet --filter "label=com.docker.compose.project=$name" </dev/null)
+        present+=$(docker volume ls --quiet --filter "label=com.docker.compose.project=$name" </dev/null)
+        [[ -z "$present" ]] \
             || fail "Docker has an installation with the name $name already. Use a folder with another name, or write COMPOSE_PROJECT_NAME=<other name> into $PWD/.env."
         if [[ -z "$domain$(setting COMPOSE_FILE)" ]]; then
             [[ -z "$terminal" ]] || cat >/dev/tty <<QUESTION

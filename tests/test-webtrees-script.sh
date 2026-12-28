@@ -34,7 +34,7 @@ cat > /stand-in/docker <<'DOCKER'
 #!/usr/local/bin/bash
 call=$(printf '%s ' "$@" | tr '\n' ' ')
 echo "$call" >> /tmp/calls
-[[ -z "${COMPOSE_FILE:-}" ]] || { echo "made-up other installation" >&2; exit 1; }
+[[ -z "${COMPOSE_FILE:-}${WEBTREES_TAG:-}" ]] || { echo "made-up other installation" >&2; exit 1; }
 [[ -z "${FAIL_ON:-}" || "$call" != *"$FAIL_ON"* ]] || { echo "made-up failure" >&2; exit 1; }
 case "$call" in
     *parse_ini_file*) printf '%s\n%s\n%s\n' "${KIND:-mysql}" "${NAME:-webtrees}" "${PREFIX:-wt_}" ;;
@@ -57,7 +57,7 @@ DOCKER
 # The stand-in is so fast that the real time would give two backups the same name.
 cat > /stand-in/date <<'DATE'
 #!/usr/local/bin/bash
-echo $(($(cat /tmp/clock 2>/dev/null || echo 100000) + 1)) > /tmp/clock
+[[ -n "${SAME_SECOND:-}" ]] || echo $(($(cat /tmp/clock 2>/dev/null || echo 100000) + 1)) > /tmp/clock
 echo "2026-01-01-$(cat /tmp/clock)"
 DATE
 chmod +x /stand-in/docker /stand-in/date
@@ -85,7 +85,7 @@ run() {
         shift
     done
     : > /tmp/calls
-    env COMPOSE_FILE=other.yaml ${settings[@]+"${settings[@]}"} ./webtrees "$@" > /tmp/out 2>&1 < /dev/null
+    env COMPOSE_FILE=other.yaml WEBTREES_TAG=other ${settings[@]+"${settings[@]}"} ./webtrees "$@" > /tmp/out 2>&1 < /dev/null
 }
 refused() { ! run "$@"; }
 says() { grep -qF -- "$1" /tmp/out; }
@@ -111,6 +111,12 @@ check "it is started as it is" called "up --detach --wait --no-recreate db"
 check "it is stopped again" called "compose stop db"
 check "an external server is saved" run SERVICE=db-client backup --database-only
 check "its programs run in a container of their own" called "run --rm --no-deps -T db-client"
+
+installation
+run backup --database-only
+saved=$(folder)
+check "another backup in the same second is refused" refused SAME_SECOND=yes backup
+check "the first one stays as it is" test "$(ls -A backup | tr '\n' ' ')$(ls "$saved" | grep -c tar)" = "${saved#backup/} 0"
 
 # A backup that breaks off never looks complete.
 for broken in "FAIL_ON=mariadb-dump" "LAST_LINE=CREATE TABLE wt_name;" "FAIL_ON=/var/www/data/media" "FAIL_ON=/var/www/modules"; do
@@ -322,7 +328,8 @@ echo "$*" >> /tmp/calls
 case "$*" in
     *parse_ini_file*) printf 'mysql\nwebtrees\n%s\n' "${PREFIX:-wt_}" ;;
     *"config --services"* | *"ps --services"*) echo db ;;
-    "compose exec -T db "*) exec "${@:5}" ;;
+    # The container of the database has settings of its own.
+    "compose exec -T db "*) MARIADB_DATABASE=webtrees MARIADB_USER=webtrees MARIADB_PASSWORD=made-up exec "${@:5}" ;;
 esac
 DOCKER
 chmod +x /stand-in/docker
@@ -367,6 +374,8 @@ check "the table of the installation stays" test "$(sql "SELECT v FROM wt_site_s
 
 sql "CREATE TABLE wt_anna_site_setting (v INT)"
 : > /tmp/calls
+# The name of a backup holds the second.
+sleep 1
 check "a backup with the tables of another webtrees is refused" refused backup --database-only
 check "the message names the table" grep -q wt_anna_site_setting /tmp/out
 check "a restore is refused" refused restore "$saved" --yes --skip-backup
