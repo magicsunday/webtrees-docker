@@ -136,6 +136,12 @@ for folder in persistent persistent/database persistent/media app; do
     [[ -d "$folder" ]] || { mkdir "$folder"; created+=("$folder"); }
 done
 
+# A setup of root leaves the web server its own ids, so its group needs the media folder.
+if [[ "$(setting LOCAL_USER_ID)" == 0 && -d persistent/media ]]; then
+    chgrp 82 persistent/media
+    chmod g+rwxs persistent/media
+fi
+
 # With sudo the files belong to the user who called it.
 if [[ -n "${SUDO_UID:-}" ]]; then
     chown "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" .env ${created[@]+"${created[@]}"}
