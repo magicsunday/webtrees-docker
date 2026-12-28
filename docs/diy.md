@@ -166,7 +166,7 @@ What the `phpfpm` entrypoint actually does on each boot, in order
    `/var/www/html/.webtrees-bundled-version`. A second boot whose
    marker matches `WEBTREES_VERSION` short-circuits this step; a
    mismatch logs a warning and continues with the existing code.
-   Do not remove the app volume. [Installations of an earlier version](upgrade.md#installations-of-an-earlier-version) says what to do with an installation that has this volume.
+   Do not remove the app volume. For an installation that was made with an earlier installer, see [Installations of an earlier version](upgrade.md#installations-of-an-earlier-version).
 2. **Headless bootstrap** (gated on `WT_ADMIN_USER` being set):
    write `data/config.ini.php` from the `MARIADB_*` envs, create the
    tables of webtrees, and create the admin account with

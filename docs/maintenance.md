@@ -18,8 +18,7 @@ once a day and look for new upstream releases:
     on a new branch. It changes `dev/versions.json`, `.env.dist`, the
     `Dockerfile` and the README badges. Then it
     builds the images from the branch, waits for the build, opens a PR
-    with auto-merge and files a tracking issue. The examples in `docs/`
-    keep the release that they name, raise it by hand.
+    with auto-merge and files a tracking issue.
 
     The build publishes the images and moves the rolling tags, for
     example `latest`, before the PR is merged. The CI of the PR needs
@@ -153,9 +152,7 @@ container, which:
 
   * Updates `dev/nginx-version.json` — `nginx_base`, `config_revision`
     (reset to `1` on a minor bump), `.tag` = `<base>-r<revision>`.
-  * sed-replaces the mirror sites enforced by
-    `installer/tests/test_nginx_tag_lockstep` — Make recipe, two test
-    scripts and `compose.yaml`.
+  * Replaces the tag in the files that `installer/tests/test_nginx_tag_lockstep.py` checks: `Make/ci.mk`, the test scripts for the nginx configuration and `compose.yaml`.
   * Refuses to overwrite an identical pin and refuses patch-pinned
     minors (`X.Y.Z`) — both fail loudly rather than mutating partially.
 

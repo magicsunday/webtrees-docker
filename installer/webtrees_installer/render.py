@@ -209,7 +209,7 @@ def _validate(input_model: RenderInput) -> None:
     # malformed password file, identifier shell-escape, port range) with
     # operator-actionable PromptError messages. The two checks below are a
     # thin safety net for callers that bypass the flow (direct
-    # render_files() invocations from tests / scripts) — they catch the
+    # render_files() invocations from tests). They catch the
     # two unrecoverable invariants that would otherwise emit a broken
     # compose.yaml: empty host (no MARIADB_HOST resolution) and empty
     # password-file path (the EXTERNAL_DB_PASSWORD_FILE:?... compose

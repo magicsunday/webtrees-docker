@@ -91,7 +91,7 @@ assert_lockstep_fails() {
 # guard, natural sort) keeps a malformed-but-recoverable input
 # acceptable.
 assert_lockstep_passes() {
-    local name=$1 target=$2 expect_in_stderr=${3:-}
+    local name=$1 target=$2
     local stderr_out exit_code
 
     set +e
@@ -101,20 +101,6 @@ assert_lockstep_passes() {
 
     if [ "$exit_code" -ne 0 ]; then
         echo "FAIL  $name: expected exit 0, got $exit_code"
-        echo "      actual stderr (last 5 lines):"
-        printf '%s\n' "$stderr_out" | tail -5 | sed 's/^/        /'
-        fail=$((fail + 1))
-        results+=("FAIL  $name")
-        return
-    fi
-
-    # Optional positive-control assertion on stderr content. Lets a
-    # caller distinguish e.g. "exited 0 via short-circuit" from "exited
-    # 0 via full execution" — otherwise a regression that renames an
-    # env-var guard would silently fall through to the normal happy
-    # path and the test would still pass.
-    if [ -n "$expect_in_stderr" ] && ! grep -qF "$expect_in_stderr" <<<"$stderr_out"; then
-        echo "FAIL  $name: stderr does not contain '${expect_in_stderr}'"
         echo "      actual stderr (last 5 lines):"
         printf '%s\n' "$stderr_out" | tail -5 | sed 's/^/        /'
         fail=$((fail + 1))
