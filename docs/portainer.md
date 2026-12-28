@@ -71,11 +71,10 @@ rather than silently degrading.
 
 ## Updating to a newer release
 
-**Upgrades of an existing installation are temporarily disabled.** A
-newer template pins newer image tags, but the webtrees code in the
-`app` volume stays as it is. Do not remove that volume, and do not
-re-import the template to move to a newer release. See the
-[upgrade warning](upgrade.md#installations-of-an-earlier-version).
+**A stack made from this template cannot be updated to a newer
+release.** A newer template pins newer image tags, but the webtrees code
+in the `app` volume stays as it is. Do not remove that volume, and do not
+re-import the template to move to a newer release.
 
 ## Keeping the templates in sync
 

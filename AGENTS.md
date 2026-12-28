@@ -12,7 +12,7 @@ conventions, audit-loop discipline) live in
 | | |
 |---|---|
 | Purpose | Docker images + installer for self-hosting [webtrees](https://www.webtrees.net/) |
-| Stacks | Python wizard of the development setup (`installer/`, ≥3.12), multi-stage `Dockerfile` (PHP-FPM + nginx), `install` for a new installation, `upgrade`, which refuses an installation of the former layout, `webtrees` for backup, restore and update of an installation |
+| Stacks | Python wizard of the development setup (`installer/`, ≥3.12), multi-stage `Dockerfile` (PHP-FPM + nginx), `install` for a new installation, `webtrees` for backup, restore and update of an installation |
 | Distribution | Container images on `ghcr.io/magicsunday/webtrees-{php,php-full,nginx,installer}` and `ghcr.io/magicsunday/webtrees-docker-module-base`; matrix lives in `dev/versions.json` |
 | Entry point for end-users | `curl … /install \| bash` |
 

@@ -1,15 +1,9 @@
 #!/usr/bin/env bash
-# Behaviour tests for the launcher `upgrade`
-# and the build-flow helper `scripts/configuration` /
+# Behaviour tests for the build-flow helper `scripts/configuration` /
 # `scripts/build/composer-*.sh` (GH-114 audit-loop).
 #
-# Two styles:
-#   * Source-and-call for the pure helpers (apply_config_value,
-#     validate_environment) so the escaping / validation contract is
-#     pinned directly.
-#   * End-to-end-with-stubs for `upgrade`. A throwaway work dir holds the
-#     .env / compose.yaml fixtures and a PATH-shimmed stub dir mocks
-#     docker/curl, which proves that the launcher touches neither.
+# The pure helpers (apply_config_value, validate_environment) are sourced and
+# called, so the escaping and validation contract is pinned directly.
 
 set -o errexit -o nounset -o pipefail
 
@@ -122,68 +116,6 @@ for script in composer-install.sh composer-update.sh; do
     check "build/$script: APP_DIR guard fails with a clear message" "$rc" 1 \
         "APP_DIR must be set by the build environment"
 done
-
-# ──────────────────────────────────────────────────────────────────────
-# upgrade: refuse before touching an existing installation (GH-300)
-# ──────────────────────────────────────────────────────────────────────
-
-# Helper: build a throwaway work dir with a stub dir on PATH. Echoes the
-# work dir path.
-new_workdir() {
-    local d
-    d=$(mktemp -d "$work_root/wd.XXXXXX")
-    mkdir -p "$d/stub"
-    echo "$d"
-}
-
-stub_into() {
-    # stub_into <dir> <name> <body>
-    local dir=$1 name=$2 body=$3
-    cat > "$dir/$name" <<EOF
-#!/usr/bin/env bash
-$body
-EOF
-    chmod +x "$dir/$name"
-}
-
-# Both supported launch styles must refuse before calling Docker or
-# downloading an installer, even with an explicit project name and --force.
-wd=$(new_workdir)
-printf 'name: preserved-project\n' > "$wd/compose.yaml"
-printf 'COMPOSE_PROJECT_NAME=preserved-project\n' > "$wd/.env"
-: > "$wd/calls.log"
-export LAUNCHER_TEST_CALLS="$wd/calls.log"
-# shellcheck disable=SC2016  # expansions belong to the generated Docker stub
-stub_into "$wd/stub" docker 'printf "docker %s\\n" "$*" >> "$LAUNCHER_TEST_CALLS"'
-# Report a successful download without ever accessing the network.
-# shellcheck disable=SC2016
-stub_into "$wd/stub" curl '
-    printf "curl %s\\n" "$*" >> "$LAUNCHER_TEST_CALLS"
-    while [ "$#" -gt 0 ]; do
-        if [ "$1" = "-o" ]; then
-            printf "%s\\n" "exit 0" > "$2"
-            exit 0
-        fi
-        shift
-    done
-    exit 22
-'
-
-out=$(cd "$wd" && PATH="$wd/stub:$PATH" "$repo_root/upgrade" 2>&1) && rc=0 || rc=$?
-check "upgrade: direct invocation refuses with a data-preservation warning" "$rc" 1 \
-    "This script no longer upgrades" "SQLite" "docs/upgrade.md"
-
-out=$(cd "$wd" && PATH="$wd/stub:$PATH" COMPOSE_PROJECT_NAME=custom-project \
-    bash -s -- --force --port 8443 < "$repo_root/upgrade" 2>&1) && rc=0 || rc=$?
-check "upgrade: piped invocation cannot override the safety stop" "$rc" 1 \
-    "This script no longer upgrades"
-
-if [[ -s "$wd/calls.log" ]]; then
-    ko "upgrade: no Docker or installer fetch calls" "$(cat "$wd/calls.log")"
-else
-    ok "upgrade: no Docker or installer fetch calls"
-fi
-unset LAUNCHER_TEST_CALLS
 
 # ──────────────────────────────────────────────────────────────────────
 # Summary
