@@ -66,6 +66,8 @@ make up
 
 The address is the one of this computer in the home network with port 50010, or `localhost` when none is found. phpMyAdmin is at `http://localhost:50011` and listens on this computer only. `make browser` starts a browser for tests on `localhost:3000`, which has no password and therefore also listens on this computer only.
 
+The development setup is not protected. phpMyAdmin logs in by itself, behind Traefik too, so never run this setup where others can reach it. For a server use the installation of the [README](../README.md).
+
 The project is named after the folder. `make install` stops when Docker has containers or volumes of that name which belong to another folder.
 
 For another setup write `COMPOSE_FILE` into `.env` before `make install`, the chains are listed in `.env.dist`. Behind Traefik write `DEV_DOMAIN=<your domain>` as well, phpMyAdmin is then reachable at `pma-<your domain>` and logs in by itself. With a database server of your own write `MARIADB_HOST` and `MARIADB_PASSWORD`.
