@@ -10,11 +10,19 @@ COMPOSE_BUILD_COMPOSER := $(COMPOSE_BIN) run --rm -e COMPOSER_AUTH -e COMPOSER_M
 
 #### Application Setup & Maintenance
 
-.PHONY: install composer-install composer-update update-languages apply-config cache-clear info
+.PHONY: install _install composer-install composer-update update-languages apply-config cache-clear info
 
-install: .logo ## Installs the application initially.
+install: .logo ## Sets up the development environment: .env, images, application and language files.
+	@./scripts/dev/write-env.sh
+	# A second run of make reads the .env that the script has completed.
+	@$(MAKE) _install
+
+_install:
+	@./scripts/dev/check-project.sh "$(COMPOSE_PROJECT_NAME)"
+	@$(MAKE) build
 	@$(COMPOSE_BUILD_ROOT) ./scripts/build/set-permissions.sh
 	@${COMPOSE_BUILD_COMPOSER} ./scripts/build/install-application.sh
+	@$(COMPOSE_BUILD) ./scripts/build/update-languages.sh
 
 composer-install: .logo ## Installs the packages with the locked versions and references.
 	@$(COMPOSE_BUILD_ROOT) ./scripts/build/set-permissions.sh

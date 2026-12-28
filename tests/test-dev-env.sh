@@ -189,5 +189,40 @@ check "the run ends well" test "$status" -eq 0
 check "the setting stays" is ENFORCE_HTTPS TRUE
 check "the user is told" grep -qF -- "ENFORCE_HTTPS" /tmp/out
 
+# The project check, with a stand-in for Docker. STUB_FOLDER is the folder of a
+# container, STUB_DEVICE the folder of a volume.
+cat >"$work/bin/docker" <<'SH'
+#!/bin/sh
+case "$1 $2" in
+    "ps --all") echo "${STUB_FOLDER:-}" ;;
+    "volume inspect")
+        [ -n "${STUB_DEVICE:-}" ] || exit 1
+        echo "$STUB_DEVICE"
+        ;;
+esac
+SH
+chmod +x "$work/bin/docker"
+
+# project_check <folder of a container> <device of a volume>
+project_check() {
+    status=0
+    (cd "$dir" && STUB_FOLDER=$1 STUB_DEVICE=$2 PATH="$work/bin:$PATH" \
+        bash "$repo/scripts/dev/check-project.sh" demo) >/tmp/out 2>&1 || status=$?
+}
+
+LAYOUT="project check"
+folder project
+project_check "" ""
+check "a free name passes" test "$status" -eq 0
+project_check "$dir" "$dir/persistent/database"
+check "the own containers and volumes pass" test "$status" -eq 0
+project_check /srv/other ""
+check "containers of another folder are refused" test "$status" -ne 0
+project_check "" "<no value>"
+check "a plain volume of an installation is refused" test "$status" -ne 0
+project_check "" "${dir}2/persistent/database"
+check "a volume of a folder with a longer name is refused" test "$status" -ne 0
+check "the message names the setting" grep -qF -- COMPOSE_PROJECT_NAME /tmp/out
+
 rm -f /tmp/out
 exit "$fail"
