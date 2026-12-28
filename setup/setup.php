@@ -53,6 +53,7 @@ use function rtrim;
 use function set_error_handler;
 use function sleep;
 use function sprintf;
+use function str_contains;
 use function strlen;
 use function time;
 use function touch;
@@ -202,7 +203,7 @@ final class Setup
 
         if ($baseUrl !== null) {
             if (preg_match('~^https?://\S+$~D', $baseUrl) !== 1) {
-                throw new SetupException('WEBTREES_BASE_URL must start with http:// or https:// and contain no whitespace');
+                throw new SetupException('WEBTREES_BASE_URL must start with http:// or https:// and contain no whitespace. Behind Traefik the address comes from DOMAIN.');
             }
 
             $config['base_url'] = rtrim($baseUrl, '/');
@@ -309,8 +310,15 @@ final class Setup
                 DB::connection()->transaction(static fn () => $migrationService->seedDatabase());
             }
         } catch (PDOException $exception) {
+            $message = 'The update of the tables failed: ' . ($exception->getPrevious() ?? $exception)->getMessage();
+
+            // webtrees stores the version of the tables after all of them exist.
+            if (str_contains($message, 'already exists')) {
+                $message .= "\nIf the first start of this installation broke off, webtrees needs an empty database. See the help in the README.";
+            }
+
             throw new SetupException(
-                'The update of the tables failed: ' . ($exception->getPrevious() ?? $exception)->getMessage(),
+                $message,
                 0,
                 $exception,
             );

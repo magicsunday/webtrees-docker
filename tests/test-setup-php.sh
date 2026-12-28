@@ -64,6 +64,8 @@ check "the defaults are complete" test "$(key dbtype) $(key dbhost) $(key dbport
 printf '%s\n' 'mysql_utf8mb4 = "1"' 'own_key = "own value"' >> "$config"
 check "readable addresses without a base URL are refused" refused WEBTREES_REWRITE_URLS=1 -- config
 check "the message names the missing variable" says WEBTREES_BASE_URL
+check "an address without a name is refused" refused WEBTREES_BASE_URL=https:// -- config
+check "the message names DOMAIN for it" says DOMAIN
 check "the file still turns them off" test "$(key rewrite_urls)" = 0
 check "single values are changed" setup WEBTREES_BASE_URL=https://example.org/tree/ -- config
 check "the base URL arrives" test "$(key base_url)" = https://example.org/tree
@@ -110,6 +112,10 @@ chown www-data:www-data "$data"
 
 # Database and administrator
 all=(SQLITE_DBNAME=webtrees WT_ADMIN_USER='Jane Doe' WT_ADMIN_PASSWORD="$secret")
+sql 'CREATE TABLE wt_gedcom (gedcom_id INTEGER)'
+check "a database with a part of the tables is refused" refused SQLITE_DBNAME=webtrees -- config database admin mail
+check "the message names the way out" says "needs an empty database"
+rm "$data/webtrees.sqlite"
 check "a database without an administrator is refused" refused SQLITE_DBNAME=webtrees -- config database admin mail
 check "the message names WT_ADMIN_USER" says WT_ADMIN_USER
 check "the first start completes" setup "${all[@]}" -- config database admin mail
