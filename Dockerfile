@@ -143,8 +143,9 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
  # rejects a release without the check.
  && grep -q "Upgrade-lock: bundled image is immutable" \
         vendor/fisharebest/webtrees/app/Services/UpgradeService.php \
- && test "$(cat vendor/fisharebest/webtrees/app/Http/RequestHandlers/UpgradeWizard*.php \
+ && { test "$(cat vendor/fisharebest/webtrees/app/Http/RequestHandlers/UpgradeWizard*.php \
         | grep -c "Upgrade-lock: the image brings the code")" = 3 \
+        || { echo "block-upgrade-wizard.patch does not cover every handler of the upgrade" >&2; exit 1; }; } \
  && { grep -q "Invalid census" \
         vendor/fisharebest/webtrees/app/Module/CensusAssistantModule.php \
         || { echo "webtrees ${WEBTREES_VERSION} lacks the census check, the 2.2 line needs 2.2.7 or later (WEBTREES_VERSION in .env)" >&2; exit 1; }; } \
@@ -259,8 +260,9 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
  # 2.2.x-only).
  && grep -q "Upgrade-lock: bundled image is immutable" \
         vendor/fisharebest/webtrees/app/Services/UpgradeService.php \
- && test "$(cat vendor/fisharebest/webtrees/app/Http/RequestHandlers/UpgradeWizard*.php \
+ && { test "$(cat vendor/fisharebest/webtrees/app/Http/RequestHandlers/UpgradeWizard*.php \
         | grep -c "Upgrade-lock: the image brings the code")" = 3 \
+        || { echo "block-upgrade-wizard.patch does not cover every handler of the upgrade" >&2; exit 1; }; } \
  && { grep -q "Invalid census" \
         vendor/fisharebest/webtrees/app/Module/CensusAssistantModule.php \
         || { echo "webtrees ${WEBTREES_VERSION} lacks the census check, the 2.2 line needs 2.2.7 or later (WEBTREES_VERSION in .env)" >&2; exit 1; }; } \
@@ -306,6 +308,25 @@ RUN stage-dist.sh /build /opt/webtrees-dist \
  # The charts must have left vendor/ and modules_v4/, or an own copy would lose.
  && test "$(ls /opt/webtrees-dist/html/bundled_modules)" = "$(printf '%s\n' \
         webtrees-descendants-chart webtrees-fan-chart webtrees-pedigree-chart)"
+
+
+###############
+# STACK FILES #
+###############
+# The compose files of an installation and the script for backup and update. The image
+# brings them along, so that they always fit its code. A stage of its own lets a test read them without the image.
+FROM scratch AS stack-files
+
+COPY --chmod=0644 \
+     compose.yaml \
+     compose.external-db.yaml \
+     compose.mariadb.yaml \
+     compose.media.yaml \
+     compose.publish.yaml \
+     compose.sqlite.yaml \
+     compose.traefik.yaml \
+     /
+COPY --chmod=0755 webtrees /
 
 
 ###############
@@ -365,6 +386,8 @@ COPY rootfs/usr/local/etc/php-fpm.d/*.conf /usr/local/etc/php-fpm.d/
 # Entrypoint
 COPY rootfs/docker-entrypoint.sh /docker-entrypoint.sh
 COPY setup/setup.php /opt/webtrees-setup/setup.php
+# The scripts of existing installations read this path, so it has to stay.
+COPY --from=stack-files / /opt/webtrees-stack/
 # www-data runs the setup script, whatever the rights in the checkout are.
 # `COPY --chmod` would also set the mode of the new directory.
 RUN chmod +x /docker-entrypoint.sh \
@@ -400,7 +423,7 @@ LABEL org.opencontainers.image.title="Webtrees PHP-FPM" \
       org.opencontainers.image.ref.name="webtrees-php:${PHP_VERSION}" \
       net.webtrees.upgrade-locked="true"
 
-# Bundle the composer-installed webtrees for first-run initialisation.
+# The code tree that the entrypoint puts in place.
 COPY --from=webtrees-build /opt/webtrees-dist /opt/webtrees-dist
 
 

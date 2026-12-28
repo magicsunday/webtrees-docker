@@ -1,176 +1,80 @@
-# Traefik reverse-proxy walkthrough
+# webtrees behind Traefik
 
-This is the long-form walkthrough for landing webtrees behind a
-host-level Traefik instance with TLS termination at the edge. For the
-flag-level reference of every installer option see
-[`installer-reference.md`](installer-reference.md).
+This guide puts webtrees behind a Traefik that runs already on the same host and does the encryption.
 
 ## What you need first
 
-The installer assumes Traefik is already running and listening on the
-docker socket. The walkthrough below covers the webtrees side; the
-Traefik side is a one-time setup the operator owns.
-
-| Pre-requisite | Why |
+| Requirement | Why |
 |---|---|
-| **A Traefik instance reachable on a Docker network** | The wizard joins the rendered stack to an external network whose name defaults to `traefik`. Override at install time with `--traefik-network <name>` if your Traefik runs on a differently-named network (e.g. `proxy`, `edge-net`). |
-| **An ACME / Let's Encrypt resolver on that Traefik** | Webtrees ships `ENFORCE_HTTPS=TRUE`; the rendered router pins `tls=true` + the `websecure` entrypoint. Without a working cert resolver, browsers will hit a TLS error before reaching webtrees. The cert workflow itself is documented in [`https-certs.md`](https-certs.md) — this walkthrough assumes the Traefik admin has already wired ACME (e.g. via `traefik.yml` `certificatesResolvers`). |
-| **A DNS record pointing the chosen hostname at the Traefik host** | A `webtrees.example.com` A or CNAME record must resolve to the IP Traefik publishes its `websecure` entrypoint on, otherwise ACME's HTTP-01 / DNS-01 challenge cannot complete. |
-| **Traefik configured to accept Docker labels** | `--providers.docker=true` on the Traefik command line (or the equivalent file-provider config). The wizard emits standard `traefik.http.routers.*` labels; nothing custom. |
+| A Docker network that Traefik uses, named `traefik` | webtrees joins it. Another name goes into `TRAEFIK_NETWORK` |
+| An entry point `websecure` with TLS | The router of webtrees uses it |
+| A certificate resolver, or a certificate for the domain in the files of Traefik | The name of the resolver goes into `TRAEFIK_CERTRESOLVER`, see [`https-certs.md`](https-certs.md) |
+| `--providers.docker=true` | Traefik reads the labels of the containers |
+| A DNS record of the domain that points to the host | Visitors and the certificate service need it |
 
-## Bringing webtrees up
+## Install
 
-The simplest invocation, given the four pre-requisites above:
-
-```bash
-./install \
-    --proxy traefik \
-    --domain webtrees.example.com \
-    --edition full \
-    --admin-user admin \
-    --admin-email admin@example.com
-```
-
-The wizard renders `compose.yaml` + `.env`, joins the stack to the
-`traefik` external network, and runs `docker compose up -d`. Traefik
-picks up the new container labels within a few seconds; the first
-request to `https://webtrees.example.com` triggers ACME issuance if
-the cert isn't already cached.
-
-The admin password is printed once in the install banner. Save it
-before closing the terminal — the wizard does not write it to disk.
-
-## What the wizard generates
-
-The rendered `compose.yaml` emits the following labels on the nginx
-service (substituting the actual `--domain` value):
-
-```yaml
-labels:
-    traefik.enable: "true"
-    traefik.docker.network: "traefik"
-    traefik.http.routers.webtrees.rule: "Host(`webtrees.example.com`)"
-    traefik.http.routers.webtrees.entrypoints: "websecure"
-    traefik.http.routers.webtrees.tls: "true"
-    traefik.http.services.webtrees.loadbalancer.server.port: "80"
-```
-
-Notable: the router name is `webtrees` regardless of the
-compose-project name. If you run multiple webtrees instances on the
-same Traefik host (e.g. one per family branch), pass
-`COMPOSE_PROJECT_NAME=webtrees-greys ./install …` and Traefik will
-distinguish them by the project name in the router label namespace.
-
-## Custom Traefik network names
-
-If your Traefik runs on a network named something other than
-`traefik` (e.g. `proxy`, `edge-net`):
+Write the domain and the name of your certificate resolver into the file `.env` of an empty folder and run the installer there. The name stands in the settings of Traefik, for example `letsencrypt` in `--certificatesresolvers.letsencrypt.acme.email=…`:
 
 ```bash
-./install \
-    --proxy traefik \
-    --domain webtrees.example.com \
-    --traefik-network proxy \
-    --edition full
+mkdir webtrees && cd webtrees
+echo 'DOMAIN=tree.example.org' > .env
+echo 'TRAEFIK_CERTRESOLVER=letsencrypt' >> .env
+curl -fsSL https://raw.githubusercontent.com/magicsunday/webtrees-docker/main/install | bash
 ```
 
-The wizard re-emits both `traefik.docker.network` and the `networks:`
-section against the new name.
+Without the line `TRAEFIK_CERTRESOLVER` Traefik takes a certificate from its files, or shows its own one, of which browsers warn. It does not fall back to a default resolver of the entry point.
 
-## Adding to an existing compose stack
+If the network of your Traefik has another name, add it before:
 
-If you already have a hand-rolled webtrees stack and want to slide it
-behind your Traefik, the minimum overlay is:
-
-```yaml
-# compose.override.yaml
-services:
-    nginx:
-        labels:
-            traefik.enable: "true"
-            traefik.docker.network: "traefik"
-            traefik.http.routers.my-webtrees.rule: "Host(`webtrees.example.com`)"
-            traefik.http.routers.my-webtrees.entrypoints: "websecure"
-            traefik.http.routers.my-webtrees.tls: "true"
-            traefik.http.services.my-webtrees.loadbalancer.server.port: "80"
-        networks:
-            - default
-            - traefik
-        # Remove the host-published port; Traefik takes over routing.
-        ports: !reset []
-        environment:
-            ENFORCE_HTTPS: "TRUE"
-
-networks:
-    traefik:
-        external: true
-        name: traefik
+```dotenv
+TRAEFIK_NETWORK=proxy
 ```
 
-`!reset []` is compose v2.27+ syntax for explicitly clearing the
-`ports:` mapping from the base file — important because publishing the
-host port AND routing through Traefik causes label collisions and
-double-binding.
+The installer then takes `compose.traefik.yaml` in place of `compose.publish.yaml`. webtrees opens no port of its own. It answers at the `websecure` entry point of Traefik, so `http` leads to `https` only when your Traefik redirects it.
 
-The router name (`my-webtrees` above) must be unique across every
-service Traefik routes. The wizard's default is `webtrees`; a
-hand-rolled overlay should namespace by the operator's own convention.
+## An installation that has a port already
+
+Add the domain and the resolver to `.env`:
+
+```dotenv
+DOMAIN=tree.example.org
+TRAEFIK_CERTRESOLVER=letsencrypt
+```
+
+Then change one name in the line `COMPOSE_FILE`: `compose.publish.yaml` becomes `compose.traefik.yaml`. Leave all other names as they are. They stand for your database and your own folder for pictures.
+
+Remove a line `WEBTREES_BASE_URL` with the former address, because webtrees would go on using it for its links. Then run `docker compose up -d --wait`.
+
+## More than one webtrees
+
+The router has the name of the project, which is the name of the folder. Two installations in folders with different names do not get in the way of each other.
 
 ## Troubleshooting
 
-### TLS error on first hit
+### TLS error on the first visit
 
-Traefik's ACME resolver issues certs lazily, on the first request to
-the configured `websecure` entrypoint. Wait 30-60 seconds after the
-stack comes up, then refresh. If the error persists:
+Traefik asks for the certificate when the router appears, so the first visit can come too early. If the error stays, look for `unable to obtain ACME certificate` in the messages of Traefik:
 
 ```bash
-docker logs traefik 2>&1 | grep -i 'acme\|certificate'
+docker logs traefik 2>&1 | grep -i -E 'acme|certificate'
 ```
 
-Look for `unable to obtain ACME certificate` and follow the resolver
-diagnostics in the Traefik logs. Most failures are: missing DNS
-record, wrong DNS provider credentials, or ACME rate-limit hits from
-prior failed attempts (in which case the resolver pauses for hours).
+If there is no such message, compare `TRAEFIK_CERTRESOLVER` in `.env` with the name in the settings of Traefik. Most often the DNS record is missing, or earlier attempts reached the limit of the certificate service.
 
-### Router conflict — "Router already exists"
+### 502 or 504 on every request
 
-Two services emit the same router name. Either rename the new
-service's router label or override the wizard's default by setting
-`COMPOSE_PROJECT_NAME` so the rendered name picks up the suffix.
+Traefik and webtrees are in different networks. `docker network ls` shows the names. Write the one of Traefik into `TRAEFIK_NETWORK` and run `docker compose up -d --wait`.
 
-### Wrong Docker network
+### The browser reports too many redirects
 
-Symptoms: `502 Bad Gateway` on every request even though webtrees is
-healthy. Cause: Traefik is on network `proxy` but the wizard joined
-the stack to `traefik`. Run `docker network ls` to confirm, then
-re-render with `--traefik-network <correct-name> --force`.
+nginx trusts the header `X-Forwarded-Proto` of Traefik only from the networks `172.16.0.0/12` and `192.168.0.0/16`, from which Docker takes its addresses. If the network of your Traefik has another subnet, write it into `.env` and run `docker compose up -d --wait`:
 
-### Infinite-redirect loop with a custom-subnet Traefik network
-
-If your Traefik network uses a non-default subnet (e.g.
-`--subnet 10.42.0.0/16`), the trust gate in
-`rootfs/etc/nginx/includes/trust-proxy-map.conf` refuses to honour
-`X-Forwarded-Proto: https` from Traefik and the browser ends up in an
-`ERR_TOO_MANY_REDIRECTS` loop. Either move Traefik onto a network in
-`172.16.0.0/12` (the default Docker user-bridge pool) or set
-`NGINX_TRUSTED_PROXIES` to the Traefik subnet:
-
-```bash
-NGINX_TRUSTED_PROXIES=10.42.0.0/16 docker compose up -d
+```dotenv
+NGINX_TRUSTED_PROXIES=10.42.0.0/16
 ```
 
-See [`customizing.md` → *HTTPS trust gate*](customizing.md) for the
-hard rules the entrypoint enforces on the env-var value.
-
-### Mixed-content warnings under `--proxy traefik` + `--no-https`
-
-Don't combine those two. In `--mode standalone` the wizard rejects the
-combination. The rendered Traefik router still terminates TLS at the
-edge, so `ENFORCE_HTTPS=FALSE` would suppress HSTS / CSP at the app
-layer while the browser stays on HTTPS. See
-[customizing.md → HTTPS trust gate](customizing.md) for the full
-rationale.
+`docker network inspect traefik` shows the subnet. See [HTTPS trust gate](customizing.md#https-trust-gate) for the values that are allowed.
 
 ### Sibling container spoofing X-Forwarded-Proto
 

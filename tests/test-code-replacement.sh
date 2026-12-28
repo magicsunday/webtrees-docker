@@ -13,7 +13,7 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." >/dev/null && pwd)
 # The checks run as root in one container, so the mounts live through several
 # starts. Each case has its own directory with its own mounts.
 mounts=()
-for case in fresh first owner foreign private unknown old below nomodules linked readonly; do
+for case in fresh first owner foreign private unknown old below nomodules linked named readonly scans pictures link; do
     mounts+=(--tmpfs "/t/$case/html:mode=0755" --tmpfs "/t/$case/data:mode=0755")
     case "$case" in
         nomodules) ;;
@@ -23,6 +23,7 @@ for case in fresh first owner foreign private unknown old below nomodules linked
 done
 
 docker run --rm -i --network none --entrypoint bash "${mounts[@]}" --tmpfs /t/below/html/data/media \
+    --tmpfs /t/scans/data/media/scans --tmpfs /t/pictures/data/media:mode=0755 \
     -v "$repo/rootfs/docker-entrypoint.sh:/docker-entrypoint.sh:ro" \
     -v "$repo/tests/lib/check.sh:/check.sh:ro" \
     "${TEST_IMAGE:?name the image to test}" -s <<'CHECKS'
@@ -147,7 +148,10 @@ check "data that www-data cannot write stops the start" refused replace_webtrees
 check "the message names the user id" says LOCAL_USER_ID
 check "the owner of data is kept" test "$(owner $w/data)" = 1000:1000
 chmod 0777 $w/data
+mkdir $w/data/media
+chown 1000:1000 $w/data/media
 check "modules of the host user are fine" replace_webtrees_code $w /one
+check "the owner of the pictures is kept" test "$(owner $w/data/media)" = 1000:1000
 check "the owner of modules is kept" test "$(owner $w/modules)" = 1000:1000
 
 w=/t/foreign
@@ -157,6 +161,20 @@ chmod 0644 $w/data/webtrees.sqlite
 check "a file that www-data cannot write does not stop the start" replace_webtrees_code $w /one
 replace_webtrees_code $w /one >/tmp/out 2>&1
 check "a file that www-data cannot write is reported" says webtrees.sqlite
+
+# Docker creates the missing data/media as root when only a folder below is a mount.
+w=/t/scans
+check "a mount below data/media is fine" replace_webtrees_code $w /one
+check "webtrees can store pictures next to it" as_www_data 'touch "$1"' $w/data/media/picture.jpg
+check "the mount below keeps its owner" test "$(owner $w/data/media/scans)" = 0:0
+w=/t/link
+mkdir /elsewhere
+ln -s /elsewhere $w/data/media
+check "a link in place of the folder is fine" replace_webtrees_code $w /one
+check "its target keeps the owner" test "$(owner /elsewhere)" = 0:0
+w=/t/pictures
+check "an own folder for pictures is fine" replace_webtrees_code $w /one
+check "it keeps its owner" test "$(owner $w/data/media)" = 0:0
 
 w=/t/private
 chown 1000:1000 $w/modules
@@ -188,6 +206,12 @@ check "the message names the mount" says "nothing may be mounted in it: /t/below
 check "the files in the mount are kept" test "$(cat /t/below/html/data/media/photo.jpg)" = photo
 check "the code around the mount is kept" test "$(cat /t/below/html/public/index.php)" = "front one"
 refuses "a missing modules mount" /t/nomodules
+mkdir /t/named/html/.webtrees-code-id.1backup
+echo mine > /t/named/html/.webtrees-code-id.1backup/file
+refuses "a directory with a name like the id file" /t/named
+rm -r /t/named/html/.webtrees-code-id.1backup
+echo mine > /t/named/html/.webtrees-code-id.backup
+refuses "a file with a name like the id file" /t/named
 ln -s /t/linked/target /t/linked/html/.webtrees-code-id
 refuses "a linked id file" /t/linked
 check "the message names the link" says "is a symlink"
@@ -201,7 +225,7 @@ remapped() {
     [[ "$(owner /tmp/file)" == "$1:$2" && "$(as_www_data 'echo "$(id -u):$(id -g)"')" == "$1:$2" ]] \
         && php-fpm -t 2>/dev/null
 }
-for ids in 1026:100 1000:10 1000:82 1000:1000; do
+for ids in 1026:100 1000:10 1000:82 1234801103:1234800513 4294967294:4294967294 1000:1000; do
     check "www-data gets the ids $ids" remapped "${ids%:*}" "${ids#*:}"
 done
 LOCAL_USER_ID=me
@@ -211,6 +235,18 @@ LOCAL_USER_ID=0
 check "the user root is ignored" remap_www_data
 LOCAL_USER_ID=00
 check "another spelling of the user root is refused" refused remap_www_data
+LOCAL_USER_ID=4294967295
+check "the user id behind the last one is refused" refused remap_www_data
+LOCAL_USER_ID=4294967296
+check "a user id beyond the range of Linux is refused" refused remap_www_data
+LOCAL_USER_ID=18446744073709551616
+check "a user id that Bash takes for 0 is refused" refused remap_www_data
+LOCAL_USER_ID=1000 LOCAL_GROUP_ID=4294967295
+check "the group id behind the last one is refused" refused remap_www_data
+LOCAL_GROUP_ID=4294967296
+check "a group id beyond the range of Linux is refused" refused remap_www_data
+LOCAL_GROUP_ID=18446744073709551616
+check "a group id that Bash takes for 0 is refused" refused remap_www_data
 LOCAL_USER_ID=1000 LOCAL_GROUP_ID=0
 check "the group root is refused" refused remap_www_data
 check "the ids stay for root" test "$(id -u www-data):$(id -g www-data)" = 1000:1000

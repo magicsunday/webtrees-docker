@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Runs the php-fpm health check of compose.external.yaml inside the runtime
+# Runs the php-fpm health check of compose.external-db.yaml inside the runtime
 # image, against a stand-in for the external database.
 #
 # Usage:
@@ -14,7 +14,7 @@ source "$repo_root/scripts/lib/images.env"
 
 # Compose turns `$$` into `$` before the shell of the container sees it.
 probe=$(docker run --rm -v "$repo_root:/work:ro" -w /work "$CI_IMAGE_YQ" \
-    '.services.phpfpm.healthcheck.test[1]' compose.external.yaml | sed 's/\$\$/$/g')
+    '.services.phpfpm.healthcheck.test[1]' compose.external-db.yaml | sed 's/\$\$/$/g')
 
 docker run --rm -i --network none \
     -v "$repo_root/tests/lib/database-stand-in.php:/stand-in.php:ro" \

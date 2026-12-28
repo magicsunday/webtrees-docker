@@ -32,6 +32,7 @@ use function addcslashes;
 use function array_diff_assoc;
 use function array_slice;
 use function bin2hex;
+use function chmod;
 use function error_reporting;
 use function fclose;
 use function file_exists;
@@ -52,6 +53,7 @@ use function rtrim;
 use function set_error_handler;
 use function sleep;
 use function sprintf;
+use function str_contains;
 use function strlen;
 use function time;
 use function touch;
@@ -164,8 +166,11 @@ final class Setup
             $config['dbtype'] = 'sqlite';
             $config['dbname'] = $sqliteName;
 
-            // webtrees cannot connect to a database file that does not exist yet.
-            if (!touch(Webtrees::DATA_DIR . $sqliteName . '.sqlite')) {
+            $databaseFile = Webtrees::DATA_DIR . $sqliteName . '.sqlite';
+
+            // webtrees cannot connect to a database file that does not exist yet. The
+            // file holds the family tree and accounts, so only webtrees may read it.
+            if (!file_exists($databaseFile) && (!touch($databaseFile) || !chmod($databaseFile, 0600))) {
                 throw new SetupException('Cannot create the SQLite database file in data/');
             }
         } elseif ($this->environment('MARIADB_PASSWORD') !== null) {
@@ -198,10 +203,18 @@ final class Setup
 
         if ($baseUrl !== null) {
             if (preg_match('~^https?://\S+$~D', $baseUrl) !== 1) {
-                throw new SetupException('WEBTREES_BASE_URL must start with http:// or https:// and contain no whitespace');
+                throw new SetupException('WEBTREES_BASE_URL must start with http:// or https:// and contain no whitespace. Behind Traefik the address comes from DOMAIN.');
             }
 
             $config['base_url'] = rtrim($baseUrl, '/');
+        }
+
+        // webtrees guesses a missing base URL from the address and then finds no page.
+        if (
+            ($config['rewrite_urls'] === '1')
+            && ($config['base_url'] === '')
+        ) {
+            throw new SetupException('WEBTREES_REWRITE_URLS=1 needs the address of the site in WEBTREES_BASE_URL, for example http://192.168.1.10:28080. WEBTREES_REWRITE_URLS=0 turns it off.');
         }
 
         if ($config === $stored) {
@@ -265,7 +278,8 @@ final class Setup
             throw new SetupException('Cannot write to data/. Check its owner and the free space.');
         }
 
-        $written = fwrite($stream, $content);
+        // The volume of a NAS can ignore the umask.
+        $written = chmod($temporaryFile, 0600) ? fwrite($stream, $content) : false;
 
         if (
             !fclose($stream)
@@ -296,8 +310,15 @@ final class Setup
                 DB::connection()->transaction(static fn () => $migrationService->seedDatabase());
             }
         } catch (PDOException $exception) {
+            $message = 'The update of the tables failed: ' . ($exception->getPrevious() ?? $exception)->getMessage();
+
+            // webtrees stores the version of the tables after all of them exist.
+            if (str_contains($message, 'already exists')) {
+                $message .= "\nIf the first start of this installation broke off, webtrees needs an empty database. See the help in the README.";
+            }
+
             throw new SetupException(
-                'The update of the tables failed: ' . ($exception->getPrevious() ?? $exception)->getMessage(),
+                $message,
                 0,
                 $exception,
             );

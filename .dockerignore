@@ -2,8 +2,17 @@
 /.env*
 /compose.yaml
 /compose.*.yaml
+# The files of an installation, which the image brings along.
+!/compose.yaml
+!/compose.external-db.yaml
+!/compose.mariadb.yaml
+!/compose.media.yaml
+!/compose.publish.yaml
+!/compose.sqlite.yaml
+!/compose.traefik.yaml
 /version
 /persistent
+/backup
 /app
 /setup/vendor
 !.env.dist

@@ -8,10 +8,12 @@ Docker images, and the compose chain. Self-hosters should follow the
 
 | Path | Purpose |
 |---|---|
-| `installer/` | Python wizard (Jinja templates + pytest suite) |
+| `install` | Installs webtrees for users, `--mode dev` hands over to the wizard |
+| `webtrees` | Backup, restore and update of an installation |
+| `installer/` | Python wizard of the development setup (Jinja templates + pytest suite) |
 | `rootfs/` | Files baked into the images at build time (nginx config, entrypoint scripts) |
 | `app/` | Bind-mounted webtrees source for `--mode dev` |
-| `setup/` | Composer manifests for the `core` and `full` editions plus webtrees patches |
+| `setup/` | Composer manifests for the `core` and `full` editions, webtrees patches, `stage-dist.sh` (code tree of the image) and `setup.php` (setup of webtrees at the start) |
 | `scripts/` | Buildbox helper scripts invoked by the make targets |
 | `Dockerfile` | Multi-stage build of the runtime images, the buildbox and the module tooling image (`grep '^FROM' Dockerfile` lists the stages); the wizard image is built separately from `installer/Dockerfile` |
 | `compose.yaml` | Base service definitions (db, phpfpm, nginx) |
@@ -34,7 +36,7 @@ of `make` targets drive those containers with host-side coreutils:
 | `docker` | Every CI target and the dev stack itself. |
 | Docker Compose plugin (`docker compose`) | `ci-compose-chains-lockstep`, `ci-portainer-templates-lockstep` and the dev stack. |
 | `bash`, `git` | `ci-shellcheck`, `ci-alpine-lockstep`, `ci-lockstep-tests`, the bundled scripts under `tests/` and `scripts/`. |
-| `cat`, `grep`, `sed`, `find`, `xargs`, `sort`, `comm`, `head`, `tail`, `wc`, `tr`, `printf`, `cp`, `mkdir`, `mktemp`, `column` | GNU coreutils as shipped on Linux/macOS/WSL — driven by the same Make recipes, `make help`'s own pipeline, and the bundled shell scripts. |
+| `cat`, `grep`, `sed`, `find`, `xargs`, `sort`, `comm`, `head`, `tail`, `wc`, `tr`, `printf`, `cp`, `mkdir`, `mktemp`, `tar`, `column` | GNU coreutils as shipped on Linux/macOS/WSL — driven by the same Make recipes, `make help`'s own pipeline, and the bundled shell scripts. |
 | `perl` | Lets the stages that run in parallel react to an aborted run. |
 | `awk` | The lockstep checkers that parse workflow / markdown structure (`ci-notify-needs-lockstep`, `ci-cron-poll-perms-lockstep`, and others). POSIX awk; gawk / mawk both work. |
 | `gh` (optional) | Auto-detected by the root Makefile to set `COMPOSER_AUTH`; without it, composer's anonymous rate limit applies. |
@@ -62,10 +64,11 @@ cd webtrees-docker
 ./install --mode dev
 ```
 
-The wizard writes `.env` with the dev compose chain — `compose.yaml +
-compose.pma.yaml + compose.development.yaml`, plus
-`compose.publish.yaml` in standalone proxy mode — and bind-mounts
-`./app` into phpfpm. Bring the stack up with `make up`; webtrees lives
+The wizard writes `.env` with the compose files of the development setup and
+mounts `./app` into phpfpm. `.env.dist` lists the combinations. An `.env`
+without `compose.external.yaml` needs `compose.mariadb.yaml` after
+`compose.yaml` in `COMPOSE_FILE`, because the bundled database has a file of its
+own. Bring the stack up with `make up`; webtrees lives
 at `http://localhost:50010`, phpMyAdmin at `http://localhost:50011`.
 
 Hostname customisation: pass `--dev-domain webtrees.local` (or any
@@ -100,8 +103,8 @@ module's working tree.
 ## Wizard Development
 
 The Python wizard lives in `installer/` and has its own pytest suite
-(113 tests covering rendering, prompts, prerequisites, port probing,
-secrets, demo-tree generation, dev flow).
+(rendering, prompts, prerequisites, port probing, secrets, demo-tree
+generation, dev flow).
 
 ```bash
 cd installer
@@ -155,7 +158,7 @@ git tag v1.2.3 && git push origin v1.2.3
 major from the `Dockerfile` and the newest PHP minor from
 `dev/php-versions.json`. A follow-up smoke job starts the
 `core` and `full` edition with the freshly built image of each version pair. The
-`demo` and `dev` cells only render their files.
+`dev` cells only render their files.
 
 ## Common Make Targets
 
@@ -222,7 +225,7 @@ published earlier contains. The job runs on the default branch, on its schedule
 and by hand, but not on a pull request. Run one cell locally with:
 
 ```bash
-./scripts/workflow/audit-bundled-packages.sh core 2.2.7 8.5
+./scripts/workflow/audit-bundled-packages.sh core <webtrees version> <PHP version>
 ```
 
 Each manifest of `setup/` ignores the advisories of the packages that webtrees
@@ -351,7 +354,9 @@ files of `setup/`. Repeat them when a patch fails, when `make install` refuses
 because `setup/` can have changed since.
 
 1. Update your checkout. If your `.env` sets `WEBTREES_VERSION`, set it to the
-   release of your webtrees line in `dev/versions.json`. Then run `make build`.
+   release of your webtrees line in `dev/versions.json`. If `COMPOSE_FILE` in
+   your `.env` names neither `compose.external.yaml` nor `compose.mariadb.yaml`,
+   add `compose.mariadb.yaml` after `compose.yaml`. Then run `make build`.
 2. Move everything except `README.md` from
    `app/vendor/fisharebest/webtrees/modules_v4` to a directory outside of
    `app/vendor/`.

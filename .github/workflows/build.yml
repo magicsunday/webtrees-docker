@@ -33,7 +33,7 @@ concurrency:
 
 # Least-privilege floor for the default GITHUB_TOKEN. The build/manifest/
 # scan/notify jobs that push to GHCR or file issues declare their own
-# wider blocks; the read-only jobs (matrix, smoke-test, demo-import-e2e)
+# wider blocks; the read-only jobs (matrix, smoke-test)
 # only check out and pull public images, so this floor is all they need.
 permissions:
     contents: read
@@ -874,287 +874,94 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                edition: [core, full, demo, dev]
+                edition: [core, full, dev]
                 entry: ${{ fromJson(needs.matrix.outputs.php_entries) }}
                 # Reuses the shared platform SSOT
                 # (needs.matrix.outputs.platforms); smoke only reads runner +
                 # arch, so the docker key on each entry rides along unused.
                 platform: ${{ fromJson(needs.matrix.outputs.platforms) }}
-        # The smoke-test runs on a fresh ubuntu-latest VM per matrix cell, so
-        # /tmp/smoke is naturally isolated; the matrix-derived suffix is
-        # belt-and-braces for any future migration to self-hosted runners
-        # that reuse the workspace. SMOKE_PORT is the single source of truth
-        # for both the installer's --port flag and the curl probe URL.
         env:
             SMOKE_DIR: /tmp/smoke-${{ matrix.edition }}-${{ matrix.entry.webtrees }}-${{ matrix.entry.php }}-${{ matrix.platform.arch }}
             SMOKE_PORT: 18080
             SMOKE_WEBTREES: ${{ matrix.entry.webtrees }}
             SMOKE_PHP: ${{ matrix.entry.php }}
-            SMOKE_ADMIN_ARGS: ${{ startsWith(matrix.entry.webtrees, '2.1.') && '--no-admin' || '' }}
             EDITION: ${{ matrix.edition }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
 
-            - name: Run installer (non-interactive)
+            - name: Render the development setup
+              if: matrix.edition == 'dev'
               env:
                   INSTALLER_TAG: ${{ needs.matrix.outputs.installer_tag }}
               run: |
                   set -euo pipefail
-                  mkdir -p "${SMOKE_DIR}"
-                  # WEBTREES_HELPER_IMAGE routes the wizard's internal
-                  # port-probe and admin-seed helpers through the
-                  # already-pulled installer image so the matrix does
-                  # not hammer Docker Hub's unauthenticated quota. The
-                  # composite action at .github/actions/installer-run/
-                  # applies the same setting on the default-path cells.
+                  # The checkout holds the changes under test, a fresh clone
+                  # would hold those of `main`.
+                  mkdir -p "${SMOKE_DIR}/repo"
+                  cp -a "$GITHUB_WORKSPACE/." "${SMOKE_DIR}/repo/"
                   installer_image="ghcr.io/magicsunday/webtrees-installer:${INSTALLER_TAG}"
-                  if [ "${EDITION}" = "dev" ]; then
-                      # Use the workspace that actions/checkout placed at
-                      # $GITHUB_WORKSPACE — a fresh `git clone` would always
-                      # pull `main` and skip any branch-under-test changes
-                      # to the dev compose chain.
-                      mkdir -p "${SMOKE_DIR}/repo"
-                      cp -a "$GITHUB_WORKSPACE/." "${SMOKE_DIR}/repo/"
-                      # --no-up keeps the cell fast: it only proves the
-                      # wizard renders a usable .env (incl. the new
-                      # WORK_DIR line that compose.development.yaml's
-                      # bind-mount device-paths depend on). The full
-                      # bring-up adds ~5-10 min of composer-install and
-                      # db init for diminishing return; a future cell
-                      # can cover it once the matrix budget allows.
-                      docker run --rm \
-                          -e WORK_DIR="${SMOKE_DIR}/repo" \
-                          -e WEBTREES_HELPER_IMAGE="${installer_image}" \
-                          -v "${SMOKE_DIR}/repo:/work" \
-                          -v /var/run/docker.sock:/var/run/docker.sock \
-                          "${installer_image}" \
-                          --mode dev --non-interactive --force --no-up \
-                          --proxy standalone --port "${SMOKE_PORT}" --pma-port 50011 \
-                          --dev-domain "webtrees.localhost:${SMOKE_PORT}" \
-                          --mariadb-root-password rootpw \
-                          --mariadb-database webtrees \
-                          --mariadb-user webtrees --mariadb-password devpw \
-                          --local-user-id 1000 --local-user-name developer
-                      test -f "${SMOKE_DIR}/repo/.env"
-                      grep -q "^ENVIRONMENT=development$" "${SMOKE_DIR}/repo/.env"
-                      grep -q "^COMPOSE_FILE=compose.yaml:compose.pma.yaml:compose.development.yaml:compose.publish.yaml$" "${SMOKE_DIR}/repo/.env"
-                      grep -q "^LOCAL_USER_ID=1000$" "${SMOKE_DIR}/repo/.env"
-                      grep -Fq "WORK_DIR=\"${SMOKE_DIR}/repo\"" "${SMOKE_DIR}/repo/.env"
-                      echo "dev edition: .env rendered with expected dev-chain"
-                      exit 0
-                  fi
-                  if [ "${EDITION}" = "demo" ]; then
-                      # Demo cell exits before stack-up, so the auto-admin
-                      # bootstrap is wasted work — and it would also leave a
-                      # `<project>_secrets` docker volume on the runner that
-                      # the cell never tears down. Keep --no-admin here.
-                      docker run --rm \
-                          -e WEBTREES_HELPER_IMAGE="${installer_image}" \
-                          -v "${SMOKE_DIR}:/work" \
-                          -v /var/run/docker.sock:/var/run/docker.sock \
-                          "${installer_image}" \
-                          --non-interactive --force --no-up --no-admin \
-                          --edition full --demo --demo-seed 42 \
-                          --proxy standalone --port "${SMOKE_PORT}"
-                      test -f "${SMOKE_DIR}/demo.ged"
-                      head -5 "${SMOKE_DIR}/demo.ged"
-                      grep -q "^2 VERS 5.5.1$" "${SMOKE_DIR}/demo.ged"
-                      echo "demo edition: demo.ged emitted (skip stack-up)"
-                      exit 0
-                  fi
-                  echo "${EDITION} edition: the following steps start and check the stack"
+                  # --no-up keeps the cell fast. It only proves that the wizard
+                  # renders a usable .env.
+                  docker run --rm \
+                      -e WORK_DIR="${SMOKE_DIR}/repo" \
+                      -e WEBTREES_HELPER_IMAGE="${installer_image}" \
+                      -v "${SMOKE_DIR}/repo:/work" \
+                      -v /var/run/docker.sock:/var/run/docker.sock \
+                      "${installer_image}" \
+                      --mode dev --non-interactive --force --no-up \
+                      --proxy standalone --port "${SMOKE_PORT}" --pma-port 50011 \
+                      --dev-domain "webtrees.localhost:${SMOKE_PORT}" \
+                      --mariadb-root-password rootpw \
+                      --mariadb-database webtrees \
+                      --mariadb-user webtrees --mariadb-password devpw \
+                      --local-user-id 1000 --local-user-name developer
+                  grep -q "^ENVIRONMENT=development$" "${SMOKE_DIR}/repo/.env"
+                  grep -q "^COMPOSE_FILE=compose.yaml:compose.mariadb.yaml:compose.pma.yaml:compose.development.yaml:compose.publish.yaml$" "${SMOKE_DIR}/repo/.env"
+                  grep -q "^LOCAL_USER_ID=1000$" "${SMOKE_DIR}/repo/.env"
+                  grep -Fq "WORK_DIR=\"${SMOKE_DIR}/repo\"" "${SMOKE_DIR}/repo/.env"
 
-            # The installer picks the catalog row tagged `latest`, or the first row
-            # when none has that tag. A catalog with the row of this cell alone
-            # makes it install that row.
-            - name: Prepare installer catalog for this matrix cell
-              if: matrix.edition != 'dev' && matrix.edition != 'demo'
+            - name: Install webtrees
+              if: matrix.edition != 'dev'
               run: |
                   set -euo pipefail
-                  manifest_dir="${SMOKE_DIR}/manifest"
-                  mkdir -p "$manifest_dir"
-                  jq -e --arg webtrees "$SMOKE_WEBTREES" --arg php "$SMOKE_PHP" '
-                      map(select(.webtrees == $webtrees and .php == $php))
-                      | if length == 1 then . else error("expected exactly one smoke matrix pin") end
-                  ' dev/versions.json > "$manifest_dir/versions.json"
-                  cp dev/nginx-version.json dev/installer-version.json "$manifest_dir/"
-
-            # The installer sets up an admin by default. webtrees 2.1 has no
-            # command line for that, so its cells get `--no-admin` and stop at
-            # the setup wizard. The action
-            # derives COMPOSE_PROJECT_NAME from the work-dir basename, so the
-            # secrets volume of the installer is the one that compose mounts.
-            - name: Run installer (default smoke)
-              if: matrix.edition != 'dev' && matrix.edition != 'demo'
-              uses: ./.github/actions/installer-run
-              with:
-                  work-dir: ${{ env.SMOKE_DIR }}
-                  installer-tag: ${{ needs.matrix.outputs.installer_tag }}
-                  manifest-dir: ${{ env.SMOKE_DIR }}/manifest
-                  args: --non-interactive --force --no-up --edition ${{ matrix.edition }} --proxy standalone --port ${{ env.SMOKE_PORT }} ${{ env.SMOKE_ADMIN_ARGS }}
-
-            - name: Check rendered PHP image before starting the stack
-              if: matrix.edition != 'dev' && matrix.edition != 'demo'
-              working-directory: ${{ env.SMOKE_DIR }}
-              run: bash "$GITHUB_WORKSPACE/scripts/workflow/check-smoke-image.sh" config "$EDITION" "$SMOKE_WEBTREES" "$SMOKE_PHP"
-
-            - name: Up stack
-              if: matrix.edition != 'dev' && matrix.edition != 'demo'
-              uses: ./.github/actions/compose-up
-              with:
-                  work-dir: ${{ env.SMOKE_DIR }}
-
-            - name: Wait for nginx healthy
-              working-directory: ${{ env.SMOKE_DIR }}
-              run: |
-                  case "${EDITION:-${{ matrix.edition }}}" in
-                      demo|dev)
-                          echo "${EDITION:-${{ matrix.edition }}} edition: Wait for nginx healthy step skipped"
-                          exit 0
-                          ;;
-                  esac
-                  set -euo pipefail
-                  # With an admin the entrypoint runs the whole bootstrap
-                  # (config, schema, admin account) before phpfpm starts. The
-                  # limit leaves room for that chain and the start of the
-                  # database on a cold runner.
-                  for i in $(seq 1 120); do
-                      health=$(docker inspect --format='{{.State.Health.Status}}' "$(docker compose ps -q nginx)" 2>/dev/null || echo starting)
-                      if [ "$health" = "healthy" ]; then
-                          echo "nginx healthy after ${i}s"
+                  image="ghcr.io/magicsunday/webtrees-php"
+                  [[ "$EDITION" != full ]] || image+="-full"
+                  mkdir -p "$SMOKE_DIR"
+                  cd "$SMOKE_DIR"
+                  printf '%s\n' "WEBTREES_IMAGE=$image" "WEBTREES_TAG=$SMOKE_WEBTREES-php$SMOKE_PHP" > .env
+                  # A pull from the registry fails now and then. The next run of
+                  # the installer goes on after a break.
+                  for attempt in 1 2 3; do
+                      if bash "$GITHUB_WORKSPACE/install" --yes --port "$SMOKE_PORT"; then
                           exit 0
                       fi
-                      sleep 1
+                      echo "::warning::attempt $attempt to install failed"
+                      sleep 10
                   done
-                  echo "::error::nginx did not become healthy within 120s"
-                  docker compose logs --tail=200
+                  echo "::error::the installation failed"
                   exit 1
 
-            - name: Verify running versions and probe HTTP
-              if: matrix.edition != 'dev' && matrix.edition != 'demo'
+            - name: Check the versions and the sign-in page
+              if: matrix.edition != 'dev'
               working-directory: ${{ env.SMOKE_DIR }}
-              run: bash "$GITHUB_WORKSPACE/scripts/workflow/check-smoke-image.sh" running "$EDITION" "$SMOKE_WEBTREES" "$SMOKE_PHP" "$SMOKE_PORT"
+              run: bash "$GITHUB_WORKSPACE/scripts/workflow/check-smoke-image.sh" "$SMOKE_WEBTREES" "$SMOKE_PHP" "$SMOKE_PORT"
 
-            - name: Tear down
-              if: always()
+            - name: Back up, restore and update
+              if: matrix.edition != 'dev'
               working-directory: ${{ env.SMOKE_DIR }}
               run: |
-                  case "${EDITION:-${{ matrix.edition }}}" in
-                      demo|dev)
-                          echo "${EDITION:-${{ matrix.edition }}} edition: Tear down step skipped"
-                          exit 0
-                          ;;
-                  esac
-                  docker compose down -v
-
-    demo-import-e2e:
-        name: demo-import E2E
-        needs: [matrix, smoke-test]
-        # Single-arch E2E on amd64 to keep matrix budget reasonable;
-        # arm64 import coverage falls out of the smoke-test matrix.
-        runs-on: ubuntu-latest
-        # Full stack-up + GEDCOM import; 30m absorbs the slow first-boot
-        # bootstrap (DB schema migration + AUTO_SEED + admin user) before
-        # the import even starts.
-        timeout-minutes: 30
-        # The smoke-test matrix's demo cell only proves the wizard emits
-        # demo.ged with the right GEDCOM header; the actual tree-import CLI
-        # path needs a running stack with a healthy DB and a populated
-        # data/config.ini.php (which only the admin-bootstrap writes).
-        # E2E_PORT is the single source of truth for both the installer's
-        # --port flag and the published listener.
-        env:
-            E2E_DIR: /tmp/demo-import-e2e
-            E2E_PORT: 18181
-            INSTALLER_TAG: ${{ needs.matrix.outputs.installer_tag }}
-        steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-              with:
-                  persist-credentials: false
-
-            - name: Prepare work-dir
-              run: mkdir -p "${E2E_DIR}"
-
-            # Admin-bootstrap is required: without WT_ADMIN_USER the phpfpm
-            # entrypoint does not write data/config.ini.php, and the webtrees
-            # CLI cannot reach the database without it. The composite action
-            # handles COMPOSE_PROJECT_NAME so the pre-seeded secrets volume
-            # aligns with the volume compose mounts on the host.
-            - name: Render stack via wizard
-              uses: ./.github/actions/installer-run
-              with:
-                  work-dir: ${{ env.E2E_DIR }}
-                  installer-tag: ${{ env.INSTALLER_TAG }}
-                  args: --non-interactive --force --no-up --edition full --demo --demo-seed 42 --proxy standalone --port ${{ env.E2E_PORT }} --admin-user e2e --admin-email e2e@example.org
-
-            - name: Verify demo.ged emitted
-              run: test -f "${E2E_DIR}/demo.ged"
-
-            - name: Bring stack up
-              uses: ./.github/actions/compose-up
-              with:
-                  work-dir: ${{ env.E2E_DIR }}
-
-            - name: Wait for db + phpfpm healthy (120s budget)
-              working-directory: ${{ env.E2E_DIR }}
-              run: |
                   set -euo pipefail
-                  # mariadb takes ~30-60s to finish first-boot schema init;
-                  # phpfpm waits for db-healthy then runs the admin-bootstrap
-                  # (config-ini + schema migration + user-create). Nginx is
-                  # intentionally NOT gated on here: until a tree is imported
-                  # webtrees returns 404 on /, so the nginx healthcheck stays
-                  # unhealthy even when the stack is fully usable for CLI.
-                  for i in $(seq 1 120); do
-                      db_h=$(docker inspect --format='{{.State.Health.Status}}' "$(docker compose ps -q db)" 2>/dev/null || echo starting)
-                      phpfpm_h=$(docker inspect --format='{{.State.Health.Status}}' "$(docker compose ps -q phpfpm)" 2>/dev/null || echo starting)
-                      if [ "$db_h" = "healthy" ] && [ "$phpfpm_h" = "healthy" ]; then
-                          echo "stack ready after ${i}s (db + phpfpm healthy)"
-                          exit 0
-                      fi
-                      sleep 1
-                  done
-                  echo "::error::stack did not become ready within 120s (db=$db_h phpfpm=$phpfpm_h)"
-                  docker compose logs --tail=200
-                  exit 1
+                  ./webtrees backup
+                  ./webtrees restore "$(find backup -mindepth 1 -maxdepth 1 -type d)" --yes --skip-backup
+                  ./webtrees update
+                  bash "$GITHUB_WORKSPACE/scripts/workflow/check-smoke-image.sh" "$SMOKE_WEBTREES" "$SMOKE_PHP" "$SMOKE_PORT"
 
-            - name: Copy GEDCOM + create + import demo tree
-              working-directory: ${{ env.E2E_DIR }}
-              run: |
-                  set -euo pipefail
-                  docker compose cp demo.ged phpfpm:/tmp/demo.ged
-                  # `tree --create` requires --title; the launcher lives at
-                  # public/index.php and must be invoked as www-data so it can
-                  # read data/config.ini.php (mode 0640, owner www-data).
-                  docker compose exec -T phpfpm su www-data -s /bin/sh -c \
-                      "cd /var/www/html && php public/index.php tree --create demo --title 'Demo Tree'"
-                  docker compose exec -T phpfpm su www-data -s /bin/sh -c \
-                      "cd /var/www/html && php public/index.php tree-import demo /tmp/demo.ged"
-
-            - name: Assert demo tree imported
-              working-directory: ${{ env.E2E_DIR }}
-              run: |
-                  set -euo pipefail
-                  # tree-list --format=json emits one object per tree with
-                  # name + imported fields; jq -e exits non-zero if no entry
-                  # matches, which also proves the import (not just create)
-                  # ran. The ASCII table form was ambiguous: `demo` lives in
-                  # column 2 (Name), not column 1 (ID), so a `^| demo `
-                  # anchor never matched.
-                  output=$(docker compose exec -T phpfpm su www-data -s /bin/sh -c \
-                      "cd /var/www/html && php public/index.php tree-list --format=json")
-                  printf '%s\n' "$output"
-                  if ! jq -e 'any(.[]; .name == "demo" and .imported == "yes")' <<< "$output" >/dev/null; then
-                      echo "::error::tree-list output does not contain an imported 'demo' tree"
-                      exit 1
-                  fi
-
-            - name: Tear down
-              if: always()
-              working-directory: ${{ env.E2E_DIR }}
-              run: docker compose down -v
+            - name: Show the logs
+              if: failure() && matrix.edition != 'dev'
+              working-directory: ${{ env.SMOKE_DIR }}
+              run: docker compose logs --tail=200
 
     scan-images:
         name: scan ${{ matrix.edition }} ${{ matrix.entry.webtrees }}-${{ matrix.entry.php }}
@@ -1325,7 +1132,7 @@ jobs:
         # IMPORTANT: keep this `needs:` list in sync with every other job
         # in the workflow. GHA has no glob for `needs:`, so a missing entry
         # silently disables failure notification for that job.
-        needs: [matrix, build-php, build-php-full, build-nginx, build-installer, build-module-base, manifest-php, manifest-php-full, manifest-nginx, manifest-installer, manifest-module-base, scan-images, scan-module-base, smoke-test, demo-import-e2e]
+        needs: [matrix, build-php, build-php-full, build-nginx, build-installer, build-module-base, manifest-php, manifest-php-full, manifest-nginx, manifest-installer, manifest-module-base, scan-images, scan-module-base, smoke-test]
         if: failure() && github.event_name != 'pull_request'
         runs-on: ubuntu-latest
         timeout-minutes: 5

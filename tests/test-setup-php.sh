@@ -12,6 +12,7 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." >/dev/null && pwd)
 
 docker run --rm -i --network none --entrypoint bash \
     -v "$repo/setup/setup.php:/setup.php:ro" \
+    -v "$repo/webtrees:/webtrees:ro" \
     -v "$repo/tests/lib/check.sh:/check.sh:ro" \
     "${TEST_IMAGE:?name the image to test}" -s <<'CHECKS'
 set -o nounset
@@ -27,7 +28,7 @@ setup() {
     local variables=()
     while [[ "$1" != -- ]]; do variables+=("$1"); shift; done
     shift
-    env "${variables[@]}" su www-data -s /bin/sh -c 'exec php /setup.php "$@"' setup "$@" >/tmp/out 2>&1
+    env "${variables[@]}" su www-data -s /bin/sh -c 'exec php "${SETUP:-/setup.php}" "$@"' setup "$@" >/tmp/out 2>&1
 }
 refused() { ! setup "$@"; }
 says() { grep -qF -- "$1" /tmp/out; }
@@ -62,6 +63,11 @@ check "only webtrees can read the file" test "$(stat -c %a:%U "$config")" = 600:
 check "the first line hides the file from a browser" test "$(head -1 "$config")" = '; <?php return; ?> DO NOT DELETE THIS LINE'
 check "the defaults are complete" test "$(key dbtype) $(key dbhost) $(key dbport) $(key dbname) $(key tblpfx)" = "mysql db 3306 webtrees wt_"
 printf '%s\n' 'mysql_utf8mb4 = "1"' 'own_key = "own value"' >> "$config"
+check "readable addresses without a base URL are refused" refused WEBTREES_REWRITE_URLS=1 -- config
+check "the message names the missing variable" says WEBTREES_BASE_URL
+check "an address without a name is refused" refused WEBTREES_BASE_URL=https:// -- config
+check "the message names DOMAIN for it" says DOMAIN
+check "the file still turns them off" test "$(key rewrite_urls)" = 0
 check "single values are changed" setup WEBTREES_BASE_URL=https://example.org/tree/ -- config
 check "the base URL arrives" test "$(key base_url)" = https://example.org/tree
 for switch in 1:1 0:0 yes:0 true:1 false:0 TRUE:1 FALSE:0 1:1 yes:1; do
@@ -87,7 +93,14 @@ echo 'dbpass="broken-secret' >> "$config"
 check "a broken file is refused" refused MARIADB_HOST=other -- config
 check "a broken file is not quoted" silent_about broken-secret
 rm "$config"
+# A volume of a NAS can ignore the umask, so the mode is set on its own.
+sed 's/umask(0077)/umask(0022)/' /setup.php > /loose.php
+check "the copy of the program is another one" bash -c '! cmp -s /setup.php /loose.php'
+check "a file is written without a working umask" setup SETUP=/loose.php MARIADB_PASSWORD=x -- config
+check "only webtrees can read that file" test "$(stat -c %a "$config")" = 600
+rm "$config"
 check "a database in a file is written" setup SQLITE_DBNAME=webtrees -- config
+check "only webtrees can read the database" test "$(stat -c %a "$data/webtrees.sqlite")" = 600
 check "a start with the variables of both databases completes" setup SQLITE_DBNAME=webtrees MARIADB_PASSWORD=x MARIADB_DATABASE=family -- config
 check "the database in a file goes first" test "$(key dbtype) $(key dbname)" = "sqlite webtrees"
 check "a change to MariaDB is written" setup MARIADB_PASSWORD=x MARIADB_DATABASE=family -- config
@@ -98,8 +111,23 @@ chown root:root "$data"
 check "a data directory without write access is refused" refused MARIADB_PASSWORD=x -- config
 chown www-data:www-data "$data"
 
+# The settings that the script webtrees reads for a backup
+mkdir -p /var/www/data
+printf '%s\n' 'dbtype="mysql"' 'dbname="name"' 'tblpfx="wt_"' 'dbkey="a.key"' 'dbcert="b.pem"' 'dbca="c.pem"' 'dbverify="1"' \
+    >/var/www/data/config.ini.php
+program=$(sed -n "/ php .* -r '\$/,/' <\/dev\/null/p" /webtrees | sed -e 1d -e "s/' <\/dev\/null.*//")
+check "a backup reads the settings in their order" \
+    test "$(php -r "$program" | tr '\n' ' ')" = "mysql name wt_ a.key b.pem c.pem 1 "
+sed -i 's/^dbverify=.*/dbverify=""/' /var/www/data/config.ini.php
+check "a backup reads that the certificate is not checked" test "$(php -r "$program" | tail -n 1)" = 0
+rm /var/www/data/config.ini.php
+
 # Database and administrator
 all=(SQLITE_DBNAME=webtrees WT_ADMIN_USER='Jane Doe' WT_ADMIN_PASSWORD="$secret")
+sql 'CREATE TABLE wt_gedcom (gedcom_id INTEGER)'
+check "a database with a part of the tables is refused" refused SQLITE_DBNAME=webtrees -- config database admin mail
+check "the message names the way out" says "needs an empty database"
+rm "$data/webtrees.sqlite"
 check "a database without an administrator is refused" refused SQLITE_DBNAME=webtrees -- config database admin mail
 check "the message names WT_ADMIN_USER" says WT_ADMIN_USER
 check "the first start completes" setup "${all[@]}" -- config database admin mail

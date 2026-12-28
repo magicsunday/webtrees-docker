@@ -950,13 +950,13 @@ def test_render_external_db_probes_the_database(
 ) -> None:
     """php-fpm is healthy only with a reachable external database, and nginx waits for that.
 
-    `tests/test-external-db-health.sh` runs the probe of `compose.external.yaml`,
+    `tests/test-external-db-health.sh` runs the probe of `compose.external-db.yaml`,
     so the rendered one has to be the same.
     """
     render_files(input_model=standalone_external_db, target_dir=tmp_path)
 
     services = yaml.safe_load((tmp_path / "compose.yaml").read_text())["services"]
-    override = yaml.safe_load((validated_repo_root / "compose.external.yaml").read_text())
+    override = yaml.safe_load((validated_repo_root / "compose.external-db.yaml").read_text())
     probe = services["phpfpm"]["healthcheck"]["test"]
     assert "new PDO(" in probe[1]
     assert probe == override["services"]["phpfpm"]["healthcheck"]["test"]
