@@ -345,11 +345,14 @@ chmod +x "$work/bin/docker"
 project_check() {
     status=0
     (cd "$from" && STUB_FOLDER=$1 STUB_APP=$2 STUB_DATABASE=$3 PATH="$work/bin:$PATH" \
-        bash "$repo/scripts/dev/check-project.sh" demo) >"$OUT" 2>&1 || status=$?
+        bash "$repo/scripts/dev/check-project.sh") >"$OUT" 2>&1 || status=$?
 }
 
 LAYOUT="project check"
+unset COMPOSE_PROJECT_NAME
 folder project
+# Compose reads the name without the quotes and the comment.
+printf "COMPOSE_PROJECT_NAME='demo' # mine\n" >"$dir/.env"
 from=$dir
 project_check "" "" ""
 check "a free name passes, whatever other containers run" test "$status" -eq 0
@@ -364,6 +367,11 @@ check "a plain database volume of an installation is refused" test "$status" -ne
 project_check "" "" "${dir}2/persistent/database"
 check "a volume of a folder with a longer name is refused" test "$status" -ne 0
 check "the message names the setting" grep -qF -- COMPOSE_PROJECT_NAME "$OUT"
+export COMPOSE_PROJECT_NAME=other
+project_check "" "" ""
+check "the name of the environment wins over .env" test "$status" -ne 0
+check "that name is in the message" grep -qF -- "project name other " "$OUT"
+unset COMPOSE_PROJECT_NAME
 
 # Compose records the path it was called with, which can be the link or its target.
 LAYOUT="project check through a link"
@@ -409,7 +417,7 @@ check "the test browser is removed too" grep -qx 'docker compose --profile brows
 LAYOUT="make _install"
 dry_run _install
 check "the dry run ends well" test "$status" -eq 0
-check "the project name is checked" grep -qxF './scripts/dev/check-project.sh "demo"' "$OUT"
+check "the project name is checked" grep -qxF './scripts/dev/check-project.sh' "$OUT"
 check "the images are built" grep -qx 'make build' "$OUT"
 check "the check runs before the build" test "$(line check-project.sh)" -lt "$(line '^make build$')"
 check "the language files are updated" grep -qF ./scripts/build/update-languages.sh "$OUT"

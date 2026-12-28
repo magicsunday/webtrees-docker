@@ -18,7 +18,7 @@ install: .logo ## Sets up the development environment: .env, images, application
 	@$(MAKE) _install
 
 _install:
-	@./scripts/dev/check-project.sh "$(COMPOSE_PROJECT_NAME)"
+	@./scripts/dev/check-project.sh
 	@$(MAKE) build
 	@$(COMPOSE_BUILD_ROOT) ./scripts/build/set-permissions.sh
 	@${COMPOSE_BUILD_COMPOSER} ./scripts/build/install-application.sh

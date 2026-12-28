@@ -14,19 +14,13 @@ fail() {
     exit 1
 }
 
-# The address of this computer in the home network, the same way `install` finds it.
-for name in _filter_lan_ipv4 _default_route_ipv4 _macos_lan_ipv4 lan_address; do
+# Reads .env and finds the address of this computer in the home network the same
+# way as `install` does.
+for name in _filter_lan_ipv4 _default_route_ipv4 _macos_lan_ipv4 lan_address setting; do
     definition=$(sed -n "/^$name() {\$/,/^}\$/p" install)
     [[ -n "$definition" ]] || fail "install does not define $name"
     eval "$definition"
 done
-
-# The value that Docker Compose takes from .env for a name.
-setting() {
-    [[ -f .env ]] || return 0
-    sed -nE "s/^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*=[[:space:]]*//p" .env | tail -n 1 \
-        | sed -e 's/[[:space:]]#.*//' -e 's/[[:space:]]*$//' -e "s/^'\(.*\)'\$/\1/" -e 's/^"\(.*\)"$/\1/'
-}
 
 lines=""
 
