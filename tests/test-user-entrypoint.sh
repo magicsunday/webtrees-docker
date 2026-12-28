@@ -35,7 +35,7 @@ run_entrypoint() {
         -v "$repo/rootfs/opt/user-entrypoint.sh":/entrypoint.sh:ro \
         -v "$work/gitconfig":/root/.gitconfig:ro \
         --entrypoint sh "$TEST_IMAGE" -c \
-        'apk add --no-cache shadow >/dev/null 2>&1 && mkdir -p /work && cd /work && exec bash /entrypoint.sh sh -c "id -u; id -g; stat -c %u:%g \"\$HOME\""' \
+        'apk add --no-cache shadow >/dev/null 2>&1 && mkdir -p /work && cd /work && exec bash /entrypoint.sh sh -c "id -u; id -g; stat -c %u:%g \"\$HOME\"; stat -c bashrc:%u:%g \"\$HOME/.bashrc\""' \
         >/tmp/out 2>&1 || status=$?
 }
 
@@ -47,6 +47,7 @@ expect() {
     check "the user id is $2" grep -qx -- "$2" /tmp/out
     check "the group id is $3" grep -qx -- "$3" /tmp/out
     check "the home folder belongs to $2:$3" grep -qx -- "$2:$3" /tmp/out
+    check "the profile belongs to $2:$3" grep -qx -- "bashrc:$2:$3" /tmp/out
 }
 
 # refuse <description> <uid> <gid> <user name> <text of the message>
@@ -55,6 +56,7 @@ refuse() {
     run_entrypoint "$2" "$3" "$4" www-data
     check "the run fails" test "$status" -ne 0
     check "the message names $5" grep -qF -- "$5" /tmp/out
+    check "no environment is set up" test -z "$(grep -F "Setting up user environment" /tmp/out)"
 }
 
 expect "ids of macOS" 501 20 developer staff
@@ -66,6 +68,9 @@ expect "a group name of the image with another id" 1000 1234 developer www-data
 # The image has the user guest with the id 405 and the user ftp.
 refuse "a user id of the image" 405 82 developer "LOCAL_USER_ID"
 refuse "a user name of the image" 1000 82 ftp "LOCAL_USER_NAME"
+# The web server user of the image, by its name and by its id.
+refuse "the name of the web server user" 1000 1000 www-data "LOCAL_USER_NAME"
+refuse "the ids of the web server user" 82 82 www-data "LOCAL_USER_ID"
 
 rm -f /tmp/out
 exit "$fail"

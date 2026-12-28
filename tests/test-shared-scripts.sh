@@ -1335,8 +1335,8 @@ cat > "$install_sandbox/scripts/configuration" <<'EOF'
 APP_DIR="$PWD/app"
 WEBTREES_VERSION=2.2.6
 USE_EXISTING_DB=0
-LOCAL_USER_ID=$(id -u)
-LOCAL_GROUP_ID=$(id -g)
+LOCAL_USER_ID=${TEST_UID:-$(id -u)}
+LOCAL_GROUP_ID=${TEST_GID:-$(id -g)}
 validate_environment() { :; }
 log_success() { echo "$*"; }
 log_warning() { echo "$*"; }
@@ -1385,6 +1385,22 @@ run_test \
     "seed_install_data && cd '$install_sandbox' && rm -f composer.log && status=0; COMPOSER_LOG=composer.log COMPOSER_GONE=1 COMPOSER_RC=7 ./scripts/build/install-application.sh || status=\$?; test \$status -eq 7 && grep -q '^install ' composer.log && test -f $install_data/media/kept && test ! -e app/webtrees-data.kept" \
     0
 
+# The setup wizard of webtrees writes into data/, so its owner and mode are set.
+# Only root may give files away, so a stand-in records the call. It stays out of
+# the stub directory, which later cases search too.
+mkdir "$stub_dir/owner"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho "$*" >>"$CHOWN_LOG"\n' >"$stub_dir/owner/chown"
+chmod +x "$stub_dir/owner/chown"
+run_test \
+    "install-application.sh: data/ gets the user and group of the settings" \
+    "seed_install_data && chmod 0700 '$install_sandbox/$install_data' && cd '$install_sandbox' && rm -f chown.log && PATH=\"$stub_dir/owner:\$PATH\" CHOWN_LOG=\"\$PWD/chown.log\" TEST_UID=4242 TEST_GID=4343 ./scripts/build/install-application.sh && grep -qxF '4242:4343 $install_sandbox/$install_data' chown.log" \
+    0
+run_test \
+    "install-application.sh: the user and the group can write into data/" \
+    "stat -c %a '$install_sandbox/$install_data' | grep -x '77[0-7]'" \
+    0
+
 # A file in the place of the package keeps the directory from going back.
 run_test \
     "install-application.sh: a restore that fails keeps the status of composer" \
@@ -1398,7 +1414,7 @@ run_test \
 run_test \
     "install-application.sh: a leftover from an interrupted run stops it before composer" \
     "seed_install_data && cd '$install_sandbox' && mkdir app/webtrees-data.kept && ./scripts/build/install-application.sh" \
-    1 "Make sure that no Composer runs any more"
+    1 "$install_sandbox/app/webtrees-data.kept is left from an interrupted run. Make sure that no Composer runs any more, remove $install_sandbox/$install_data if it exists and move the parked folder to that path."
 run_test \
     "install-application.sh: a leftover from an interrupted run keeps composer from running" \
     "seed_install_data && cd '$install_sandbox' && mkdir app/webtrees-data.kept && rm -f composer.log && ! COMPOSER_LOG=composer.log ./scripts/build/install-application.sh && test ! -e composer.log && test -f $install_data/media/kept" \
@@ -1443,6 +1459,12 @@ for composer_script in composer-install.sh composer-update.sh; do
         "cd '$install_sandbox' && ! grep -qxF 'skips patches' composer.log" \
         0
 done
+
+# Composer succeeds here, so only the failed restore can make the script fail.
+run_test \
+    "composer-install.sh: a restore that fails ends it with an error" \
+    "seed_install_data && cd '$install_sandbox' && status=0; COMPOSER_BLOCKS=1 APP_DIR=\"\$PWD/app\" ./scripts/build/composer-install.sh || status=\$?; test \$status -ne 0 && test -f app/webtrees-data.kept/media/kept" \
+    0
 
 # This directory is the whole search path, so the program patch is missing.
 mkdir -p "$stub_dir/without-patch"

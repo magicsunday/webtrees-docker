@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
-# Tests scripts/dev/write-env.sh, which completes the .env of a development setup.
-# Each case runs a copy of the script in a folder of its own, without Docker.
+# Tests what `make install` does before it uses Docker: scripts/dev/write-env.sh,
+# which completes the .env, scripts/dev/check-project.sh and the commands of the
+# Make targets. Each case uses a folder of its own, without Docker.
 
 set -o errexit -o nounset -o pipefail
 
@@ -37,9 +38,12 @@ folder() {
 }
 
 # write [<home>] runs the script in $dir. Output in /tmp/out, status in $status.
+# write_env holds further variables of the run.
+write_env=()
 write() {
     status=0
     env -u DOCKER_HOST -u SUDO_UID -u SUDO_GID HOME="${1:-$work/home}" PATH="$work/bin:$PATH" \
+        ${write_env[@]+"${write_env[@]}"} \
         bash "$dir/scripts/dev/write-env.sh" >/tmp/out 2>&1 || status=$?
 }
 
@@ -55,6 +59,11 @@ is() {
 
 mode() {
     stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"
+}
+
+# The value that .env.dist gives a name.
+dist() {
+    sed -n "s/^$1=//p" "$repo/.env.dist"
 }
 
 # shellcheck disable=SC2329 # check runs it by name.
@@ -91,6 +100,21 @@ check "the media folder is there" test -d "$dir/persistent/media"
 check "the application folder is there" test -d "$dir/app"
 check "no password is printed" test -z "$(grep -F -- "$(value MARIADB_PASSWORD)" /tmp/out)"
 check "the build scripts accept the settings" valid_for_scripts
+check "the environment is the development one" is ENVIRONMENT development
+for key in WEBTREES_VERSION WEBTREES_NGINX_VERSION NGINX_CONFIG_REVISION NGINX_BASE DOCKER_SERVER \
+    MARIADB_PORT MARIADB_DATABASE MARIADB_USER APP_DIR LOCAL_GROUP_ID LOCAL_GROUP_NAME \
+    WEBTREES_TABLE_PREFIX WEBTREES_REWRITE_URLS PHP_MAX_EXECUTION_TIME PHP_MAX_INPUT_VARS \
+    PHP_MEMORY_LIMIT PHP_POST_MAX_SIZE PHP_UPLOAD_MAX_FILESIZE UPLOAD_LIMIT; do
+    check "$key is the one of .env.dist" is "$key" "$(dist "$key")"
+done
+root_password=$(value MARIADB_ROOT_PASSWORD)
+check "the root password is long" test "${#root_password}" -ge 32
+check "the database is a new one" is USE_EXISTING_DB 0
+check "the group is the one of the web server" is LOCAL_GROUP_ID 82
+check "the buildbox user has a name" is LOCAL_USER_NAME developer
+for folder_name in persistent persistent/database persistent/media app; do
+    check "all can enter $folder_name" test "$(mode "$dir/$folder_name")" = 755
+done
 
 LAYOUT="second run"
 cp "$dir/.env" "$work/before"
@@ -127,16 +151,98 @@ check "the password stays" is MARIADB_PASSWORD own-secret
 check "the project name stays" is COMPOSE_PROJECT_NAME other
 check "a last line without a line break stays" is LOCAL_USER_ID 1234
 
+# Every spelling here is one that Docker Compose reads. The later COMPOSE_FILE
+# line replaces the blank one.
+LAYOUT="a hand-edited .env"
+folder hand-edited
+line_21=$(sed -n 's/.*"webtrees": "\(2\.1\.[0-9]*\)".*/\1/p' "$repo/dev/versions.json" | head -n 1)
+php_21=$(sed -n "s/.*\"webtrees\": \"${line_21//./\\.}\", \"php\": \"\([0-9.]*\)\".*/\1/p" "$repo/dev/versions.json" | head -n 1)
+cat >"$dir/.env" <<ENV
+COMPOSE_FILE=
+  export MARIADB_PASSWORD = "own pass"  
+APP_PORT="8080" # web
+WEBTREES_VERSION='$line_21'   
+COMPOSE_FILE=compose.yaml:compose.development.yaml
+ENV
+write
+check "the run ends well" test "$status" -eq 0
+check "no second password is added" test "$(grep -c 'MARIADB_PASSWORD[[:space:]]*=' "$dir/.env")" -eq 1
+check "the address uses the port without quotes and comment" is DEV_DOMAIN 192.168.1.50:8080
+check "the PHP version fits the quoted version" is PHP_VERSION "$php_21"
+check "the last chain of the file counts" is COMPOSE_FILE compose.yaml:compose.development.yaml
+check "no chain is added" test "$(grep -c '^COMPOSE_FILE=' "$dir/.env")" -eq 2
+
 LAYOUT="webtrees 2.1"
 folder old-line
 printf 'WEBTREES_VERSION=%s\n' "$(sed -n 's/.*"webtrees": "\(2\.1\.[0-9]*\)".*/\1/p' "$repo/dev/versions.json" | head -n 1)" >"$dir/.env"
 write
 check "the PHP version fits that line" is PHP_VERSION 8.4
 
+LAYOUT="a webtrees version without images"
+folder unknown-version
+printf 'WEBTREES_VERSION=9.9.9\n' >"$dir/.env"
+write
+check "the PHP version is the one of .env.dist" is PHP_VERSION "$(dist PHP_VERSION)"
+
 LAYOUT="folder named webtrees"
 folder webtrees
 write
 check "the name differs from an installation" is COMPOSE_PROJECT_NAME webtrees-dev
+
+LAYOUT="folder with capitals, a dot and a leading underscore"
+folder _My.Tree
+write
+check "the name is one that Docker Compose accepts" is COMPOSE_PROJECT_NAME mytree
+
+# A stand-in for `chown`, because only root may give files away.
+mkdir "$work/sudo-bin"
+cat >"$work/sudo-bin/chown" <<SH
+#!/bin/sh
+echo "\$*" >>"$work/chown.log"
+SH
+chmod +x "$work/sudo-bin/chown"
+
+LAYOUT="called with sudo"
+folder sudo
+write_env=(SUDO_UID=4242 SUDO_GID=4343 PATH="$work/sudo-bin:$work/bin:$PATH")
+write
+write_env=()
+check "the run ends well" test "$status" -eq 0
+check "the user id is the one of the caller of sudo" is LOCAL_USER_ID 4242
+check "the caller gets .env and the new folders" grep -qxF \
+    "4242:4343 .env persistent persistent/database persistent/media app" "$work/chown.log"
+
+LAYOUT="Docker on another computer"
+folder remote
+write_env=(DOCKER_HOST=ssh://other)
+write
+write_env=()
+check "the address is the own computer" is DEV_DOMAIN localhost:50010
+
+# The kernel name comes from a file of the test instead of /proc.
+LAYOUT="Linux in Windows"
+folder wsl
+echo 5.15.0-microsoft-standard-WSL2 >"$work/osrelease"
+sed "s|/proc/sys/kernel/osrelease|$work/osrelease|" "$repo/install" >"$dir/install"
+write
+check "the address is the own computer" is DEV_DOMAIN localhost:50010
+
+# macOS has neither `ip` nor `hostname -I`.
+mkdir "$work/mac-bin"
+printf '#!/bin/sh\nexit 1\n' >"$work/mac-bin/ip"
+printf '#!/bin/sh\nexit 1\n' >"$work/mac-bin/hostname"
+cat >"$work/mac-bin/ipconfig" <<'SH'
+#!/bin/sh
+[ "$*" = "getifaddr en0" ] && echo 192.168.7.7
+SH
+chmod +x "$work/mac-bin/ip" "$work/mac-bin/hostname" "$work/mac-bin/ipconfig"
+
+LAYOUT="macOS"
+folder mac
+write_env=(PATH="$work/mac-bin:$work/bin:$PATH")
+write
+write_env=()
+check "the address is the one in the home network" is DEV_DOMAIN 192.168.7.7:50010
 
 LAYOUT="folder without letters"
 folder "..."
@@ -161,6 +267,14 @@ LAYOUT="external database without its settings"
 folder external
 refused "COMPOSE_FILE=compose.yaml:compose.pma.yaml:compose.development.yaml:compose.external.yaml" "MARIADB_HOST"
 
+LAYOUT="external database without its password"
+folder external-host
+refused $'COMPOSE_FILE=compose.yaml:compose.development.yaml:compose.external.yaml\nMARIADB_HOST=database' "MARIADB_PASSWORD"
+
+LAYOUT="external database without its server"
+folder external-password
+refused $'COMPOSE_FILE=compose.yaml:compose.development.yaml:compose.external.yaml\nMARIADB_PASSWORD=own' "MARIADB_HOST"
+
 LAYOUT="external database"
 folder external-set
 printf 'COMPOSE_FILE=compose.yaml:compose.development.yaml:compose.external.yaml\nMARIADB_HOST=database\nMARIADB_PASSWORD=own\n' >"$dir/.env"
@@ -180,6 +294,7 @@ write
 check "the run ends well" test "$status" -eq 0
 check "HTTPS is enforced" is ENFORCE_HTTPS TRUE
 check "the domain stays" is DEV_DOMAIN tree.example.org
+check "no hint about HTTPS is given" test -z "$(grep -F ENFORCE_HTTPS /tmp/out)"
 
 LAYOUT="HTTPS without a proxy"
 folder https
@@ -189,40 +304,112 @@ check "the run ends well" test "$status" -eq 0
 check "the setting stays" is ENFORCE_HTTPS TRUE
 check "the user is told" grep -qF -- "ENFORCE_HTTPS" /tmp/out
 
+LAYOUT="HTTPS in lower case without a proxy"
+folder https-lower
+printf 'ENFORCE_HTTPS=true\n' >"$dir/.env"
+write
+check "the user is told" grep -qF -- "ENFORCE_HTTPS" /tmp/out
+
 # The project check, with a stand-in for Docker. STUB_FOLDER is the folder of a
-# container, STUB_DEVICE the folder of a volume.
+# container of the project, STUB_APP and STUB_DATABASE are the folders of its two
+# volumes. Without the filter on the project the answer holds a foreign container.
 cat >"$work/bin/docker" <<'SH'
 #!/bin/sh
 case "$1 $2" in
-    "ps --all") echo "${STUB_FOLDER:-}" ;;
+    "ps --all")
+        echo "${STUB_FOLDER:-}"
+        case "$*" in
+            *"--filter label=com.docker.compose.project=demo "*) ;;
+            *) echo /srv/unrelated ;;
+        esac
+        ;;
     "volume inspect")
-        [ -n "${STUB_DEVICE:-}" ] || exit 1
-        echo "$STUB_DEVICE"
+        for volume; do :; done
+        case "$volume" in
+            demo_app) device=${STUB_APP:-} ;;
+            demo_database) device=${STUB_DATABASE:-} ;;
+            *) device="" ;;
+        esac
+        [ -n "$device" ] || exit 1
+        echo "$device"
         ;;
 esac
 SH
 chmod +x "$work/bin/docker"
 
-# project_check <folder of a container> <device of a volume>
+# project_check <folder of a container> <app volume> <database volume> runs the
+# check in the folder $from.
 project_check() {
     status=0
-    (cd "$dir" && STUB_FOLDER=$1 STUB_DEVICE=$2 PATH="$work/bin:$PATH" \
+    (cd "$from" && STUB_FOLDER=$1 STUB_APP=$2 STUB_DATABASE=$3 PATH="$work/bin:$PATH" \
         bash "$repo/scripts/dev/check-project.sh" demo) >/tmp/out 2>&1 || status=$?
 }
 
 LAYOUT="project check"
 folder project
-project_check "" ""
-check "a free name passes" test "$status" -eq 0
-project_check "$dir" "$dir/persistent/database"
+from=$dir
+project_check "" "" ""
+check "a free name passes, whatever other containers run" test "$status" -eq 0
+project_check "$dir" "$dir/app" "$dir/persistent/database"
 check "the own containers and volumes pass" test "$status" -eq 0
-project_check /srv/other ""
+project_check /srv/other "" ""
 check "containers of another folder are refused" test "$status" -ne 0
-project_check "" "<no value>"
-check "a plain volume of an installation is refused" test "$status" -ne 0
-project_check "" "${dir}2/persistent/database"
+project_check "" "<no value>" ""
+check "a plain app volume of an installation is refused" test "$status" -ne 0
+project_check "" "" "<no value>"
+check "a plain database volume of an installation is refused" test "$status" -ne 0
+project_check "" "" "${dir}2/persistent/database"
 check "a volume of a folder with a longer name is refused" test "$status" -ne 0
 check "the message names the setting" grep -qF -- COMPOSE_PROJECT_NAME /tmp/out
+
+# Compose records the path it was called with, which can be the link or its target.
+LAYOUT="project check through a link"
+physical=$(cd "$dir" && pwd -P)
+from=$work/link
+ln -s "$dir" "$from"
+project_check "$from" "$from/app" "$from/persistent/database"
+check "paths through the link pass" test "$status" -eq 0
+project_check "$physical" "$physical/app" "$physical/persistent/database"
+check "paths behind the link pass" test "$status" -eq 0
+
+# The Make targets, run dry in a copy. The stand-in for Docker only has to answer
+# for Compose.
+mkdir "$work/make-bin"
+printf '#!/bin/sh\nexit 0\n' >"$work/make-bin/docker"
+chmod +x "$work/make-bin/docker"
+folder make
+cp -R "$repo/Makefile" "$repo/Make" "$dir/"
+printf 'COMPOSE_PROJECT_NAME=demo\n' >"$dir/.env"
+
+# dry_run <target> writes the commands of the target into /tmp/out.
+dry_run() {
+    status=0
+    (cd "$dir" && env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u TERM GITHUB_TOKEN= \
+        PATH="$work/make-bin:$PATH" make -n "$1") >/tmp/out 2>&1 || status=$?
+}
+
+# line <pattern> prints the number of the first command that matches.
+line() {
+    grep -n -m 1 -- "$1" /tmp/out | cut -d: -f1
+}
+
+LAYOUT="make down"
+dry_run down
+check "the dry run ends well" test "$status" -eq 0
+check "the test browser is stopped too" grep -qx 'docker compose --profile browser down' /tmp/out
+
+LAYOUT="make down-volumes"
+dry_run down-volumes
+check "the dry run ends well" test "$status" -eq 0
+check "the test browser is removed too" grep -qx 'docker compose --profile browser down -v' /tmp/out
+
+LAYOUT="make _install"
+dry_run _install
+check "the dry run ends well" test "$status" -eq 0
+check "the project name is checked" grep -qxF './scripts/dev/check-project.sh "demo"' /tmp/out
+check "the images are built" grep -qx 'make build' /tmp/out
+check "the check runs before the build" test "$(line check-project.sh)" -lt "$(line '^make build$')"
+check "the language files are updated" grep -qF ./scripts/build/update-languages.sh /tmp/out
 
 rm -f /tmp/out
 exit "$fail"
