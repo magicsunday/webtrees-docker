@@ -311,6 +311,7 @@ ci-webtrees-script: .logo ## Tests backup, restore and update with a stand-in fo
 ci-install: .logo ## Tests the installer with a stand-in for docker.
 	echo -e "${FBLUE}▶ installer tests${FRESET}"
 	./tests/test-install.sh
+	./tests/test-dev-env.sh
 
 ci-hadolint: .logo ## Lints the Dockerfiles.
 	echo -e "${FBLUE}▶ hadolint (Dockerfile)${FRESET}"
