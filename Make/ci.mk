@@ -180,7 +180,8 @@ ci-images-lockstep: .logo ## Asserts Make/images.mk and scripts/lib/images.env c
 
 ci-shellcheck: .logo ## Lints every tracked shell script.
 	echo -e "${FBLUE}▶ shellcheck${FRESET}"
-	# File set is derived from a shebang scan of every tracked file:
+	# File set is derived from a scan of every tracked file for a shebang or,
+	# in a sourced library, a shellcheck shell directive:
 	# anything with a `#!/…sh|bash|dash|ksh` shebang (incl. env-prefixed
 	# variants) gets linted — the four shells shellcheck actually supports.
 	# Self-extending: a new launcher added anywhere is picked up
@@ -192,7 +193,7 @@ ci-shellcheck: .logo ## Lints every tracked shell script.
 	# -x follows `source …` directives so common helpers
 	# (scripts/configuration) get analysed in the context of every caller
 	# that sources them.
-	files=$$(git ls-files -z | xargs -0 grep -lE '^#!.*\b(bash|sh|dash|ksh)\b' 2>/dev/null | sort); \
+	files=$$(git ls-files -z | xargs -0 grep -lE '^(#!.*\b(bash|sh|dash|ksh)\b|# shellcheck shell=)' 2>/dev/null | sort); \
 		[ -n "$$files" ] || { echo "::error::ci-shellcheck found no shell scripts to lint" >&2; exit 1; }; \
 		printf '%s\n' "$$files" | xargs -d '\n' $(CI_RUN_SHELLCHK) -x
 

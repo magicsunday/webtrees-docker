@@ -1314,8 +1314,10 @@ install_stub='package=app/vendor/fisharebest/webtrees
 echo "$*" >> "${COMPOSER_LOG:-/dev/null}"
 case "$*" in *--dry-run*) echo "composer checked $(cat "$3/composer.json" "$3/composer.lock")"; exit "${COMPOSER_LOCK_RC:-0}" ;; esac
 [ -n "${COMPOSER_EXIT_ON_PATCH_FAILURE:-}" ] || echo "skips patches" >> "${COMPOSER_LOG:-/dev/null}"
+[ -z "${COMPOSER_MARKER:-}" ] || : >"$COMPOSER_MARKER"
 sleep "${COMPOSER_SLEEP:-0}"
 rm -rf "$package"
+[ "${COMPOSER_BLOCKS:-0}" != 1 ] || { : >"$package"; exit "${COMPOSER_RC:-0}"; }
 [ "${COMPOSER_GONE:-0}" = 1 ] || mkdir -p "$package/data"
 exit "${COMPOSER_RC:-0}"'
 reset_stubs
@@ -1373,23 +1375,33 @@ run_test \
     0
 
 run_test \
-    "install-application.sh: a failing composer run keeps the data directory" \
-    "seed_install_data && cd '$install_sandbox' && ! COMPOSER_RC=1 ./scripts/build/install-application.sh && test -f $install_data/media/kept && test ! -e app/webtrees-data.kept" \
+    "install-application.sh: a failing composer run keeps the data directory and its status" \
+    "seed_install_data && cd '$install_sandbox' && rm -f composer.log && status=0; COMPOSER_LOG=composer.log COMPOSER_RC=7 ./scripts/build/install-application.sh || status=\$?; test \$status -eq 7 && grep -q '^install ' composer.log && test -f $install_data/media/kept && test ! -e app/webtrees-data.kept" \
     0
 
 # A composer run can remove the package and fail before it installs it again.
 run_test \
     "install-application.sh: data comes back when composer removed the package and failed" \
-    "seed_install_data && cd '$install_sandbox' && ! COMPOSER_GONE=1 COMPOSER_RC=1 ./scripts/build/install-application.sh && test -f $install_data/media/kept && test ! -e app/webtrees-data.kept" \
+    "seed_install_data && cd '$install_sandbox' && rm -f composer.log && status=0; COMPOSER_LOG=composer.log COMPOSER_GONE=1 COMPOSER_RC=7 ./scripts/build/install-application.sh || status=\$?; test \$status -eq 7 && grep -q '^install ' composer.log && test -f $install_data/media/kept && test ! -e app/webtrees-data.kept" \
+    0
+
+# A file in the place of the package keeps the directory from going back.
+run_test \
+    "install-application.sh: a restore that fails keeps the status of composer" \
+    "seed_install_data && cd '$install_sandbox' && status=0; COMPOSER_BLOCKS=1 COMPOSER_RC=7 ./scripts/build/install-application.sh 2>composer.err || status=\$?; test \$status -eq 7 && grep -q 'stays in' composer.err && test -f app/webtrees-data.kept/media/kept" \
+    0
+run_test \
+    "install-application.sh: a restore that fails ends a successful composer run with an error" \
+    "seed_install_data && cd '$install_sandbox' && ! COMPOSER_BLOCKS=1 ./scripts/build/install-application.sh && test -f app/webtrees-data.kept/media/kept" \
     0
 
 run_test \
     "install-application.sh: a leftover from an interrupted run stops it before composer" \
-    "seed_install_data && cd '$install_sandbox' && mkdir app/webtrees-data.kept && rm -f composer.log && COMPOSER_LOG=composer.log ./scripts/build/install-application.sh" \
-    1 "left from an interrupted run"
+    "seed_install_data && cd '$install_sandbox' && mkdir app/webtrees-data.kept && ./scripts/build/install-application.sh" \
+    1 "Make sure that no Composer runs any more"
 run_test \
     "install-application.sh: a leftover from an interrupted run keeps composer from running" \
-    "cd '$install_sandbox' && test ! -e composer.log" \
+    "seed_install_data && cd '$install_sandbox' && mkdir app/webtrees-data.kept && rm -f composer.log && ! COMPOSER_LOG=composer.log ./scripts/build/install-application.sh && test ! -e composer.log && test -f $install_data/media/kept" \
     0
 
 # The patch plugin removes the package before Composer refuses the lock file, so
@@ -1448,7 +1460,7 @@ run_test \
 # under the running composer, which replaces the package when it finishes.
 run_test \
     "install-application.sh: a stop while composer runs keeps the data parked" \
-    "seed_install_data && cd '$install_sandbox' && { COMPOSER_SLEEP=2 ./scripts/build/install-application.sh >/dev/null 2>&1 & install_pid=\$!; sleep 1; kill -TERM \$install_pid; wait \$install_pid 2>/dev/null; sleep 3; true; } && test -f app/webtrees-data.kept/media/kept" \
+    "seed_install_data && cd '$install_sandbox' && rm -f composer.started && { COMPOSER_MARKER=composer.started COMPOSER_SLEEP=2 ./scripts/build/install-application.sh >/dev/null 2>&1 & install_pid=\$!; for try in \$(seq 100); do test -e composer.started && break; sleep 0.1; done; test -e composer.started; started=\$?; kill -TERM \$install_pid; wait \$install_pid 2>/dev/null; sleep 3; test \$started -eq 0; } && test -f app/webtrees-data.kept/media/kept" \
     0
 
 # ──────────────────────────────────────────────────────────────────────
