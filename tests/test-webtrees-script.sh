@@ -40,7 +40,7 @@ echo "$call" >> /tmp/calls
 [[ -z "${COMPOSE_FILE:-}${WEBTREES_TAG:-}" ]] || { echo "made-up other installation" >&2; exit 1; }
 [[ -z "${FAIL_ON:-}" || "$call" != *"$FAIL_ON"* ]] || { echo "made-up failure" >&2; exit 1; }
 case "$call" in
-    *parse_ini_file*) printf '%s\n%s\n%s\n\n\n\n0\n' "${KIND:-mysql}" "${NAME:-webtrees}" "${PREFIX:-wt_}" ;;
+    *parse_ini_file*) printf '%s\n%s\n%s\n\n\n\n0\n' "${KIND:-mysql}" "${NAME:-webtrees}" "${PREFIX-wt_}" ;;
     *VACUUM*) echo "made-up file" ;;
     *"config --services "*) printf 'phpfpm\nnginx\n%s\n' "${SERVICE:-db}" ;;
     *"config --images "*) printf 'nginx:1\nwebtrees:%s\n' "${CONFIGURED:-2.2}" ;;
@@ -133,6 +133,10 @@ refused FAIL_ON=mariadb-dump backup
 check "the message of the failed program is shown" says "made-up failure"
 check "a prefix that is no name is refused" refused "PREFIX=wt';" backup
 check "the message names the prefix" says "unusual table prefix"
+check "an own server without a prefix is refused" refused PREFIX= SERVICE=db-client backup
+check "the message says why" says "have no prefix"
+check "nothing is saved" never mariadb-dump
+check "the own database works without a prefix" run PREFIX= backup --database-only
 installation
 check "an installation without a setup is refused" refused FAIL_ON=parse_ini_file backup
 check "the message says so" says "not set up yet"
@@ -388,7 +392,7 @@ cat > /stand-in/docker <<'DOCKER'
 #!/bin/bash
 echo "$*" >> /tmp/calls
 case "$*" in
-    *parse_ini_file*) printf 'mysql\nwebtrees\n%s\n%s\n%s\n%s\n%s\n' "${PREFIX:-wt_}" "${KEY:-}" "${CERT:-}" "${CA:-}" "${VERIFY:-0}" ;;
+    *parse_ini_file*) printf 'mysql\nwebtrees\n%s\n%s\n%s\n%s\n%s\n' "${PREFIX-wt_}" "${KEY:-}" "${CERT:-}" "${CA:-}" "${VERIFY:-0}" ;;
     *"config --services"* | *"ps --services"*) echo "${SERVICE:-db}" ;;
     # The container of the database has settings of its own.
     "compose exec -T db "*) MARIADB_DATABASE=webtrees MARIADB_USER=webtrees MARIADB_PASSWORD=made-up exec "${@:5}" ;;

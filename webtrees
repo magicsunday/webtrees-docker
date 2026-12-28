@@ -156,6 +156,8 @@ read_settings() {
             *) fail "COMPOSE_FILE in .env names neither compose.mariadb.yaml nor compose.external-db.yaml." ;;
         esac
     fi
+    [[ -n "$prefix" || "$database" != db-client ]] \
+        || fail "The tables of webtrees have no prefix, so they look like those of other applications on the server. Save them with the tools of the server."
 }
 
 # Starts a stopped database as it is, without a newer image or changed settings.
