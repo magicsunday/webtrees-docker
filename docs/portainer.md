@@ -46,6 +46,8 @@ Set these before the first deploy:
 | `WT_ADMIN_PASSWORD` | The password of the administrator |
 | `WT_ADMIN_EMAIL` | The email address of the administrator |
 
+Use only letters and digits in the passwords. Portainer reads a `$` in a value as the start of a variable, so the password would arrive changed.
+
 The two folders are needed because the usual folders `./data` and `./modules` do not point to a folder of yours in Portainer Community Edition.
 
 To find the two numbers, run the command `id` on the server as that user. Set them at the first deploy. If you add them later, webtrees does not start and the log names the `chown` command that fixes the owner of the folder.
