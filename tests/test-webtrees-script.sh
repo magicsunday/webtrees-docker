@@ -18,6 +18,7 @@ status=0
 docker run --rm -i --network none \
     -v "$repo/webtrees:/webtrees:ro" \
     -v "$repo/tests/lib/check.sh:/check.sh:ro" \
+    -v "$repo/tests/lib/date-stand-in.sh:/date-stand-in.sh:ro" \
     -v /var/www/data -v /var/www/data/media \
     -v /var/www/modules -v "/var/www/modules/own folder" \
     --mount "type=volume,destination=/var/www/modules/fixed [1],readonly" \
@@ -64,12 +65,7 @@ case "$call" in
         ;;
 esac
 DOCKER
-# The stand-in is so fast that the real time would give two backups the same name.
-cat > /stand-in/date <<'DATE'
-#!/usr/local/bin/bash
-[[ -n "${SAME_SECOND:-}" ]] || echo $(($(cat /tmp/clock 2>/dev/null || echo 100000) + 1)) > /tmp/clock
-echo "2026-01-01-$(cat /tmp/clock)"
-DATE
+ln -s /date-stand-in.sh /stand-in/date
 # GNU tar, which the image has, writes a line break in a name as it is.
 cat > /stand-in/tar <<'TAR'
 #!/usr/local/bin/bash
@@ -79,7 +75,7 @@ names=$(/bin/tar "$@") || exit
 [[ ! -L link-other ]] || chown -h "$(stat -c %u:%g hostname)" link-other
 tr '?' '\n' <<< "$names"
 TAR
-chmod +x /stand-in/docker /stand-in/date /stand-in/tar
+chmod +x /stand-in/docker /stand-in/tar
 PATH="/stand-in:$PATH"
 
 # installation makes a folder with a finished installation and goes there.
@@ -391,6 +387,7 @@ image=$(sed -n 's/^ *image: *//p' "$repo/compose.mariadb.yaml")
 docker run --rm -i --network none \
     -v "$repo/webtrees:/webtrees:ro" \
     -v "$repo/tests/lib/check.sh:/check.sh:ro" \
+    -v "$repo/tests/lib/date-stand-in.sh:/date-stand-in.sh:ro" \
     -e MARIADB_ROOT_PASSWORD=made-up -e MARIADB_DATABASE=webtrees \
     -e MARIADB_USER=webtrees -e MARIADB_PASSWORD=made-up \
     "$image" bash -s <<'CHECKS' || status=1
@@ -428,13 +425,8 @@ case "$*" in
         ;;
 esac
 DOCKER
-# A fast machine would give two backups the same name.
-cat > /stand-in/date <<'DATE'
-#!/bin/bash
-echo $(($(cat /tmp/clock 2>/dev/null || echo 100000) + 1)) > /tmp/clock
-echo "2026-01-01-$(cat /tmp/clock)"
-DATE
-chmod +x /stand-in/docker /stand-in/date
+ln -s /date-stand-in.sh /stand-in/date
+chmod +x /stand-in/docker
 PATH="/stand-in:$PATH"
 cp /webtrees /site/webtrees
 cd /site || exit 1
@@ -482,7 +474,6 @@ check "the message names it whole" grep -q "wt_x other_app" /tmp/out
 check "webtrees is not stopped for it" bash -c "! grep -q 'compose stop' /tmp/calls"
 
 sql 'CREATE TABLE `wt_x other_app` (v INT); CREATE TABLE `wt_my-module$1` (v INT)'
-sleep 1
 check "a table whose name the shell splits is refused" refused backup --database-only
 check "the message names it" grep -q "wt_x other_app" /tmp/out
 : > /tmp/calls
@@ -490,13 +481,10 @@ check "a restore refuses it as well" refused restore "$saved" --yes --skip-backu
 check "webtrees keeps running then" bash -c "! grep -q 'compose stop' /tmp/calls"
 check "the other table stays" test "$(sql "SELECT v FROM other_app")" = 2
 sql 'DROP TABLE `wt_x other_app`'
-sleep 1
 check "other characters in a name are fine" ./webtrees backup --database-only
 
 sql "CREATE TABLE wt_anna_site_setting (v INT)"
 : > /tmp/calls
-# The name of a backup holds the second.
-sleep 1
 check "a backup with the tables of another webtrees is refused" refused backup --database-only
 check "the message names the table" grep -q wt_anna_site_setting /tmp/out
 check "a restore is refused" refused restore "$saved" --yes --skip-backup
@@ -529,12 +517,10 @@ saved=$(echo backup/*)
 sql "UPDATE wt_site_setting SET v = 9"
 check "own server: a restore as well" ./webtrees restore "$saved" --yes --skip-backup
 check "own server: the table is back" test "$(sql "SELECT v FROM wt_site_setting")" = 3
-sleep 1
 export CA=other.pem
 check "own server: a certificate of another authority is refused" refused backup --database-only
 check "own server: the message says so" grep -qi "certificate" /tmp/out
 export VERIFY=0
-sleep 1
 check "own server: without the check it is taken" ./webtrees backup --database-only
 export CERT="made up.pem"
 check "own server: a file name with a space is refused" refused backup --database-only
