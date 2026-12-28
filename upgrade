@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Keep the public entry point safe for existing bookmarks and scripts.
-# Until a tested migration lands (issue 300), refusal must not depend on
+# An installation of an earlier version is moved by hand, so refusal must not depend on
 # Docker, Compose project naming, or options passed to this launcher.
 set -o errexit -o nounset -o pipefail
 
 printf '%s\n' \
-    'Upgrades are temporarily disabled. The stack and volumes were not changed.' \
+    'This script no longer upgrades. The stack and volumes were not changed.' \
     'Do not remove the app volume. It may contain your configuration and SQLite database.' \
-    'Safe upgrade tracking: https://github.com/magicsunday/webtrees-docker/issues/300' >&2
+    'How to move to the new layout: https://github.com/magicsunday/webtrees-docker/blob/main/docs/upgrade.md' >&2
 exit 1

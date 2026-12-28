@@ -181,7 +181,7 @@ choose_folder() {
     [[ ! -f Dockerfile ]] \
         || fail "This is the source code. For development add --mode dev, for an installation use an empty folder."
     if [[ -f compose.yaml ]] && grep -q 'app:/var/www/html' compose.yaml; then
-        fail "This installation has the layout of an earlier version, which this installer cannot move yet. Nothing was changed."
+        fail "This installation has the layout of an earlier version, which this installer does not move. docs/upgrade.md says how to move it. Nothing was changed."
     fi
 }
 

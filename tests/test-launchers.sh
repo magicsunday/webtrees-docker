@@ -171,12 +171,12 @@ stub_into "$wd/stub" curl '
 
 out=$(cd "$wd" && PATH="$wd/stub:$PATH" "$repo_root/upgrade" 2>&1) && rc=0 || rc=$?
 check "upgrade: direct invocation refuses with a data-preservation warning" "$rc" 1 \
-    "Upgrades are temporarily disabled" "SQLite" "issues/300"
+    "This script no longer upgrades" "SQLite" "docs/upgrade.md"
 
 out=$(cd "$wd" && PATH="$wd/stub:$PATH" COMPOSE_PROJECT_NAME=custom-project \
     bash -s -- --force --port 8443 < "$repo_root/upgrade" 2>&1) && rc=0 || rc=$?
 check "upgrade: piped invocation cannot override the safety stop" "$rc" 1 \
-    "Upgrades are temporarily disabled"
+    "This script no longer upgrades"
 
 if [[ -s "$wd/calls.log" ]]; then
     ko "upgrade: no Docker or installer fetch calls" "$(cat "$wd/calls.log")"
