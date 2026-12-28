@@ -213,7 +213,7 @@ def print_what_next_section(
     A `curl … | bash` install leaves no launcher script behind in the
     install dir, because the bootstrap is piped from stdin and discarded.
     This section prints the command that runs the wizard again and the
-    upgrade status.
+    upgrade guide.
 
     Args:
         stdout: open writable text stream.
@@ -230,7 +230,7 @@ def print_what_next_section(
     )
     print(f"    curl -fsSL {_INSTALL_URL} | bash -s -- {rerun_flags}", file=stdout)
     print(
-        f"{term.info('•')} Upgrades are temporarily disabled. "
+        f"{term.info('•')} Read this before an update. "
         "Do not remove the app volume.",
         file=stdout,
     )

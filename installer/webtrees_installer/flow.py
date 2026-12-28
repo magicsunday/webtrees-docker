@@ -137,7 +137,7 @@ class StandaloneArgs:
 #   - README.md                 example address
 #   - docs/developing.md        render-only smoke example
 #   - docs/env-vars.md          APP_PORT default cell
-#   - templates/portainer/compose.yaml  `${APP_PORT:-28080}`
+#   - docs/portainer.md         APP_PORT default
 _DEFAULT_PORT = 28080
 _FALLBACK_PORT = 28081
 
@@ -641,7 +641,7 @@ def _print_banner(
         print(f"{term.info('•')} Starting the stack now (docker compose up -d).", file=stdout)
 
     # Re-entry guide so an operator who closes the terminal can still find
-    # the command for re-running the wizard and the upgrade status (issue #119).
+    # the command for re-running the wizard and the upgrade guide (issue #119).
     print_what_next_section(stdout=stdout, term=term)
 
     print(term.bold(bar), file=stdout)

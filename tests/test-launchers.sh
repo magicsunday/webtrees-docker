@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Behaviour tests for the build-flow helper `scripts/configuration` /
-# `scripts/build/composer-*.sh` (GH-114 audit-loop).
+# `scripts/build/composer-*.sh`.
 #
 # The pure helpers (apply_config_value, validate_environment) are sourced and
 # called, so the escaping and validation contract is pinned directly.
@@ -11,9 +11,6 @@ repo_root=$(cd "$(dirname "$0")/.." && pwd)
 
 pass=0
 fail=0
-
-work_root=$(mktemp -d /tmp/wt-launchers.XXXXXX)
-trap 'rm -rf "$work_root"' EXIT
 
 # assert_rc <name> <actual_rc> <expected_rc>  (used with assert_contains)
 ok() { echo "PASS  $1"; pass=$((pass + 1)); }

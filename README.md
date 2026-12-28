@@ -103,7 +103,7 @@ The standard image also contains the fan chart, the pedigree chart and the desce
 
 ## Portainer
 
-The template for Portainer is described in [docs/portainer.md](docs/portainer.md).
+Portainer can run webtrees as a stack straight from this repository, see [docs/portainer.md](docs/portainer.md).
 
 ## Help
 

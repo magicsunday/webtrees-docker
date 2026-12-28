@@ -331,16 +331,12 @@ trap 'rm -rf "$stub_dir" "$probe_dir" "$batch_dir"' EXIT
 
 batch_setup() {
     reset_stubs
-    mkdir -p "$batch_dir/dev" "$batch_dir/scripts/workflow" "$batch_dir/templates/portainer"
+    mkdir -p "$batch_dir/dev" "$batch_dir/scripts/workflow"
     cp -R "$repo_root/scripts/lib" "$batch_dir/scripts/"
     cp "$repo_root/scripts/rewrite-readme-badges.py" "$batch_dir/scripts/"
     cp "$repo_root/scripts/workflow/batch-bump-webtrees-versions.sh" \
         "$repo_root/scripts/workflow/file-bump-issue.sh" "$batch_dir/scripts/workflow/"
     cp "$repo_root/README.md" "$batch_dir/"
-    # Its output comes from foreign packages, so it must not see the token.
-    # shellcheck disable=SC2016
-    printf '#!/bin/sh\n[ -z "${GH_TOKEN:-}" ]\n' > "$batch_dir/scripts/render-portainer-templates.sh"
-    chmod +x "$batch_dir/scripts/render-portainer-templates.sh"
     printf 'WEBTREES_VERSION=2.2.6\n' > "$batch_dir/.env.dist"
     printf 'ARG WEBTREES_VERSION=2.2.6\n' > "$batch_dir/Dockerfile"
     printf '[\n    {"webtrees": "2.2.6", "php": "8.5", "tags": ["latest", "2.2", "2"]},\n    {"webtrees": "2.1.27", "php": "8.4", "tags": ["2.1"]}\n]\n' \
