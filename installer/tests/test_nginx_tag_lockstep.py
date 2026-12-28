@@ -2,13 +2,12 @@
 
 The canonical nginx tag lives in `dev/nginx-version.json` (`.tag`).
 These sites repeat the tag literally, test-side defaults and
-operator-facing artefacts:
+the compose file of an installation:
 
   * `Make/ci.mk` (the `ci-nginx-config` target's NGINX_IMAGE)
   * `tests/test-nginx-config.sh` (default for `TEST_NGINX_IMAGE`)
   * `tests/test-trust-proxy-extra.sh` (same default)
   * `compose.yaml` (the files of an installation)
-  * `templates/portainer/compose.yaml` (shipped Portainer stack)
 
 Drift between any site and the canonical JSON pin is silently
 survivable while a transitional multi-arch alias still resolves
@@ -41,7 +40,6 @@ _TAG_SITES = (
     "tests/test-nginx-config.sh",
     "tests/test-trust-proxy-extra.sh",
     "compose.yaml",
-    "templates/portainer/compose.yaml",
 )
 
 

@@ -834,7 +834,7 @@ def test_print_dev_banner_includes_what_next_section() -> None:
     _print_dev_banner(stdout=out, args=_args(enforce_https=False, proxy_mode="standalone"))
     text = out.getvalue()
     assert "/install | bash -s -- --mode dev <flags>" in text
-    assert "Upgrades are temporarily disabled" in text
+    assert "Read this before an update" in text
 
 
 def test_print_dev_banner_emits_lan_url_when_host_lan_ip_set() -> None:

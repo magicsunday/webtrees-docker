@@ -70,7 +70,6 @@ for target in \
     ci-versions-latest-semver-max-lockstep \
     ci-readme-badge-lockstep \
     ci-env-dist-pins-lockstep \
-    ci-dockerfile-arg-defaults-lockstep \
-    ci-portainer-templates-lockstep; do
+    ci-dockerfile-arg-defaults-lockstep; do
     assert_lockstep_passes "bump to a new release: $target passes" "$target"
 done

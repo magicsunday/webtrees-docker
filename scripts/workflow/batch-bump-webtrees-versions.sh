@@ -72,13 +72,10 @@ sed -i "s/\"webtrees\": \"${current_re}\"/\"webtrees\": \"${newest}\"/" dev/vers
 sed -i -E "s/^(# Default: |WEBTREES_VERSION=)${current_re}\$/\1${newest}/" .env.dist
 sed -i -E "s/^(ARG WEBTREES_VERSION=)${current_re}\$/\1${newest}/" Dockerfile
 python3 scripts/rewrite-readme-badges.py
-# The render runs packages from PyPI and evaluates the files that they write,
-# so it does not get the token.
-env -u GH_TOKEN ./scripts/render-portainer-templates.sh
 
 title="Move the images to webtrees ${newest}"
 git checkout -b "$branch"
-git add dev/versions.json .env.dist Dockerfile README.md templates/portainer
+git add dev/versions.json .env.dist Dockerfile README.md
 auto_bump_signed_commit "$branch" "$push_remote" "$title"
 
 # Prints the conclusion of a workflow run once it has one. A failed query

@@ -428,7 +428,13 @@ case "$*" in
         ;;
 esac
 DOCKER
-chmod +x /stand-in/docker
+# A fast machine would give two backups the same name.
+cat > /stand-in/date <<'DATE'
+#!/bin/bash
+echo $(($(cat /tmp/clock 2>/dev/null || echo 100000) + 1)) > /tmp/clock
+echo "2026-01-01-$(cat /tmp/clock)"
+DATE
+chmod +x /stand-in/docker /stand-in/date
 PATH="/stand-in:$PATH"
 cp /webtrees /site/webtrees
 cd /site || exit 1
@@ -458,7 +464,7 @@ check "its table stays as it is" test "$(sql "SELECT v FROM wt_site_setting")" =
 check "the table of the present webtrees stays" test "$(sql "SELECT v FROM WT_app")" = 2
 export PREFIX=wt_test_
 sql "CREATE TABLE wt_test_site_setting (v INT)"
-./webtrees backup --database-only > /tmp/out 2>&1
+check "a backup of the longer prefix ends well" bash -c "./webtrees backup --database-only > /tmp/out 2>&1"
 longer=$(sed -n 's/^Saved to //p' /tmp/out)
 sql "DROP TABLE wt_test_site_setting"
 export PREFIX=wt_

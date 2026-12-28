@@ -46,7 +46,7 @@ An update never moves from webtrees 2.1 to 2.2 by itself. To do so, make a backu
 
 ## Installations of an earlier version
 
-A folder whose `compose.yaml` mounts a volume `app` was made with an earlier version of the installer. It cannot be updated to this one. The installer recognizes such a folder, changes nothing and ends with a message. Install webtrees anew in an empty folder with another name. Keep the old `app` volume until you have taken from the old installation what you want to keep, because it contains `data/config.ini.php` and, with SQLite, the database.
+A folder whose `compose.yaml` mounts a volume `app` was made with an earlier version of the installer. It cannot be updated to this one. The installer recognizes such a folder, changes nothing and ends with a message. Stop the old installation first with `docker compose down` in its folder, without `-v`. Then install webtrees anew in an empty folder with another name. Keep the old folder and its volumes until you have taken from the old installation what you want to keep. The database and the pictures each lie in a volume of their own, and the `app` volume contains `data/config.ini.php` and, with SQLite, the database.
 
 ## One folder, one mode
 

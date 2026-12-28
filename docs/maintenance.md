@@ -16,7 +16,7 @@ once a day and look for new upstream releases:
     there is a release that is newer than the highest version in
     `dev/versions.json`, the workflow replaces the release of this line
     on a new branch. It changes `dev/versions.json`, `.env.dist`, the
-    `Dockerfile`, the README badges and the Portainer templates. Then it
+    `Dockerfile` and the README badges. Then it
     builds the images from the branch, waits for the build, opens a PR
     with auto-merge and files a tracking issue. The examples in `docs/`
     keep the release that they name, raise it by hand.
@@ -153,10 +153,9 @@ container, which:
 
   * Updates `dev/nginx-version.json` — `nginx_base`, `config_revision`
     (reset to `1` on a minor bump), `.tag` = `<base>-r<revision>`.
-  * sed-replaces the five mirror sites enforced by
+  * sed-replaces the mirror sites enforced by
     `installer/tests/test_nginx_tag_lockstep` — Make recipe, two test
-    scripts, the Portainer compose template, and the README operator
-    pull instruction.
+    scripts and `compose.yaml`.
   * Refuses to overwrite an identical pin and refuses patch-pinned
     minors (`X.Y.Z`) — both fail loudly rather than mutating partially.
 
@@ -211,8 +210,7 @@ container, which sed-replaces every
 `image: mariadb:X.Y` line in the shipped compose sites enforced
 by `installer/tests/test_mariadb_pin_lockstep`: the standalone +
 traefik installer templates, `compose.mariadb.yaml`,
-`compose.external-db.yaml`, and the
-Portainer compose template. A trailing YAML comment on the image line
+and `compose.external-db.yaml`. A trailing YAML comment on the image line
 is preserved.
 
 ### 3. Test the upgrade path
@@ -345,9 +343,7 @@ lockstep and entrypoint checks. Open a PR.
 
     1. Change `tags` in `dev/versions.json`. Each tag may stand in one
        row only.
-    2. Run `make portainer-templates`, because the templates name the
-       image of the row with `latest`.
-    3. After the merge, start `build.yml` again with the command above.
+    2. After the merge, start `build.yml` again with the command above.
        The merge alone does not move the published tags.
 
 There is no `make bump-php` target. Patch bumps are workflow-driven,
