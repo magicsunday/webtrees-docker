@@ -301,14 +301,12 @@ ci-shared-scripts-tests: .logo ## Failure-path tests for the scripts under scrip
 	# self-test, or the ALLOW_MISSING_PIN downgrade would ship green.
 	./tests/test-shared-scripts.sh
 
-ci-launchers-tests: .logo ## Behaviour tests for upgrade and scripts/configuration.
+ci-launchers-tests: .logo ## Behaviour tests for scripts/configuration and the composer helpers.
 	echo -e "${FBLUE}▶ operator-launcher tests${FRESET}"
-	# Pins the fixes of the operator launchers: scripts/configuration's sed-escaping +
-	# required-var validation, the composer-* APP_DIR guard and the
-	# upgrade launcher's refusal to touch Docker or fetch an installer. A
-	# regression in any of these, such as dropping the escape or letting
-	# the upgrade launcher reach Docker, fails a test here instead of
-	# silently mis-serving operators.
+	# Pins the fixes of the operator helpers: scripts/configuration's sed-escaping,
+	# the required-var validation and the composer-* APP_DIR guard. A regression,
+	# such as dropping the escape, fails a test here instead of silently
+	# mis-serving operators.
 	./tests/test-launchers.sh
 
 ci-webtrees-script: .logo ## Tests backup, restore and update with a stand-in for docker.

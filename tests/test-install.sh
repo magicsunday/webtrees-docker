@@ -238,6 +238,7 @@ check "the .env there stays" test "$(cat .env)" = A=1
 folder A=1
 echo "- app:/var/www/html" > compose.yaml
 check "an earlier layout is refused" refused --yes
+check "the message says to install anew" says "Install webtrees anew"
 check "the .env there stays too" test "$(cat .env)" = A=1
 
 # Nothing stays behind when a check fails.
