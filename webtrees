@@ -93,6 +93,10 @@ readonly CONNECT='
         SELECT table_name FROM information_schema.tables
         WHERE table_schema = DATABASE() AND table_type = '\''BASE TABLE'\''
             AND CAST(LEFT(table_name, CHAR_LENGTH('\''$prefix'\'')) AS BINARY) = '\''$prefix'\''")
+    if printf "%s\n" "$tables" "$restored" | LC_ALL=C grep "[^A-Za-z0-9_\$-]" >&2; then
+        echo "The name of this table holds a character that is not supported." >&2
+        exit 1
+    fi
     for table in $tables $restored; do
         case "$table" in
             "$prefix"?*site_setting)
@@ -191,7 +195,6 @@ save_database() {
         # shellcheck disable=SC2016 # The shell in the container expands it.
         quiet in_database "$CONNECT"'
             [ -n "$tables" ] || { echo "The database holds no table of webtrees." >&2; exit 1; }
-            # The names of the tables hold no character that the shell splits.
             exec mariadb-dump "$@" --single-transaction --no-tablespaces "$MARIADB_DATABASE" $tables' \
             "$prefix" </dev/null | gzip >"$folder/database.sql.gz"
     fi

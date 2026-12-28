@@ -396,6 +396,16 @@ check "the message names its table" grep -q wt_test_site_setting /tmp/out
 check "webtrees is not stopped for the longer prefix" bash -c "! grep -q 'compose stop' /tmp/calls"
 check "the table of the installation stays" test "$(sql "SELECT v FROM wt_site_setting")" = 3
 
+sql 'CREATE TABLE `wt_x other_app` (v INT); CREATE TABLE `wt_my-module$1` (v INT)'
+sleep 1
+check "a table whose name the shell splits is refused" refused backup --database-only
+check "the message names it" grep -q "wt_x other_app" /tmp/out
+check "a restore refuses it as well" refused restore "$saved" --yes --skip-backup
+check "the other table stays" test "$(sql "SELECT v FROM other_app")" = 2
+sql 'DROP TABLE `wt_x other_app`'
+sleep 1
+check "other characters in a name are fine" ./webtrees backup --database-only
+
 sql "CREATE TABLE wt_anna_site_setting (v INT)"
 : > /tmp/calls
 # The name of a backup holds the second.
