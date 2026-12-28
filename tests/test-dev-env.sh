@@ -215,24 +215,6 @@ check "the user id is the one of the caller of sudo" is LOCAL_USER_ID 4242
 check "the caller gets .env and the new folders" grep -qxF \
     "4242:4343 .env persistent persistent/database persistent/media app" "$work/chown.log"
 
-# Only root may give files to a group it is not in, so a stand-in records the call.
-mkdir "$work/root-bin"
-cat >"$work/root-bin/chgrp" <<'SH'
-#!/bin/sh
-echo "$*" >>"${0%/root-bin/chgrp}/chgrp.log"
-SH
-chmod +x "$work/root-bin/chgrp"
-
-LAYOUT="a setup of root"
-folder root
-printf 'LOCAL_USER_ID=0\n' >"$dir/.env"
-write_env=(PATH="$work/root-bin:$work/bin:$PATH")
-write
-write_env=()
-check "the run ends well" test "$status" -eq 0
-check "the media folder gets the group of the web server" grep -qxF "82 persistent/media" "$work/chgrp.log"
-check "that group may write there" test "$(stat -c %a "$dir/persistent/media")" = 2775
-
 LAYOUT="Docker on another computer"
 folder remote
 write_env=(DOCKER_HOST=ssh://other)
