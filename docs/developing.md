@@ -34,7 +34,7 @@ of `make` targets drive those containers with host-side coreutils:
 | Tool | Used by |
 |---|---|
 | `docker` | Every CI target and the dev stack itself. |
-| Docker Compose plugin (`docker compose`) | `ci-compose-chains-lockstep`, `ci-portainer-templates-lockstep` and the dev stack. |
+| Docker Compose plugin (`docker compose`) | `ci-compose-chains-lockstep` and the dev stack. |
 | `bash`, `git` | `ci-shellcheck`, `ci-alpine-lockstep`, `ci-lockstep-tests`, the bundled scripts under `tests/` and `scripts/`. |
 | `cat`, `grep`, `sed`, `find`, `xargs`, `sort`, `comm`, `head`, `tail`, `wc`, `tr`, `printf`, `cp`, `mkdir`, `mktemp`, `tar`, `column` | GNU coreutils as shipped on Linux/macOS/WSL — driven by the same Make recipes, `make help`'s own pipeline, and the bundled shell scripts. |
 | `perl` | Lets the stages that run in parallel react to an aborted run. |
@@ -212,9 +212,8 @@ target and also calls the shared copy-paste detection. Run it green before a
 commit.
 
 The security workflow (`.github/workflows/security.yml`) has a yamllint job,
-which lints the `.github/` directory, the compose files at the repository root
-and the portainer compose template through its `paths` input. No `make` target
-runs that lint.
+which lints the `.github/` directory and the compose files at the repository root
+through its `paths` input. No `make` target runs that lint.
 
 Its `composer-audit` job audits the packages that the images ship, for every row
 of `dev/versions.json` in both editions. `scripts/workflow/audit-bundled-packages.sh`

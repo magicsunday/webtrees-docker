@@ -318,13 +318,13 @@ def test_print_what_next_section_prints_the_given_flags() -> None:
 
 
 def test_print_what_next_section_warns_against_unsafe_upgrade() -> None:
-    """Operators get the current upgrade status, not a destructive command."""
+    """Operators get the upgrade guide, not a destructive command."""
     out = StringIO()
     print_what_next_section(stdout=out, term=Term.for_stream(out))
     text = out.getvalue()
     base = "https://raw.githubusercontent.com/magicsunday/webtrees-docker/main"
     assert f"curl -fsSL {base}/install" in text
-    assert "Upgrades are temporarily disabled" in text
+    assert "Read this before an update" in text
     assert "Do not remove the app volume" in text
     assert "https://github.com/magicsunday/webtrees-docker/blob/main/docs/upgrade.md" in text
     assert f"curl -fsSL {base}/upgrade" not in text

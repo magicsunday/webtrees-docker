@@ -13,7 +13,7 @@ pair=$(./scripts/lockstep/parse-port-defaults.sh)
 default_port=${pair%:*}
 echo "  canonical default: $default_port"
 
-default_sites="compose.publish.yaml install README.md docs/developing.md docs/env-vars.md templates/portainer/compose.yaml"
+default_sites="compose.publish.yaml install README.md docs/developing.md docs/env-vars.md docs/portainer.md"
 
 missing=""
 for f in $default_sites; do

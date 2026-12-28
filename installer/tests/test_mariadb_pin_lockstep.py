@@ -6,7 +6,6 @@ The MariaDB tag `mariadb:X.Y` is hardcoded in these files:
   * `installer/webtrees_installer/templates/compose.traefik.j2`
   * `compose.mariadb.yaml`
   * `compose.external-db.yaml` (the client for the backup)
-  * `templates/portainer/compose.yaml`
 
 The check-mariadb.yml cron workflow reads the standalone template as
 the canonical source — it would silently miss a drift in any of the
@@ -38,7 +37,6 @@ _PIN_SITES = (
     "installer/webtrees_installer/templates/compose.traefik.j2",
     "compose.mariadb.yaml",
     "compose.external-db.yaml",
-    "templates/portainer/compose.yaml",
 )
 
 

@@ -60,11 +60,6 @@ def _seed_repo(root: Path, minor: str = "11.8") -> None:
             f"services:\n  db:\n    image: mariadb:{minor}\n",
             encoding="utf-8",
         )
-    (root / "templates" / "portainer").mkdir(parents=True, exist_ok=True)
-    (root / "templates" / "portainer" / "compose.yaml").write_text(
-        f"services:\n  db:\n    image: mariadb:{minor}\n",
-        encoding="utf-8",
-    )
 
 
 def test_bump_syncs_all_pin_sites(
@@ -79,7 +74,6 @@ def test_bump_syncs_all_pin_sites(
         "installer/webtrees_installer/templates/compose.traefik.j2",
         "compose.mariadb.yaml",
         "compose.external-db.yaml",
-        "templates/portainer/compose.yaml",
     ):
         body = (tmp_path / relative).read_text(encoding="utf-8")
         assert "image: mariadb:11.9" in body

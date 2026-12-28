@@ -60,7 +60,7 @@ def bumper(resolved_repo_root: Path | None) -> ModuleType:
 
 
 def _seed_repo(root: Path, tag: str = "1.30-r1") -> None:
-    """Write a minimal canonical + the five mirror sites under `root`.
+    """Write a minimal canonical + the mirror sites under `root`.
 
     Each mirror gets the literal `webtrees-nginx:<tag>` so the bumper
     finds at least one substitution per site. Real repo content is
@@ -94,11 +94,6 @@ def _seed_repo(root: Path, tag: str = "1.30-r1") -> None:
         f'NGINX_IMAGE="${{TEST_NGINX_IMAGE:-ghcr.io/magicsunday/webtrees-nginx:{tag}}}"\n',
         encoding="utf-8",
     )
-    (root / "templates" / "portainer").mkdir(parents=True, exist_ok=True)
-    (root / "templates" / "portainer" / "compose.yaml").write_text(
-        f"image: ghcr.io/magicsunday/webtrees-nginx:{tag}\n",
-        encoding="utf-8",
-    )
     (root / "compose.yaml").write_text(
         f"image: ghcr.io/magicsunday/webtrees-nginx:{tag}\n",
         encoding="utf-8",
@@ -123,7 +118,6 @@ def test_bump_writes_canonical_and_syncs_all_mirrors(
         "tests/test-nginx-config.sh",
         "tests/test-trust-proxy-extra.sh",
         "compose.yaml",
-        "templates/portainer/compose.yaml",
     ):
         body = (tmp_path / relative).read_text(encoding="utf-8")
         assert "webtrees-nginx:1.32-r1" in body

@@ -10,7 +10,7 @@ COMPOSE_BUILD_COMPOSER := $(COMPOSE_BIN) run --rm -e COMPOSER_AUTH -e COMPOSER_M
 
 #### Application Setup & Maintenance
 
-.PHONY: install composer-install composer-update update-languages apply-config cache-clear info portainer-templates
+.PHONY: install composer-install composer-update update-languages apply-config cache-clear info
 
 install: .logo ## Installs the application initially.
 	@$(COMPOSE_BUILD_ROOT) ./scripts/build/set-permissions.sh
@@ -61,6 +61,3 @@ info: .logo ## Prints out project information
 	@echo -e "  ${FGREEN}LOCAL_USER_ID:${FRESET}\t${LOCAL_USER_ID}"
 	@echo -e "  ${FGREEN}LOCAL_GROUP_NAME:${FRESET}\t${LOCAL_GROUP_NAME}"
 	@echo -e "  ${FGREEN}LOCAL_GROUP_ID:${FRESET}\t${LOCAL_GROUP_ID}"
-
-portainer-templates: ## Regenerates templates/portainer/{compose.yaml,.env.example} from the installer's Jinja templates.
-	./scripts/render-portainer-templates.sh
