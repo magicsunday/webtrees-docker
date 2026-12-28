@@ -54,33 +54,33 @@ The steps below are for an installation with the MariaDB that comes along or wit
 
 ### Save the old installation
 
-Run these commands in the old folder while webtrees is running. The name of the new folder has to differ from the old one, because Docker names the volumes after the folder.
+Run these commands in the old folder while webtrees is running. Go on only when a command ends without an error message. The name of the new folder has to differ from the old one, because Docker names the volumes after the folder.
 
 ```bash
 set -o pipefail
 to=../webtrees-new/backup/from-old
 mkdir -p "$to"
 chmod 700 ../webtrees-new/backup
-docker compose exec -T phpfpm tar -C /var/www/html/data --exclude=./cache --exclude=./media --exclude=./config.ini.php --exclude='./*.sqlite*' -cf - . | gzip > "$to/data.tar.gz"
-docker compose exec -T phpfpm tar -C /var/www/html/data/media -cf - . | gzip > "$to/media.tar.gz"
+docker compose exec -T phpfpm tar -C /var/www/html/data --exclude=./cache --exclude=./media --exclude=./config.ini.php --exclude='./*.sqlite*' -cf - . </dev/null | gzip > "$to/data.tar.gz"
+docker compose exec -T phpfpm tar -C /var/www/html/data/media -cf - . </dev/null | gzip > "$to/media.tar.gz"
 ```
 
 Save the database with MariaDB like this:
 
 ```bash
-docker compose exec -T db sh -c 'MYSQL_PWD=$(cat /secrets/mariadb_root_password) exec mariadb-dump -uroot --single-transaction --no-tablespaces webtrees' | gzip > "$to/database.sql.gz"
+docker compose exec -T db sh -c 'MYSQL_PWD=$(cat /secrets/mariadb_root_password) exec mariadb-dump -uroot --single-transaction --no-tablespaces webtrees' </dev/null | gzip > "$to/database.sql.gz"
 ```
 
 With SQLite, use this command in its place:
 
 ```bash
-docker compose exec -T phpfpm php -r '$db = new SQLite3("/var/www/html/data/webtrees.sqlite", SQLITE3_OPEN_READONLY); $db->enableExceptions(true); $db->busyTimeout(60000); $db->exec("VACUUM INTO \"/tmp/copy.sqlite\""); readfile("/tmp/copy.sqlite");' | gzip > "$to/database.sqlite.gz"
+docker compose exec -T phpfpm php -r '$copy = "/tmp/copy.sqlite"; @unlink($copy); $db = new SQLite3("/var/www/html/data/webtrees.sqlite", SQLITE3_OPEN_READONLY); $db->enableExceptions(true); $db->busyTimeout(60000); $db->exec("VACUUM INTO \"$copy\""); readfile($copy); unlink($copy);' </dev/null | gzip > "$to/database.sqlite.gz"
 ```
 
-If you added modules of your own to `modules_v4`, save them as well:
+If you added modules of your own, save their folders as well. Name each of them in place of `./my-module`. Leave out the folders that came with the image, such as the Magic Sunday charts, because the new images bring their own.
 
 ```bash
-docker compose exec -T phpfpm tar -C /var/www/html/modules_v4 -cf - . | gzip > "$to/modules.tar.gz"
+docker compose exec -T phpfpm tar -C /var/www/html/vendor/fisharebest/webtrees/modules_v4 -cf - ./my-module </dev/null | gzip > "$to/modules.tar.gz"
 ```
 
 Then stop the old installation, so that its port is free:
@@ -91,17 +91,29 @@ docker compose stop
 
 ### Install anew and bring the data in
 
-Go to the new folder and write its `.env`. `WEBTREES_TAG` is `2.2`, or `2.1` if `WEBTREES_VERSION` in the old `.env` starts with 2.1. With SQLite, add the line `SQLITE_DBNAME=webtrees`. An installation behind Traefik needs the lines that [the Traefik guide](proxy-traefik.md) names.
+Create the file `.env` in the new folder `webtrees-new`, beside the folder of the old installation. It holds these lines:
+
+```dotenv
+WEBTREES_TAG=2.2
+APP_PORT=8080
+```
+
+- `WEBTREES_TAG` is `2.1` if `WEBTREES_VERSION` in the old `.env` starts with 2.1.
+- `APP_PORT` is the value of `APP_PORT` in the old `.env`.
+- With SQLite, add the line `SQLITE_DBNAME=webtrees`.
+- If the old `.env` has `ENFORCE_HTTPS=TRUE`, add this line.
+- Behind Traefik, leave out `APP_PORT` and add the lines that [the Traefik guide](proxy-traefik.md) names.
+
+Then install webtrees in the new folder and restore the saved state:
 
 ```bash
 cd ../webtrees-new
-echo WEBTREES_TAG=2.2 > .env
-curl -fsSL https://raw.githubusercontent.com/magicsunday/webtrees-docker/main/install | bash -s -- --port 8080 --yes
+curl -fsSL https://raw.githubusercontent.com/magicsunday/webtrees-docker/main/install | bash -s -- --yes
 cp .env backup/from-old/env
 ./webtrees restore from-old --yes
 ```
 
-Use the port of the old installation, which `APP_PORT` in its `.env` names. After the restore you sign in with the users and passwords of the old installation. The administrator password that the installer showed is no longer valid.
+After the restore you sign in with the users and passwords of the old installation. The administrator password that the installer showed is no longer valid.
 
 Check your family trees and pictures. To go back, run `docker compose down` in the new folder and `docker compose start` in the old one.
 
