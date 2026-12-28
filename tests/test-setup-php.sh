@@ -126,7 +126,7 @@ rm /var/www/data/config.ini.php
 all=(SQLITE_DBNAME=webtrees WT_ADMIN_USER='Jane Doe' WT_ADMIN_PASSWORD="$secret")
 sql 'CREATE TABLE wt_gedcom (gedcom_id INTEGER)'
 check "a database with a part of the tables is refused" refused SQLITE_DBNAME=webtrees -- config database admin mail
-check "the message names the way out" says "needs an empty database"
+check "the message names the way out" says "the tables that it left behind have to go"
 rm "$data/webtrees.sqlite"
 check "a database without an administrator is refused" refused SQLITE_DBNAME=webtrees -- config database admin mail
 check "the message names WT_ADMIN_USER" says WT_ADMIN_USER

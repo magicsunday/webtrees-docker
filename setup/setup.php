@@ -314,7 +314,7 @@ final class Setup
 
             // webtrees stores the version of the tables after all of them exist.
             if (str_contains($message, 'already exists')) {
-                $message .= "\nIf the first start of this installation broke off, webtrees needs an empty database. See the help in the README.";
+                $message .= "\nIf the first start of this installation broke off, the tables that it left behind have to go. See the help in the README.";
             }
 
             throw new SetupException(
