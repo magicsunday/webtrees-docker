@@ -114,7 +114,7 @@ The template for Portainer is described in [docs/portainer.md](docs/portainer.md
 - **The address does not answer from another device.** `localhost` works only on the computer itself. Use its address in the home network, which your router shows.
 - **Docker cannot load the images.** Check whether your network blocks `ghcr.io`. `docker pull ghcr.io/magicsunday/webtrees-php-full:2.2` shows the reason.
 
-An installation that was made with an earlier version of the installer is moved by hand, see [Updating webtrees](docs/upgrade.md).
+An installation that was made with an earlier version of the installer cannot be updated, see [Updating webtrees](docs/upgrade.md#installations-of-an-earlier-version).
 
 ## More guides
 
