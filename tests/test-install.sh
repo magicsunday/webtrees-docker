@@ -143,9 +143,10 @@ check "it loads the image again" called "pull"
 check "a run after that loads nothing" run --yes
 check "the image stays" never "pull"
 
-# Docker Compose reads these forms as well.
+# Docker Compose reads these forms as well. The values of the shell are empty here, so
+# only the lines of .env are at work.
 folder "APP_PORT = 8099" "export MARIADB_HOST=db.example.org" "  export  WEBTREES_TAG = '2.1'"
-check "other forms of a line are read" run --yes
+check "other forms of a line are read" run COMPOSE_FILE= APP_PORT= MARIADB_HOST= WEBTREES_TAG= --yes
 check "the port of the line is checked" called "-p 8099:80"
 check "no other port is added" test "$(grep -c APP_PORT .env)" -eq 1
 check "the own server is" grep -q "^COMPOSE_FILE=.*compose.external-db.yaml" .env
