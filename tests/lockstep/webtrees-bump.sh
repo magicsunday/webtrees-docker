@@ -11,6 +11,9 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib/lockstep.sh"
 
 current=$(sed -n 's/^WEBTREES_VERSION=//p' "$worktree/.env.dist")
 next="${current%.*}.$((${current##*.} + 1))"
+# A release for each line of the catalog, so that the checks see a move of all.
+releases=$(jq -r '.[].webtrees | split(".") | .[2] = (.[2] | tonumber + 1 | tostring) | join(".")' \
+    "$worktree/dev/versions.json" | tr '\n' ' ')
 
 # The stand-ins keep every call to GitHub away. The checkout has the live
 # repository as its remote, so the git calls to a remote are cut off as well.
@@ -27,6 +30,7 @@ EOF
 cat > "$stubs/gh" <<'EOF'
 #!/usr/bin/env bash
 case "$*" in
+    "api repos/fisharebest/webtrees/releases"*) printf '%s\n' $RELEASES ;;
     "api graphql"* | "issue create"*) cat > /dev/null ;;
     *"/dispatches"*) echo 1 ;;
     *"/actions/runs/1"*) echo success ;;
@@ -44,7 +48,7 @@ bump() (
     git add --all
     git -c user.name=test -c user.email=test@example.invalid -c commit.gpgSign=false \
         -c core.hooksPath=/dev/null commit --quiet --allow-empty --message "Pending changes"
-    PATH="$stubs:$PATH" NEW_VERSION="$next" GH_TOKEN=stub GITHUB_REPOSITORY=o/r \
+    PATH="$stubs:$PATH" RELEASES="$releases" GH_TOKEN=stub GITHUB_REPOSITORY=o/r \
         AUTO_BUMP_SIGNOFF='Test User <test@example.invalid>' \
         ./scripts/workflow/batch-bump-webtrees-versions.sh
     git diff --exit-code
@@ -52,7 +56,7 @@ bump() (
     grep -qxF "# Default: $next" .env.dist
 )
 
-echo "Setting up: the bump from $current to $next"
+echo "Setting up: the bump to $releases"
 set +o errexit
 bump
 bump_status=$?
