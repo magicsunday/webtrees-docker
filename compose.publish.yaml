@@ -7,5 +7,5 @@ services:
         environment:
             - ENFORCE_HTTPS=${ENFORCE_HTTPS:-FALSE}
         ports:
-            # 28080 mirrors installer/webtrees_installer/flow.py:_DEFAULT_PORT.
+            # 28080 is the default port of install.
             - "${APP_PORT:-28080}:80"

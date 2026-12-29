@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
-# Asserts that every documented site carries _DEFAULT_PORT. Invoked by `make ci-port-default-lockstep`.
+# Asserts that every documented site carries the default port. Invoked by `make ci-port-default-lockstep`.
 #
-# Source of truth: installer/webtrees_installer/flow.py:_DEFAULT_PORT.
-# The comment above _DEFAULT_PORT lists the mirrors
-# for a reader, default_sites below is checked.
+# Source of truth: the `port=${port:-…}` line of install.
 
 # shellcheck source=scripts/lib/lockstep.sh
 source "$(dirname "$0")/../lib/lockstep.sh"
 lockstep_init "$@"
 
-pair=$(./scripts/lockstep/parse-port-defaults.sh)
-default_port=${pair%:*}
+default_port=$(sed -nE 's/^[[:space:]]*port=\$\{port:-([0-9]+)\}$/\1/p' install)
+[ -n "$default_port" ] || {
+    echo "::error::Could not read the default port from install" >&2
+    exit 1
+}
 echo "  canonical default: $default_port"
 
-default_sites="compose.publish.yaml install README.md docs/developing.md docs/env-vars.md docs/portainer.md"
+default_sites="compose.publish.yaml README.md docs/env-vars.md docs/portainer.md"
 
 missing=""
 for f in $default_sites; do

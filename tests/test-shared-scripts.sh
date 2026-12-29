@@ -488,13 +488,6 @@ run_test \
     "grep -hxF '    group: auto-bump' .github/workflows/check-versions.yml .github/workflows/check-php.yml | wc -l" \
     0 "2"
 
-# The installer catalog points at the other images. Its manifest moves the
-# `latest` tag, so it must not run before those images are published.
-run_test \
-    "build.yml: installer manifest waits for the images its catalog names" \
-    "awk '/^    manifest-installer:/ { job = 1 } job && /^        needs:/ { print; exit }' .github/workflows/build.yml" \
-    0 "manifest-php, manifest-php-full, manifest-nginx]"
-
 # ──────────────────────────────────────────────────────────────────────
 # tests/lib/run-parallel.sh: a failed command fails the run, whatever its
 # position is, and the other commands still finish and show their output.
@@ -1276,14 +1269,14 @@ run_test \
 
 # Both wrappers mount the repo root at /app and run their Python bump
 # from there, so the `-v` source MUST be the repo top — the directory
-# that holds installer/webtrees_installer — not the scripts/ subdir the
+# that holds scripts/bump, not the scripts/ subdir the
 # wrapper lives two levels under. Grouping the scripts into scripts/bump/
 # (GH-121) added a directory level; a wrapper still walking a single `..`
 # mounts scripts/, where the container can neither load the .py nor see
-# the installer templates. Stub docker to inspect the -v source and
-# assert it actually contains the installer tree.
+# the compose files. Stub docker to inspect the -v source and assert that
+# it is the repo top.
 # shellcheck disable=SC2016
-_bump_mount_probe='src=""; while [ $# -gt 0 ]; do if [ "$1" = "-v" ]; then src="${2%%:*}"; fi; shift; done; if [ -d "$src/installer/webtrees_installer" ]; then echo MOUNT_OK; else echo "MOUNT_BAD=$src"; fi'
+_bump_mount_probe='src=""; while [ $# -gt 0 ]; do if [ "$1" = "-v" ]; then src="${2%%:*}"; fi; shift; done; if [ -d "$src/scripts/bump" ]; then echo MOUNT_OK; else echo "MOUNT_BAD=$src"; fi'
 
 reset_stubs
 stub docker "$_bump_mount_probe"

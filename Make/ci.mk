@@ -18,18 +18,15 @@
 
 #### CI & Lint
 
-# ci-test runs its prerequisites serially. The python sub-targets (ci-pytest /
-# ci-ruff / ci-mypy / ci-vulture) share the `webtrees-ci-pip-cache`
-# volume and race on `pip install -e .` writes under `make -jN`.
-# ci-repository-checks stays serial to keep the output of its checks apart.
+# Both aggregates stay serial to keep the output of their checks apart.
 .NOTPARALLEL: ci-test ci-repository-checks
 
-.PHONY: ci-test ci-long-checks ci-repository-checks ci-prereqs ci-pytest ci-ruff ci-mypy ci-vulture ci-cpd ci-entrypoint ci-nginx-config ci-hadolint ci-shellcheck ci-alpine-lockstep ci-images-lockstep ci-readme-badge-lockstep ci-php-versions-lockstep ci-nginx-tag-derivation-lockstep ci-php-digests-lockstep ci-versions-latest-semver-max-lockstep ci-env-dist-pins-lockstep ci-compose-chains-lockstep ci-compose-files ci-stack-files ci-webtrees-script ci-install ci-remote-adds-lockstep ci-dockerfile-arg-defaults-lockstep ci-composer-patches-lockstep ci-patches-apply-lockstep ci-webtrees-patches ci-stage-dist ci-port-default-lockstep ci-tls-verify-lockstep ci-diy-env-vars-lockstep ci-notify-needs-lockstep ci-cron-poll-perms-lockstep ci-cache-ignore-error-lockstep ci-lockstep-tests ci-shared-scripts-tests ci-launchers-tests ci-host-lan-ip-detect-tests
+.PHONY: ci-test ci-long-checks ci-repository-checks ci-prereqs ci-pytest ci-cpd ci-entrypoint ci-nginx-config ci-hadolint ci-shellcheck ci-images-lockstep ci-readme-badge-lockstep ci-php-versions-lockstep ci-nginx-tag-derivation-lockstep ci-php-digests-lockstep ci-versions-latest-semver-max-lockstep ci-env-dist-pins-lockstep ci-compose-chains-lockstep ci-compose-files ci-stack-files ci-webtrees-script ci-install ci-remote-adds-lockstep ci-dockerfile-arg-defaults-lockstep ci-composer-patches-lockstep ci-patches-apply-lockstep ci-webtrees-patches ci-stage-dist ci-port-default-lockstep ci-tls-verify-lockstep ci-diy-env-vars-lockstep ci-notify-needs-lockstep ci-cron-poll-perms-lockstep ci-cache-ignore-error-lockstep ci-lockstep-tests ci-shared-scripts-tests ci-launchers-tests ci-host-lan-ip-detect-tests
 
 # Naming note: documentation and tracking issues call this aggregate
 # `ci:test`. Makefile targets cannot contain `:` in their names, so the
 # recipe is `ci-test`; both are interchangeable in conversation.
-ci-test: ci-prereqs ci-pytest ci-ruff ci-mypy ci-vulture ci-cpd ci-hadolint ci-shellcheck ci-long-checks ## Runs the checks of the ci-test workflow, for example pytest, lint, lockstep, entrypoint and nginx-config tests.
+ci-test: ci-prereqs ci-pytest ci-cpd ci-hadolint ci-shellcheck ci-long-checks ## Runs the checks of the ci-test workflow, for example pytest, lint, lockstep, entrypoint and nginx-config tests.
 	echo -e "${FGREEN}✓ All ci-test checks passed${FRESET}"
 
 ci-long-checks: ## Runs the entrypoint tests at the same time as the checks and tests of the repository.
@@ -37,7 +34,7 @@ ci-long-checks: ## Runs the entrypoint tests at the same time as the checks and 
 	# group writes a file, container or volume that the other one uses.
 	./tests/lib/run-parallel.sh "$(MAKE) ci-repository-checks" "$(MAKE) ci-entrypoint"
 
-ci-repository-checks: ci-alpine-lockstep ci-images-lockstep ci-readme-badge-lockstep ci-php-versions-lockstep ci-nginx-tag-derivation-lockstep ci-php-digests-lockstep ci-versions-latest-semver-max-lockstep ci-env-dist-pins-lockstep ci-compose-chains-lockstep ci-compose-files ci-stack-files ci-webtrees-script ci-install ci-remote-adds-lockstep ci-dockerfile-arg-defaults-lockstep ci-composer-patches-lockstep ci-patches-apply-lockstep ci-webtrees-patches ci-stage-dist ci-port-default-lockstep ci-tls-verify-lockstep ci-diy-env-vars-lockstep ci-notify-needs-lockstep ci-cron-poll-perms-lockstep ci-cache-ignore-error-lockstep ci-lockstep-tests ci-shared-scripts-tests ci-launchers-tests ci-host-lan-ip-detect-tests ci-nginx-config ## Runs the lockstep, patch, script, launcher and nginx checks one after the other.
+ci-repository-checks: ci-images-lockstep ci-readme-badge-lockstep ci-php-versions-lockstep ci-nginx-tag-derivation-lockstep ci-php-digests-lockstep ci-versions-latest-semver-max-lockstep ci-env-dist-pins-lockstep ci-compose-chains-lockstep ci-compose-files ci-stack-files ci-webtrees-script ci-install ci-remote-adds-lockstep ci-dockerfile-arg-defaults-lockstep ci-composer-patches-lockstep ci-patches-apply-lockstep ci-webtrees-patches ci-stage-dist ci-port-default-lockstep ci-tls-verify-lockstep ci-diy-env-vars-lockstep ci-notify-needs-lockstep ci-cron-poll-perms-lockstep ci-cache-ignore-error-lockstep ci-lockstep-tests ci-shared-scripts-tests ci-launchers-tests ci-host-lan-ip-detect-tests ci-nginx-config ## Runs the lockstep, patch, script, launcher and nginx checks one after the other.
 
 ci-prereqs: .logo ## Verifies the host-side tools the ci-test pipeline, make help, and the bundled shell scripts shell out to.
 	echo -e "${FBLUE}▶ host toolchain check${FRESET}"
@@ -64,45 +61,11 @@ ci-prereqs: .logo ## Verifies the host-side tools the ci-test pipeline, make hel
 			exit 1; \
 		}
 
-ci-pytest: .logo ## Runs the installer Python test suite in a throwaway Python container.
-	echo -e "${FBLUE}▶ pytest (installer)${FRESET}"
-	# `apt-get install make` brings GNU make into the throwaway
-	# container so the Makefile-render tests
-	# (test_render_makefile_parses_under_make_n +
-	# test_render_makefile_switch_flips_env) actually exercise the
-	# rendered Makefile instead of skipping. ~5MB extra image bytes,
-	# transparent under the pip-cache volume reuse.
-	#
-	# The repo root is bind-mounted read-only at /repo so the
-	# mariadb-pin lockstep test (test_mariadb_pin_lockstep) can
-	# verify the shipped compose sites agree on `mariadb:X.Y`;
-	# WT_REPO_ROOT carries the path so the test resolves it without
-	# depending on relative pathlib walks from the installer/ cwd.
-	$(CI_RUN_PYTHON_WITH_REPO) \
-		-c "apt-get update -qq >/dev/null && apt-get install -y -qq --no-install-recommends make >/dev/null && pip install -q -e '.[test]' >/dev/null 2>&1 && pytest -q"
-
-# The ci-{ruff,mypy,vulture} targets share the same install
-# step against the installer's `.[static]` optional-deps. The targets
-# are intentionally separate (rather than a single ci-static aggregate)
-# so a developer iterating on one check can run it without paying for
-# the others.
-ci-ruff: .logo ## Lints the installer Python package with ruff.
-	echo -e "${FBLUE}▶ ruff${FRESET}"
+ci-pytest: .logo ## Runs the Python tests of tests/python in a throwaway container.
+	echo -e "${FBLUE}▶ pytest${FRESET}"
+	# The bump guard tests call make, which the image does not have.
 	$(CI_RUN_PYTHON) \
-		-c "pip install -q -e '.[static]' >/dev/null 2>&1 && ruff check webtrees_installer"
-
-ci-mypy: .logo ## Type-checks the installer Python package with mypy --strict.
-	echo -e "${FBLUE}▶ mypy --strict${FRESET}"
-	$(CI_RUN_PYTHON) \
-		-c "pip install -q -e '.[static]' >/dev/null 2>&1 && mypy webtrees_installer"
-
-ci-vulture: .logo ## Scans the installer Python package for dead code (vulture).
-	echo -e "${FBLUE}▶ vulture${FRESET}"
-	# --min-confidence 80 trims trivial false positives (e.g. constants
-	# referenced via reflection / template lookup) while still surfacing
-	# unused functions/imports/variables that the codebase no longer needs.
-	$(CI_RUN_PYTHON) \
-		-c "pip install -q -e '.[static]' >/dev/null 2>&1 && vulture webtrees_installer --min-confidence 80"
+		-c "apt-get update -qq >/dev/null && apt-get install -y -qq --no-install-recommends make >/dev/null && pip install -q 'pytest>=8,<10' 'PyYAML>=6,<7' >/dev/null 2>&1 && pytest -q -p no:cacheprovider tests/python"
 
 ci-cpd: .logo ## Copy-paste detection with jscpd.
 	echo -e "${FBLUE}▶ cpd (jscpd)${FRESET}"
@@ -171,9 +134,6 @@ define lockstep
 echo -e "${FBLUE}▶ $(1)${FRESET}"
 ./scripts/lockstep/$(2) "$(CURDIR)"
 endef
-
-ci-alpine-lockstep: .logo ## Asserts every `alpine:` reference matches the central pin.
-	$(call lockstep,alpine lockstep,check-alpine-pin.sh)
 
 ci-images-lockstep: .logo ## Asserts Make/images.mk and scripts/lib/images.env carry the same CI_IMAGE_* pins, with a release tag and a digest except for Python and Node.
 	$(call lockstep,ci-image-pin lockstep,check-ci-images.sh)
@@ -252,7 +212,7 @@ ci-stage-dist: .logo ## Tests the script that builds the code tree of the image.
 	./scripts/lib/pull-or-fail.sh composer:2
 	./tests/test-stage-dist.sh
 
-ci-port-default-lockstep: .logo ## Asserts _DEFAULT_PORT mirrors agree across every documented site.
+ci-port-default-lockstep: .logo ## Asserts the default port of install agrees across every documented site.
 	$(call lockstep,port-default lockstep,check-port-defaults.sh)
 
 ci-tls-verify-lockstep: .logo ## Asserts no TLS-verify bypass flags appear in executable repo files; deny-list and rationale in scripts/lockstep/check-tls-verify.sh.
@@ -277,8 +237,8 @@ ci-host-lan-ip-detect-tests: .logo ## Tests how install finds the address of thi
 ci-lockstep-tests: .logo ## Failure-path tests for the ci-*-lockstep drift checks.
 	echo -e "${FBLUE}▶ lockstep failure-path tests${FRESET}"
 	# Each ci-*-lockstep target only proves itself on the happy path; if a
-	# future edit weakens the regex / predicate (e.g. fattens the alpine
-	# shape check, drops the row-0 invariant), the lockstep silently passes.
+	# future edit weakens the regex / predicate (e.g. drops the
+	# row-0 invariant), the lockstep silently passes.
 	# This harness mutates throwaway checkouts to inject the violation
 	# the lockstep is supposed to catch and asserts the recipe still fails
 	# with the documented error annotation.
@@ -320,5 +280,3 @@ ci-hadolint: .logo ## Lints the Dockerfiles.
 	# fails CI. Existing exemptions live as inline `# hadolint ignore=…`
 	# directives with a rationale comment above each one.
 	$(CI_RUN_HADOLINT) hadolint --failure-threshold warning - < Dockerfile
-	echo -e "${FBLUE}▶ hadolint (installer/Dockerfile)${FRESET}"
-	$(CI_RUN_HADOLINT) hadolint --failure-threshold warning - < installer/Dockerfile

@@ -340,7 +340,7 @@ FROM php-source AS php-base
 # docker-entrypoint.sh dependencies.
 #
 # DL3018 (pin apk versions) intentionally suppressed: this image tracks a
-# rolling Alpine base (see check-alpine.yml), so pinning every package
+# rolling Alpine base, so pinning every package
 # patch version would generate churn on every base bump without
 # reproducibility gain — the next bump rotates all packages anyway.
 # hadolint ignore=DL3018
@@ -492,7 +492,7 @@ COPY --from=node-source /usr/local/lib/node_modules/ /usr/local/lib/node_modules
 # The Node binary needs libatomic (amd64 only) and libstdc++. The version calls stop the build
 # when Node misses a library, because no later step starts it.
 # DL3018 (pin apk versions) intentionally suppressed: this image tracks a
-# rolling Alpine base (see check-alpine.yml), so pinning every package
+# rolling Alpine base, so pinning every package
 # patch version would generate churn on every base bump without
 # reproducibility gain — the next bump rotates all packages anyway.
 # hadolint ignore=DL3018

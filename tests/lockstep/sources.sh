@@ -9,33 +9,17 @@ set -o errexit -o nounset -o pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/lockstep.sh"
 
 # ──────────────────────────────────────────────────────────────────────
-# ci-alpine-lockstep — stray reference drift
-# ──────────────────────────────────────────────────────────────────────
-# `alpine:9.99` is guaranteed to differ from any real canonical pin so
-# the test stays decoupled from the current ALPINE_BASE_IMAGE value.
-echo "Setting up: stray alpine:9.99 reference in docs/customizing.md"
-printf '\nalpine:9.99\n' >> "$worktree/docs/customizing.md"
-assert_lockstep_fails \
-    "ci-alpine-lockstep: stray alpine:9.99 reference fails the drift scan" \
-    ci-alpine-lockstep \
-    "Alpine pin drift detected"
-restore_worktree
-
-# ──────────────────────────────────────────────────────────────────────
-# ci-alpine-lockstep — malformed pin shape (X.Y.Z patch suffix)
-# ──────────────────────────────────────────────────────────────────────
-echo "Setting up: ALPINE_BASE_IMAGE bumped to a patch-pinned alpine:3.23.4"
-sed -i 's|^ALPINE_BASE_IMAGE.*$|ALPINE_BASE_IMAGE = "alpine:3.23.4"|' \
-    "$worktree/installer/webtrees_installer/_alpine.py"
-assert_lockstep_fails \
-    "ci-alpine-lockstep: ALPINE_BASE_IMAGE='alpine:3.23.4' violates the minor-only pin policy" \
-    ci-alpine-lockstep \
-    "violates the minor-only pin policy"
-restore_worktree
-
-# ──────────────────────────────────────────────────────────────────────
 # ci-port-default-lockstep — default port drift in a mirror site
 # ──────────────────────────────────────────────────────────────────────
+echo "Setting up: install without a default port"
+# shellcheck disable=SC2016  # the variable is literal text of install
+sed -i 's|port=${port:-28080}|port=${port:-}|' "$worktree/install"
+assert_lockstep_fails \
+    "ci-port-default-lockstep: fails when install names no default port" \
+    ci-port-default-lockstep \
+    "Could not read the default port from install"
+restore_worktree
+
 echo "Setting up: docs/env-vars.md APP_PORT default mutated from 28080 to 80"
 # docs/env-vars.md is the exact site that drifted historically (see the
 # recipe comment) — re-create the regression so the lockstep target
@@ -47,109 +31,6 @@ assert_lockstep_fails \
     "ci-port-default-lockstep: docs/env-vars.md drift surfaces a clear error" \
     ci-port-default-lockstep \
     "docs/env-vars.md(default)"
-restore_worktree
-
-# ──────────────────────────────────────────────────────────────────────
-# ci-port-default-lockstep — parser fails when _DEFAULT_PORT is missing
-# ──────────────────────────────────────────────────────────────────────
-echo "Setting up: flow.py _DEFAULT_PORT line stripped"
-# Bypass the literal so the parser returns empty and trips its own
-# `::error::` annotation rather than silently emitting empty values
-# that would then make every mirror site falsely look drift-free.
-sed -i 's|^_DEFAULT_PORT = 28080$|# _DEFAULT_PORT removed for test|' \
-    "$worktree/installer/webtrees_installer/flow.py"
-assert_lockstep_fails \
-    "ci-port-default-lockstep: parser fails loud when _DEFAULT_PORT is missing" \
-    ci-port-default-lockstep \
-    "Could not parse _DEFAULT_PORT"
-restore_worktree
-
-# ──────────────────────────────────────────────────────────────────────
-# ci-port-default-lockstep — parser fails when _FALLBACK_PORT is missing
-# ──────────────────────────────────────────────────────────────────────
-echo "Setting up: flow.py _FALLBACK_PORT line stripped"
-# Parity with the _DEFAULT_PORT case — both error branches in
-# scripts/lockstep/parse-port-defaults.sh must trip on a missing constant.
-sed -i 's|^_FALLBACK_PORT = 28081$|# _FALLBACK_PORT removed for test|' \
-    "$worktree/installer/webtrees_installer/flow.py"
-assert_lockstep_fails \
-    "ci-port-default-lockstep: parser fails loud when _FALLBACK_PORT is missing" \
-    ci-port-default-lockstep \
-    "Could not parse _FALLBACK_PORT"
-restore_worktree
-
-# ──────────────────────────────────────────────────────────────────────
-# ci-port-default-lockstep — default == fallback collapses semantics
-# ──────────────────────────────────────────────────────────────────────
-echo "Setting up: flow.py _FALLBACK_PORT mutated to equal _DEFAULT_PORT"
-# When the two constants share a value, flow.py:_resolve_port's
-# `if port == _FALLBACK_PORT` branch silently never fires — the
-# wizard would think it has a fallback when it doesn't. The parser
-# now asserts they differ.
-sed -i 's|^_FALLBACK_PORT = 28081$|_FALLBACK_PORT = 28080|' \
-    "$worktree/installer/webtrees_installer/flow.py"
-assert_lockstep_fails \
-    "ci-port-default-lockstep: parser rejects _DEFAULT_PORT == _FALLBACK_PORT" \
-    ci-port-default-lockstep \
-    "_DEFAULT_PORT and _FALLBACK_PORT must differ"
-restore_worktree
-
-# ──────────────────────────────────────────────────────────────────────
-# scripts/lockstep/parse-alpine-pin.sh — happy-path variants
-# ──────────────────────────────────────────────────────────────────────
-echo "Setting up: parser fixture (canonical assignment)"
-assert_parser_outputs \
-    "parse-alpine-pin: canonical 'KEY = \"alpine:3.23\"'" \
-    'ALPINE_BASE_IMAGE = "alpine:3.23"' \
-    "alpine:3.23"
-restore_worktree
-
-echo "Setting up: parser fixture (Final[str] type annotation)"
-assert_parser_outputs \
-    "parse-alpine-pin: 'KEY: Final[str] = \"alpine:3.23\"'" \
-    'ALPINE_BASE_IMAGE: Final[str] = "alpine:3.23"' \
-    "alpine:3.23"
-restore_worktree
-
-echo "Setting up: parser fixture (indented + single quotes)"
-assert_parser_outputs \
-    "parse-alpine-pin: indented + single-quoted" \
-    "    ALPINE_BASE_IMAGE = 'alpine:3.23'" \
-    "alpine:3.23"
-restore_worktree
-
-echo "Setting up: parser fixture (inline comment with another alpine literal)"
-# Verifies the sed extractor anchors on the RHS after `=`, not on any
-# alpine literal that happens to appear later on the line (e.g. in a
-# bump-history comment).
-assert_parser_outputs \
-    "parse-alpine-pin: inline comment with stray alpine literal is ignored" \
-    'ALPINE_BASE_IMAGE = "alpine:3.23"  # was "alpine:9.99" before bump' \
-    "alpine:3.23"
-restore_worktree
-
-# ──────────────────────────────────────────────────────────────────────
-# scripts/lockstep/parse-alpine-pin.sh — parse-failure path
-# ──────────────────────────────────────────────────────────────────────
-echo "Setting up: parser fixture (no ALPINE_BASE_IMAGE assignment)"
-assert_parser_fails \
-    "parse-alpine-pin: empty file fails with parse error" \
-    "# no pin defined here" \
-    "Could not parse ALPINE_BASE_IMAGE"
-restore_worktree
-
-echo "Setting up: parser fixture (unquoted RHS)"
-assert_parser_fails \
-    "parse-alpine-pin: unquoted RHS fails with parse error" \
-    'ALPINE_BASE_IMAGE = alpine:3.23' \
-    "Could not parse ALPINE_BASE_IMAGE"
-restore_worktree
-
-echo "Setting up: parser fixture (non-alpine quoted RHS)"
-assert_parser_fails \
-    "parse-alpine-pin: non-alpine image rejected" \
-    'ALPINE_BASE_IMAGE = "debian:bookworm"' \
-    "Could not parse ALPINE_BASE_IMAGE"
 restore_worktree
 
 # ──────────────────────────────────────────────────────────────────────
@@ -170,7 +51,7 @@ restore_worktree
 # Both go RED if the canonicalising `repo_root=$(pwd)` is dropped from
 # lockstep_init.
 
-# (a) file-read path — parse-mariadb-pin.sh reads `${repo_root}/installer/…`.
+# (a) file-read path — parse-mariadb-pin.sh reads `${repo_root}/…`.
 echo "Setting up: parse-mariadb-pin with a relative repo_root arg from a different CWD"
 mariadb_name="lockstep_init: relative root resolves a \${repo_root}/… file read (parse-mariadb-pin)"
 mariadb_abs=$(cd "$worktree" && ./scripts/lockstep/parse-mariadb-pin.sh 2>/dev/null) || true
@@ -250,7 +131,7 @@ restore_worktree
 # verify=False (Python requests / urllib3 idiom).
 echo "Setting up: inject 'verify=False' into a Python module"
 printf '\n# pretend bypass\n_resp = requests.get("https://example.com", verify=False)\n' \
-    >> "$worktree/installer/webtrees_installer/_progress.py"
+    >> "$worktree/scripts/bump/bump-nginx.py"
 assert_lockstep_fails \
     "ci-tls-verify-lockstep: verify=False flagged" \
     "ci-tls-verify-lockstep" \
@@ -427,8 +308,8 @@ restore_worktree
 # reusable's jobs need, so the run is rejected at startup. The reusable
 # is the single source of truth; removing the caller's grant must surface
 # the missing scope by name.
-echo "Setting up: strip 'actions: write' from check-alpine.yml top-level permissions"
-sed -i '/^    actions: write$/d' "$worktree/.github/workflows/check-alpine.yml"
+echo "Setting up: strip 'actions: write' from check-nginx.yml top-level permissions"
+sed -i '/^    actions: write$/d' "$worktree/.github/workflows/check-nginx.yml"
 assert_lockstep_fails \
     "ci-cron-poll-perms-lockstep: under-granting caller flagged" \
     "ci-cron-poll-perms-lockstep" \
@@ -547,20 +428,18 @@ restore_worktree
 # ci-remote-adds-lockstep
 # ──────────────────────────────────────────────────────────────────────
 
-for dockerfile in Dockerfile installer/Dockerfile; do
-    printf 'ADD \\\n    https://example.org/probe /probe\n' >>"$worktree/$dockerfile"
-    assert_lockstep_fails \
-        "ci-remote-adds-lockstep: remote file without a checksum in $dockerfile flagged" \
-        "ci-remote-adds-lockstep" \
-        "https://example.org/probe"
-    restore_worktree
-done
+printf 'ADD \\\n    https://example.org/probe /probe\n' >>"$worktree/Dockerfile"
+assert_lockstep_fails \
+    "ci-remote-adds-lockstep: remote file without a checksum flagged" \
+    "ci-remote-adds-lockstep" \
+    "https://example.org/probe"
+restore_worktree
 
 sed -i 's/\(--checksum=sha256:[0-9a-f]*\)[0-9a-f] /\1 /' "$worktree/Dockerfile"
 assert_lockstep_fails \
     "ci-remote-adds-lockstep: shortened digest flagged" \
     "ci-remote-adds-lockstep" \
-    "::error::A Dockerfile adds a remote file without a SHA-256 checksum"
+    "::error::The Dockerfile adds a remote file without a SHA-256 checksum"
 restore_worktree
 
 # ──────────────────────────────────────────────────────────────────────

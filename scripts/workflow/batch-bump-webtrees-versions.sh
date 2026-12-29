@@ -94,9 +94,8 @@ wait_for_run() {
     printf 'timeout'
 }
 
-# The run builds the whole catalog, because it also publishes the installer,
-# whose catalog names the images of every row. With this API version a
-# dispatch answers with the id of the run.
+# The run builds the whole catalog, so the rolling tags of every row point at
+# one build. With this API version a dispatch answers with the id of the run.
 run_id=$(gh api --method POST --header 'X-GitHub-Api-Version: 2026-03-10' \
     "repos/${GITHUB_REPOSITORY}/actions/workflows/build.yml/dispatches" \
     --raw-field "ref=${branch}" --jq .workflow_run_id) || run_id=""

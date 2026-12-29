@@ -2,12 +2,10 @@
 
 The MariaDB tag `mariadb:X.Y` is hardcoded in these files:
 
-  * `installer/webtrees_installer/templates/compose.standalone.j2`
-  * `installer/webtrees_installer/templates/compose.traefik.j2`
   * `compose.mariadb.yaml`
   * `compose.external-db.yaml` (the client for the backup)
 
-The check-mariadb.yml cron workflow reads the standalone template as
+The check-mariadb.yml cron workflow reads `compose.mariadb.yaml` as
 the canonical source — it would silently miss a drift in any of the
 others. This test enforces that all of them agree.
 """
@@ -33,8 +31,6 @@ _PIN_RE = re.compile(
 
 
 _PIN_SITES = (
-    "installer/webtrees_installer/templates/compose.standalone.j2",
-    "installer/webtrees_installer/templates/compose.traefik.j2",
     "compose.mariadb.yaml",
     "compose.external-db.yaml",
 )

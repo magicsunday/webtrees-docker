@@ -45,16 +45,6 @@ def bumper(resolved_repo_root: Path | None) -> ModuleType:
 
 def _seed_repo(root: Path, minor: str = "11.8") -> None:
     """Write minimal canonical + the mirror sites under `root`."""
-    canonical_dir = root / "installer" / "webtrees_installer" / "templates"
-    canonical_dir.mkdir(parents=True, exist_ok=True)
-    (canonical_dir / "compose.standalone.j2").write_text(
-        f"services:\n  db:\n    image: mariadb:{minor}\n",
-        encoding="utf-8",
-    )
-    (canonical_dir / "compose.traefik.j2").write_text(
-        f"services:\n  db:\n    image: mariadb:{minor}\n",
-        encoding="utf-8",
-    )
     for overlay in ("compose.mariadb.yaml", "compose.external-db.yaml"):
         (root / overlay).write_text(
             f"services:\n  db:\n    image: mariadb:{minor}\n",
@@ -70,8 +60,6 @@ def test_bump_syncs_all_pin_sites(
     rc = bumper.bump(tmp_path, "11.9")
     assert rc == 0
     for relative in (
-        "installer/webtrees_installer/templates/compose.standalone.j2",
-        "installer/webtrees_installer/templates/compose.traefik.j2",
         "compose.mariadb.yaml",
         "compose.external-db.yaml",
     ):
@@ -86,7 +74,7 @@ def test_bump_preserves_trailing_comment(
     """A trailing YAML comment on the image line (`# rolling-minor`) must
     survive the substitution — the line shape is preserved."""
     _seed_repo(tmp_path, "11.8")
-    canonical = tmp_path / "installer" / "webtrees_installer" / "templates" / "compose.standalone.j2"
+    canonical = tmp_path / "compose.mariadb.yaml"
     canonical.write_text(
         "services:\n  db:\n    image: mariadb:11.8  # rolling-minor\n",
         encoding="utf-8",
@@ -135,7 +123,7 @@ def test_bump_fails_loud_when_mirror_lacks_pin_literal(
     """A mirror site without the expected `image: mariadb:X.Y` literal
     is a structural-drift indicator."""
     _seed_repo(tmp_path, "11.8")
-    (tmp_path / "compose.mariadb.yaml").write_text(
+    (tmp_path / "compose.external-db.yaml").write_text(
         "services:\n  db:\n    image: postgres:16\n",
         encoding="utf-8",
     )
@@ -143,7 +131,7 @@ def test_bump_fails_loud_when_mirror_lacks_pin_literal(
     assert rc == 1
     err = capsys.readouterr().err
     assert "mirror sync failed" in err
-    assert "compose.mariadb.yaml" in err
+    assert "compose.external-db.yaml" in err
 
 
 def test_main_rejects_wrong_argv_count(

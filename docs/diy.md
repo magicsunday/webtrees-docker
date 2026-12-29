@@ -13,7 +13,6 @@ All four stack images live on GHCR (the tooling image `webtrees-docker-module-ba
 | `ghcr.io/magicsunday/webtrees-php` | PHP-FPM runtime, **core edition** (vanilla webtrees release). |
 | `ghcr.io/magicsunday/webtrees-php-full` | PHP-FPM runtime, **full edition** (release + custom-module bundle from `setup/composer-full-<major.minor>.json`). |
 | `ghcr.io/magicsunday/webtrees-nginx` | nginx with the project's vhost + trust-proxy map. Reverse-proxies php-fpm. |
-| `ghcr.io/magicsunday/webtrees-installer` | The wizard of the development setup. Not used by a DIY stack. |
 
 Tag shape: `<webtrees-version>-php<php-version>` for the two php
 images, plain semver for nginx

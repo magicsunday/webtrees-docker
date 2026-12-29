@@ -12,7 +12,6 @@ read these files.
 | --- | --- | --- |
 | `versions.json` | webtrees × PHP catalog (the build matrix). | `[{webtrees: "X.Y.Z", php: "A.B", tags: [...]}, …]` |
 | `nginx-version.json` | nginx image pin (own tag track). | `{nginx_base: "X.Y", config_revision: N, tag: "X.Y-rN"}` |
-| `installer-version.json` | installer release pin. | `{version: "X.Y.Z"}` |
 | `php-versions.json` | supported PHP minors per webtrees line (SoT). | `{supported: {"X.Y": ["A.B", ...], ...}}` |
 | `php_digests.lock` | multi-arch manifest digest snapshot per PHP minor (for rebuild triggers + Dockerfile FROM digest-pin). | `<minor>=sha256:<64-hex>` per line, sorted, one per `.supported` entry. |
 
@@ -41,8 +40,7 @@ which live outside `dev/`.)
   `scripts/workflow/batch-bump-webtrees-versions.sh` finds the release in
   this shape and replaces it in place.
 - `versions.json` rows always emit `tags: []` even when no extra tags
-  apply — the loader (`installer/webtrees_installer/versions.py`) reads
-  the field unconditionally.
+  apply, so every row has the same shape.
 - `php_digests.lock` is plain `<minor>=sha256:<hex>` for grep-friendly
   diffs and for the Dockerfile build-arg path (`PHP_DIGEST_REF`); the
   format is enforced line-by-line in `ci-php-digests-lockstep`.
