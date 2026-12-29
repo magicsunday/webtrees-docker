@@ -398,6 +398,9 @@ check "a plain database volume of an installation is refused" test "$status" -ne
 project_check "" "" "${dir}2/persistent/database"
 check "a volume of a folder with a longer name is refused" test "$status" -ne 0
 check "the message names the setting" grep -qF -- COMPOSE_PROJECT_NAME "$OUT"
+export STUB_NAME='"demo"'
+project_check "$dir" "$dir/app" "$dir/persistent/database"
+check "a name that Compose quotes is checked without the quotes" test "$status" -eq 0
 export STUB_NAME=other
 project_check "/srv/other" "" ""
 check "the name that Compose resolves is the one that is checked" grep -qF -- "project name other " "$OUT"

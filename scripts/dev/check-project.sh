@@ -17,6 +17,8 @@ media=${MEDIA_DIR:-$(setting MEDIA_DIR)}
 # The name as Compose resolves it from the environment, .env and the compose files.
 name=$(docker compose config | sed -n 's/^name: //p')
 name=${name:?the project name is missing}
+# Compose quotes a name that YAML would read as a number or a boolean.
+name=${name//\"/}
 
 refuse() {
     printf '%s\n' "Docker already has $1 with the project name $name that does not belong to this folder. Set another COMPOSE_PROJECT_NAME in .env." >&2
