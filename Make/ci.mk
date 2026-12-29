@@ -134,6 +134,7 @@ ci-entrypoint: .logo ## Runs the entrypoint and database health check tests.
 	IMAGE="ghcr.io/magicsunday/webtrees-php:$(LATEST_PHP_TAG)"; \
 		./scripts/lib/pull-or-fail.sh "$$IMAGE" && \
 		TEST_IMAGE="$$IMAGE" ./tests/test-entrypoint.sh && \
+		TEST_IMAGE="$$IMAGE" ./tests/test-user-entrypoint.sh && \
 		TEST_IMAGE="$$IMAGE" ./tests/test-code-replacement.sh && \
 		TEST_IMAGE="$$IMAGE" ./tests/test-start-setup.sh && \
 		TEST_IMAGE="$$IMAGE" ./tests/test-fpm-environment.sh && \
@@ -179,7 +180,8 @@ ci-images-lockstep: .logo ## Asserts Make/images.mk and scripts/lib/images.env c
 
 ci-shellcheck: .logo ## Lints every tracked shell script.
 	echo -e "${FBLUE}▶ shellcheck${FRESET}"
-	# File set is derived from a shebang scan of every tracked file:
+	# File set is derived from a scan of every tracked file for a shebang or,
+	# in a sourced library, a shellcheck shell directive:
 	# anything with a `#!/…sh|bash|dash|ksh` shebang (incl. env-prefixed
 	# variants) gets linted — the four shells shellcheck actually supports.
 	# Self-extending: a new launcher added anywhere is picked up
@@ -191,7 +193,7 @@ ci-shellcheck: .logo ## Lints every tracked shell script.
 	# -x follows `source …` directives so common helpers
 	# (scripts/configuration) get analysed in the context of every caller
 	# that sources them.
-	files=$$(git ls-files -z | xargs -0 grep -lE '^#!.*\b(bash|sh|dash|ksh)\b' 2>/dev/null | sort); \
+	files=$$(git ls-files -z | xargs -0 grep -lE '^(#!.*\b(bash|sh|dash|ksh)\b|# shellcheck shell=)' 2>/dev/null | sort); \
 		[ -n "$$files" ] || { echo "::error::ci-shellcheck found no shell scripts to lint" >&2; exit 1; }; \
 		printf '%s\n' "$$files" | xargs -d '\n' $(CI_RUN_SHELLCHK) -x
 
@@ -310,6 +312,7 @@ ci-webtrees-script: .logo ## Tests backup, restore and update with a stand-in fo
 ci-install: .logo ## Tests the installer with a stand-in for docker.
 	echo -e "${FBLUE}▶ installer tests${FRESET}"
 	./tests/test-install.sh
+	./tests/test-dev-env.sh
 
 ci-hadolint: .logo ## Lints the Dockerfiles.
 	echo -e "${FBLUE}▶ hadolint (Dockerfile)${FRESET}"

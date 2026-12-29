@@ -69,19 +69,38 @@ set_defaults() {
     FILE_PROFILE="${HOME_DIR}/.bashrc"
 }
 
-# Create the user and group
+# Create the user and group. A group with the wanted id is used as it is, whatever its
+# name. A user with the wanted id or name is one of the image and stops the start.
 setup_user_and_group() {
-    log_success "Setting up user ${LOCAL_USER_NAME} (${LOCAL_USER_ID}) within group ${LOCAL_GROUP_NAME} (${LOCAL_GROUP_ID})"
+    local group_name=${LOCAL_GROUP_NAME}
 
-    # Create the group (ignore errors if it already exists)
-    if ! groupadd -r "${LOCAL_GROUP_NAME}" -g "${LOCAL_GROUP_ID}" >/dev/null 2>&1; then
-        log_warning "Group ${LOCAL_GROUP_NAME} already exists or could not be created"
+    if getent passwd "${LOCAL_USER_ID}" >/dev/null; then
+        log_error "The user id ${LOCAL_USER_ID} belongs to a user of the image. Set another LOCAL_USER_ID in .env."
+        return 1
     fi
 
-    # Create the user (ignore errors if it already exists)
-    if ! useradd --no-log-init --create-home -u "${LOCAL_USER_ID}" -g "${LOCAL_GROUP_NAME}" \
-        -s /bin/bash -d "${HOME_DIR}" "${LOCAL_USER_NAME}" >/dev/null 2>&1; then
-        log_warning "User ${LOCAL_USER_NAME} already exists or could not be created"
+    if getent passwd "${LOCAL_USER_NAME}" >/dev/null; then
+        log_error "The image already has a user ${LOCAL_USER_NAME}. Set another LOCAL_USER_NAME in .env."
+        return 1
+    fi
+
+    if ! getent group "${LOCAL_GROUP_ID}" >/dev/null; then
+        if getent group "${group_name}" >/dev/null; then
+            group_name="${group_name}-${LOCAL_GROUP_ID}"
+        fi
+
+        if ! groupadd -r -g "${LOCAL_GROUP_ID}" "${group_name}"; then
+            log_error "Failed to create the group ${group_name} (${LOCAL_GROUP_ID})"
+            return 1
+        fi
+    fi
+
+    log_success "Setting up user ${LOCAL_USER_NAME} (${LOCAL_USER_ID}) within group ${LOCAL_GROUP_ID}"
+
+    if ! useradd --no-log-init --create-home -u "${LOCAL_USER_ID}" -g "${LOCAL_GROUP_ID}" \
+        -s /bin/bash -d "${HOME_DIR}" "${LOCAL_USER_NAME}"; then
+        log_error "Failed to create the user ${LOCAL_USER_NAME} (${LOCAL_USER_ID})"
+        return 1
     fi
 }
 
@@ -129,8 +148,9 @@ setup_user_environment() {
         return 1
     fi
 
-    # Set ownership of home directory
-    if ! chown "${LOCAL_USER_NAME}:${LOCAL_GROUP_NAME}" -R "${HOME_DIR}"; then
+    # Set ownership of home directory. The home of root belongs to it already, and it
+    # holds mounts that are read-only.
+    if [ "${HOME_DIR}" != "/root" ] && ! chown "${LOCAL_USER_ID}:${LOCAL_GROUP_ID}" -R "${HOME_DIR}"; then
         log_error "Failed to set ownership of home directory"
         return 1
     fi
@@ -160,8 +180,8 @@ main() {
     set_defaults
 
     # Setup user and group
-    if [ "${LOCAL_USER_ID}" -ne 0 ]; then
-        setup_user_and_group
+    if [ "${LOCAL_USER_ID}" -ne 0 ] && ! setup_user_and_group; then
+        return 1
     fi
 
     # Setup user environment

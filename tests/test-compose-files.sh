@@ -244,6 +244,11 @@ for chain in \
     pass "development: Compose accepts $chain"
     check "development: the code is the folder app of the checkout" '
         [.services.phpfpm, .services.nginx | .volumes[] | select(.target == "/var/www/html") | .source] == ["app", "app"]'
+    check "development: phpMyAdmin listens on this computer only" '.services.pma.ports[0].host_ip == "127.0.0.1"'
+    check "development: no test browser without its profile" '.services | has("browser") | not'
+    check "development: without settings no SSH key and no Git setting is mounted" '
+        [.services.buildbox.volumes[] | select(.target == "/root/.ssh" or .target == "/root/.gitconfig") | .source]
+        == ["/dev/null", "/dev/null"]'
     check "development: the code of the image stays out" '.services.phpfpm.environment.WEBTREES_AUTO_SEED == "false"'
     check "development: no folder data or modules appears in the checkout" '
         [.services.phpfpm.volumes[] | select(.target == "/var/www/data" or .target == "/var/www/modules") | .type]
@@ -271,5 +276,14 @@ for chain in \
     fi
     run_checks
 done
+
+if merged=$(merge compose.yaml:compose.mariadb.yaml:compose.pma.yaml:compose.development.yaml:compose.publish.yaml \
+    "${development[@]}" COMPOSE_PROFILES=browser); then
+    check "test browser: it listens on this computer only and stays stopped after a reboot" '
+        .services.browser | .ports[0].host_ip == "127.0.0.1" and (has("restart") | not)'
+    run_checks
+else
+    fail "test browser: Compose accepts the profile"
+fi
 
 exit "$failed"

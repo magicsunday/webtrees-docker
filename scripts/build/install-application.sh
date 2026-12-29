@@ -100,6 +100,10 @@ setup_directory_permissions() {
 
     chown "${LOCAL_USER_ID}:${LOCAL_GROUP_ID}" "${target_dirs[@]}"
     chmod -R ug+rw "${target_dirs[@]}"
+
+    # The setup wizard of webtrees writes config.ini.php into data/.
+    chown "${LOCAL_USER_ID}:${LOCAL_GROUP_ID}" "${WEBTREES_BASE}/data"
+    chmod ug+rwx "${WEBTREES_BASE}/data"
 }
 
 # Main execution

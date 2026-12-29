@@ -233,7 +233,7 @@ check "it is used" test -f .env
 folder A=1
 touch Dockerfile
 check "the source code is refused" refused --yes
-check "the message names the way for development" says "--mode dev"
+check "the message names the way for development" says "make install"
 check "the .env there stays" test "$(cat .env)" = A=1
 folder A=1
 echo "- app:/var/www/html" > compose.yaml
@@ -299,11 +299,9 @@ check "another computer has no address here" says "Address:   http://localhost:2
 check "the text says what to do" says "address of this computer"
 
 folder
-check "the wizard for development starts" run --mode dev --proxy standalone
-check "it gets the folder and the options" called "-e WORK_DIR=/home/tree"
-check "it gets the project name" called "-e COMPOSE_PROJECT_NAME=tree"
-check "it gets the address" called "-e HOST_LAN_IP=192.168.1.50"
-check "it gets the options" called "--mode dev --proxy standalone"
+check "the development mode is gone" refused --mode dev
+check "the message names the option" says "Unknown option --mode"
+check "nothing is installed by it" nothing_there
 folder
 head -c 9000 /repo/install | bash > /tmp/out 2>&1
 check "a download that breaks off does nothing" nothing_there

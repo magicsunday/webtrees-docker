@@ -50,7 +50,7 @@ A folder whose `compose.yaml` mounts a volume `app` was made with an earlier ver
 
 ## One folder, one mode
 
-Use a folder for either an installation or a development setup (`--mode dev`), because their files and volumes would mix.
+Use a folder for either an installation or a development setup (`make install`), because their files and volumes would mix.
 
 Containers and volumes belong to a project name, and two setups with the same name would share their data. The installer therefore refuses a name that Docker knows already. These commands list the names in use, the second one also those of removed containers:
 
