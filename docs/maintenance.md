@@ -13,9 +13,8 @@ These workflows under [`.github/workflows/`](../.github/workflows/) run
 once a day and look for new upstream releases:
 
   * `check-versions.yml` polls the releases of fisharebest/webtrees. When
-    there is a release that is newer than the highest version in
-    `dev/versions.json`, the workflow replaces the release of this line
-    on a new branch. It changes `dev/versions.json`, `.env.dist`, the
+    a line of `dev/versions.json` has a newer release, the workflow replaces
+    the release of each such line on one new branch. It changes `dev/versions.json`, `.env.dist`, the
     `Dockerfile` and the README badges. Then it
     builds the images from the branch, waits for the build, opens a PR
     with auto-merge and files a tracking issue.
@@ -33,23 +32,8 @@ once a day and look for new upstream releases:
     cause on its branch, start `gh workflow run build.yml --ref <branch>`,
     wait for it, run the failed checks of the PR again and merge it.
 
-    A new release of an older line, for example 2.1.x, is not reported.
-    Watch that line yourself and open the PR by hand:
-
-    1. In `dev/versions.json` put the new version into the rows of the
-       line and keep their `tags`.
-    2. Run `python3 scripts/rewrite-readme-badges.py`.
-    3. Push the branch and start the image build with
-       `gh workflow run build.yml --ref <branch>`. It publishes all
-       images of `dev/versions.json` again and moves the tags of the
-       line. The CI of the PR pulls the new image, so it can pass only
-       after this build. Publishing starts no CI, so run the checks that
-       failed before again by hand.
-    4. After the merge run `gh workflow run build.yml --ref main` here
-       as well.
-
     The first release of a new line, for example 2.3.0, stops the
-    workflow with an error, and newer releases of the current line
+    workflow with an error, and newer releases of the other lines
     wait as well. A new line needs its entry in
     `dev/php-versions.json`, its manifests in `setup/`, their selection
     in the `Dockerfile` and a decision about the rolling tags, so plan
