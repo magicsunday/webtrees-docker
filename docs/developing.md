@@ -1,6 +1,6 @@
 # webtrees-docker — Developer Guide
 
-This guide is for maintainers of `webtrees-docker` itself: the wizard, the
+This guide is for maintainers of `webtrees-docker` itself: the
 Docker images, and the compose chain. Self-hosters should follow the
 [README](../README.md) instead.
 
@@ -10,12 +10,11 @@ Docker images, and the compose chain. Self-hosters should follow the
 |---|---|
 | `install` | Installs webtrees for users |
 | `webtrees` | Backup, restore and update of an installation |
-| `installer/` | Python wizard of the development setup (Jinja templates + pytest suite) |
 | `rootfs/` | Files baked into the images at build time (nginx config, entrypoint scripts) |
 | `app/` | webtrees source of the development setup |
 | `setup/` | Composer manifests for the `core` and `full` editions, webtrees patches, `stage-dist.sh` (code tree of the image) and `setup.php` (setup of webtrees at the start) |
 | `scripts/` | Helper scripts of the make targets, those under `scripts/dev/` run on the host |
-| `Dockerfile` | Multi-stage build of the runtime images, the buildbox and the module tooling image (`grep '^FROM' Dockerfile` lists the stages); the wizard image is built separately from `installer/Dockerfile` |
+| `Dockerfile` | Multi-stage build of the runtime images, the buildbox and the module tooling image (`grep '^FROM' Dockerfile` lists the stages) |
 | `compose.yaml` | Base service definitions (db, phpfpm, nginx) |
 | `compose.*.yaml` | Overlays merged into the chain via `COMPOSE_FILE` (publish, traefik, development, pma, modules, external) |
 | `Make/*.mk` | Make targets grouped by topic (application, build, docker, test, helpers) |
@@ -35,7 +34,7 @@ of `make` targets drive those containers with host-side coreutils:
 |---|---|
 | `docker` | Every CI target and the dev stack itself. |
 | Docker Compose plugin (`docker compose`) | `ci-compose-chains-lockstep` and the dev stack. |
-| `bash`, `git` | `ci-shellcheck`, `ci-alpine-lockstep`, `ci-lockstep-tests`, the bundled scripts under `tests/` and `scripts/`. |
+| `bash`, `git` | `ci-shellcheck`, `ci-lockstep-tests`, the bundled scripts under `tests/` and `scripts/`. |
 | `cat`, `grep`, `sed`, `find`, `xargs`, `sort`, `comm`, `head`, `tail`, `wc`, `tr`, `printf`, `cp`, `mkdir`, `mktemp`, `tar`, `column` | GNU coreutils as shipped on Linux/macOS/WSL — driven by the same Make recipes, `make help`'s own pipeline, and the bundled shell scripts. |
 | `perl` | Lets the stages that run in parallel react to an aborted run. |
 | `awk` | The lockstep checkers that parse workflow / markdown structure (`ci-notify-needs-lockstep`, `ci-cron-poll-perms-lockstep`, and others). POSIX awk; gawk / mawk both work. |
@@ -68,7 +67,7 @@ The address is the one of this computer in the home network with port 50010, or 
 
 The development setup is not protected. phpMyAdmin logs in by itself, behind Traefik too, so never run this setup where others can reach it. For a server use the installation of the [README](../README.md).
 
-The project is named after the folder. `make install` stops when Docker has containers or volumes of that name which belong to another folder.
+The project is named after the folder. `make install` stops when Docker has containers, or a database, application or media volume, of that name which belong to another folder.
 
 For another setup write `COMPOSE_FILE` into `.env` before `make install`, the chains are listed in `.env.dist`. Behind Traefik write `DEV_DOMAIN=<your domain>` as well, phpMyAdmin is then reachable at `pma-<your domain>` and logs in by itself. With a database server of your own write `MARIADB_HOST` and `MARIADB_PASSWORD`.
 
@@ -95,40 +94,10 @@ only when composer autoloader caches need refreshing
 buildbox; see `make help` for the asset targets in the corresponding
 module's working tree.
 
-## Wizard Development
-
-The Python wizard lives in `installer/` and has its own pytest suite
-(rendering, prompts, prerequisites, port probing, secrets, demo-tree
-generation, dev flow).
-
-```bash
-cd installer
-pip install -e .[test]
-pytest -q
-```
-
-Build the wizard image locally:
-
-```bash
-docker build -f installer/Dockerfile -t webtrees-installer:dev .
-```
-
-Render-only smoke against a throwaway workdir:
-
-```bash
-mkdir -p /tmp/wizard-smoke
-docker run --rm \
-  -v /tmp/wizard-smoke:/work \
-  webtrees-installer:dev \
-  --non-interactive --no-up --no-admin \
-  --edition full --proxy standalone --port 28080
-ls /tmp/wizard-smoke
-```
-
 ## Image Builds
 
 CI publishes these image families on `ghcr.io/magicsunday/`:
-`webtrees-php`, `webtrees-php-full`, `webtrees-nginx`, `webtrees-installer`, and
+`webtrees-php`, `webtrees-php-full`, `webtrees-nginx`, and
 `webtrees-docker-module-base`, the tooling image for the Make targets of the modules
 (tags `node<N>-php<X.Y>` and `node<N>`). It writes into the bind-mounted
 module checkout, so run it as the calling user
@@ -148,7 +117,7 @@ git tag v1.2.3 && git push origin v1.2.3
 ```
 
 `dev/versions.json` is the manifest. The matrix expands to every entry
-× `{php, php-full}` plus a single `nginx` and `installer` build. The
+× `{php, php-full}` plus a single `nginx` build. The
 `module-base` image is built independently of that manifest, with the Node
 major from the `Dockerfile` and the newest PHP minor from
 `dev/php-versions.json`. A follow-up smoke job starts the
@@ -229,13 +198,13 @@ fails when a new advisory appears.
 
 Today's bundle:
 
-- `make ci-pytest` — installer Python test suite (137+ cases).
+- `make ci-pytest` — the Python tests of `tests/python`.
 - `make ci-cpd` runs copy-paste detection on the Python and Bash sources in the
   paths of `.jscpd.json`, with the jscpd version pinned in `package.json` and
   locked in `package-lock.json`. CI also runs it as its own `cpd` job through
   the shared workflow of the account's `.github` repository. A scan that
   analyzes no files fails.
-- `make ci-hadolint` lints `Dockerfile` and `installer/Dockerfile` at the
+- `make ci-hadolint` lints `Dockerfile` at the
   `warning` failure threshold, so a warning or an error fails the target.
 - `make ci-*-lockstep` — drift checks across canonical pin sources
   (image pins, port defaults, JSON catalog ↔ `.env.dist`, nginx tag

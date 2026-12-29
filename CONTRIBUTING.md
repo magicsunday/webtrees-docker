@@ -68,7 +68,7 @@ in the commit message if it is non-obvious.
 ### Python
 
 - `from __future__ import annotations` at the top of every module.
-- Type-hint every function signature; `mypy --strict`-clean.
+- Type-hint every function signature.
 - Explicit `except (TypeA, TypeB) as exc:` tuples; never bare `except:`.
 - `%0A` newline-encode multi-line `::error::` GHA annotations:
   `f"::error::line1%0Aline2"`.

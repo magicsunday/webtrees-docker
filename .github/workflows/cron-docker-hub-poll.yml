@@ -1,6 +1,6 @@
 name: Cron Docker Hub poll (reusable)
 
-# Reusable workflow (#140) called by check-alpine / check-mariadb /
+# Reusable workflow (#140) called by check-mariadb /
 # check-nginx. Encapsulates the scan-poll-file-issue loop and the
 # notify-on-failure job. Each caller passes the image-specific
 # extraction logic via `pin_command` plus the per-image filter set

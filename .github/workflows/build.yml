@@ -51,7 +51,6 @@ jobs:
             nginx_base: ${{ steps.set.outputs.nginx_base }}
             nginx_tag: ${{ steps.set.outputs.nginx_tag }}
             nginx_config_revision: ${{ steps.set.outputs.nginx_config_revision }}
-            installer_tag: ${{ steps.set.outputs.installer_tag }}
             module_base_node: ${{ steps.set.outputs.module_base_node }}
             module_base_php: ${{ steps.set.outputs.module_base_php }}
             platforms: ${{ steps.set.outputs.platforms }}
@@ -59,14 +58,6 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-
-            - name: License drift guard
-              run: |
-                  # installer/LICENSE is a copy of the repo-root LICENSE (the
-                  # symlink approach is not feasible because Docker COPY refuses
-                  # symlinks pointing outside the build context).  Fail fast if
-                  # they have drifted instead of shipping a stale wheel.
-                  cmp LICENSE installer/LICENSE
 
             # Pipe the workflow_dispatch input through `env:` so the GHA
             # templater never inlines it into the shell line — bash reads it
@@ -115,11 +106,6 @@ jobs:
                       echo "::error::dev/nginx-version.json .config_revision '$nginx_config_revision' must match N (non-negative integer)"
                       exit 1
                   fi
-                  installer_tag=$(jq -r .version dev/installer-version.json)
-                  if [[ ! "$installer_tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-                      echo "::error::dev/installer-version.json .version '$installer_tag' must match X.Y.Z"
-                      exit 1
-                  fi
                   # Module base image. The Node major comes from the Dockerfile default (single source of truth)
                   # and the PHP minor is the newest one of dev/php-versions.json.
                   module_base_node=$(sed -n 's/^ARG NODE_VERSION=//p' Dockerfile | head -n 1)
@@ -137,12 +123,11 @@ jobs:
                   echo "module_base_php=${module_base_php}" >> "$GITHUB_OUTPUT"
                   echo "nginx_tag=${nginx_tag}" >> "$GITHUB_OUTPUT"
                   echo "nginx_config_revision=${nginx_config_revision}" >> "$GITHUB_OUTPUT"
-                  echo "installer_tag=${installer_tag}" >> "$GITHUB_OUTPUT"
                   # Single source of truth for the build platform matrix.
-                  # build-php / build-php-full / build-nginx / build-installer
+                  # build-php / build-php-full / build-nginx
                   # and smoke-test all derive strategy.matrix.platform from
                   # this via fromJson(needs.matrix.outputs.platforms), so a
-                  # third arch is one entry HERE instead of five edits. Per
+                  # third arch is one entry HERE instead of several edits. Per
                   # entry:
                   #   runner — GHA runs-on: label (native host arch).
                   #   docker — buildx --platform value (smoke ignores it).
@@ -654,104 +639,6 @@ jobs:
                   fi
                   echo "attestation gate: ${base} carries ${count} attestation manifests"
 
-    build-installer:
-        name: installer ${{ needs.matrix.outputs.installer_tag }} (${{ matrix.platform.arch }})
-        needs: matrix
-        runs-on: ${{ matrix.platform.runner }}
-        # Slim Python image build (no compiled deps); 20m comfortably
-        # covers a clean build + GHCR push on either runner.
-        timeout-minutes: 20
-        permissions:
-            contents: read
-            packages: write
-        strategy:
-            fail-fast: false
-            matrix:
-                # Platform matrix — see build-php for the shape and the
-                # manifest-* per-arch coupling.
-                platform: ${{ fromJson(needs.matrix.outputs.platforms) }}
-        steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-              with:
-                  persist-credentials: false
-            - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-
-            - uses: ./.github/actions/ghcr-login
-              with:
-                  username: ${{ github.actor }}
-                  token: ${{ secrets.GITHUB_TOKEN }}
-
-            - name: Build and push
-              uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
-              with:
-                  context: .
-                  file: installer/Dockerfile
-                  platforms: ${{ matrix.platform.docker }}
-                  push: true
-                  tags: ghcr.io/magicsunday/webtrees-installer:${{ needs.matrix.outputs.installer_tag }}-${{ matrix.platform.arch }}
-                  # SBOM + max provenance — see build-php for the rationale and
-                  # the attestation-survives-the-merge verification note.
-                  sbom: true
-                  provenance: mode=max
-                  cache-from: type=gha,scope=installer-${{ matrix.platform.arch }}
-                  # ignore-error=true — best-effort cache export, see build-php.
-                  cache-to: type=gha,scope=installer-${{ matrix.platform.arch }},mode=max,ignore-error=true
-
-    manifest-installer:
-        name: manifest installer ${{ needs.matrix.outputs.installer_tag }}
-        # The installer catalog names the other images, so its tags move last.
-        # A failed image build then leaves `latest` on a catalog that works.
-        needs: [matrix, build-installer, manifest-php, manifest-php-full, manifest-nginx]
-        runs-on: ubuntu-latest
-        timeout-minutes: 10
-        permissions:
-            contents: read
-            packages: write
-        steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-              with:
-                  persist-credentials: false
-            - uses: ./.github/actions/ghcr-login
-              with:
-                  username: ${{ github.actor }}
-                  token: ${{ secrets.GITHUB_TOKEN }}
-
-            # Same shape as manifest-nginx — single tag-set per
-            # release, no per-entry extras, so `:latest` is inline.
-            - name: Assemble multi-arch manifest
-              env:
-                  INSTALLER_TAG: ${{ needs.matrix.outputs.installer_tag }}
-              run: |
-                  set -euo pipefail
-                  # Regex-validate before use — keeps the env+regex
-                  # contract symmetric with the matrix.entry.* hardening.
-                  if [[ ! "$INSTALLER_TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-                      echo "::error::installer_tag '$INSTALLER_TAG' must match X.Y.Z"
-                      exit 1
-                  fi
-                  base="ghcr.io/magicsunday/webtrees-installer:${INSTALLER_TAG}"
-                  # Dual-publish on versioned tag + :latest alias.
-                  docker buildx imagetools create \
-                      -t "${base}" \
-                      -t "ghcr.io/magicsunday/webtrees-installer:latest" \
-                      "${base}-amd64" \
-                      "${base}-arm64"
-                  # GH-184 attestation gate — see manifest-php for the rationale.
-                  raw=$(docker buildx imagetools inspect "${base}" --raw) || raw=""
-                  if [ -z "${raw}" ]; then
-                      echo "::error::could not inspect ${base}; cannot verify SBOM/provenance attestations"
-                      exit 1
-                  fi
-                  count=$(jq '[.manifests[]? | select(.annotations["vnd.docker.reference.type"] == "attestation-manifest")] | length' <<<"${raw}") || {
-                      echo "::error::could not parse imagetools --raw output for ${base}; cannot verify SBOM/provenance attestations"
-                      exit 1
-                  }
-                  if [ "${count:-0}" -lt 2 ]; then
-                      echo "::error::merged tag ${base} carries ${count:-0} attestation manifests (expected >= 2); imagetools create dropped them"
-                      exit 1
-                  fi
-                  echo "attestation gate: ${base} carries ${count} attestation manifests"
-
     build-module-base:
         name: module-base node${{ needs.matrix.outputs.module_base_node }} php${{ needs.matrix.outputs.module_base_php }} (${{ matrix.platform.arch }})
         needs: matrix
@@ -862,7 +749,7 @@ jobs:
 
     smoke-test:
         name: smoke ${{ matrix.edition }} ${{ matrix.entry.webtrees }}-${{ matrix.entry.php }} (${{ matrix.platform.arch }})
-        needs: [matrix, manifest-php, manifest-php-full, manifest-nginx, manifest-installer]
+        needs: [matrix, manifest-php, manifest-php-full, manifest-nginx]
         runs-on: ${{ matrix.platform.runner }}
         # Smoke pulls the just-built images and brings the stack up to
         # the probe of the served page. 30m absorbs slow first-boot bootstraps on
@@ -874,7 +761,7 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                edition: [core, full, dev]
+                edition: [core, full]
                 entry: ${{ fromJson(needs.matrix.outputs.php_entries) }}
                 # Reuses the shared platform SSOT
                 # (needs.matrix.outputs.platforms); smoke only reads runner +
@@ -891,39 +778,7 @@ jobs:
               with:
                   persist-credentials: false
 
-            - name: Render the development setup
-              if: matrix.edition == 'dev'
-              env:
-                  INSTALLER_TAG: ${{ needs.matrix.outputs.installer_tag }}
-              run: |
-                  set -euo pipefail
-                  # The checkout holds the changes under test, a fresh clone
-                  # would hold those of `main`.
-                  mkdir -p "${SMOKE_DIR}/repo"
-                  cp -a "$GITHUB_WORKSPACE/." "${SMOKE_DIR}/repo/"
-                  installer_image="ghcr.io/magicsunday/webtrees-installer:${INSTALLER_TAG}"
-                  # --no-up keeps the cell fast. It only proves that the wizard
-                  # renders a usable .env.
-                  docker run --rm \
-                      -e WORK_DIR="${SMOKE_DIR}/repo" \
-                      -e WEBTREES_HELPER_IMAGE="${installer_image}" \
-                      -v "${SMOKE_DIR}/repo:/work" \
-                      -v /var/run/docker.sock:/var/run/docker.sock \
-                      "${installer_image}" \
-                      --mode dev --non-interactive --force --no-up \
-                      --proxy standalone --port "${SMOKE_PORT}" --pma-port 50011 \
-                      --dev-domain "webtrees.localhost:${SMOKE_PORT}" \
-                      --mariadb-root-password rootpw \
-                      --mariadb-database webtrees \
-                      --mariadb-user webtrees --mariadb-password devpw \
-                      --local-user-id 1000 --local-user-name developer
-                  grep -q "^ENVIRONMENT=development$" "${SMOKE_DIR}/repo/.env"
-                  grep -q "^COMPOSE_FILE=compose.yaml:compose.mariadb.yaml:compose.pma.yaml:compose.development.yaml:compose.publish.yaml$" "${SMOKE_DIR}/repo/.env"
-                  grep -q "^LOCAL_USER_ID=1000$" "${SMOKE_DIR}/repo/.env"
-                  grep -Fq "WORK_DIR=\"${SMOKE_DIR}/repo\"" "${SMOKE_DIR}/repo/.env"
-
             - name: Install webtrees
-              if: matrix.edition != 'dev'
               run: |
                   set -euo pipefail
                   image="ghcr.io/magicsunday/webtrees-php"
@@ -944,12 +799,10 @@ jobs:
                   exit 1
 
             - name: Check the versions and the sign-in page
-              if: matrix.edition != 'dev'
               working-directory: ${{ env.SMOKE_DIR }}
               run: bash "$GITHUB_WORKSPACE/scripts/workflow/check-smoke-image.sh" "$SMOKE_WEBTREES" "$SMOKE_PHP" "$SMOKE_PORT"
 
             - name: Back up, restore and update
-              if: matrix.edition != 'dev'
               working-directory: ${{ env.SMOKE_DIR }}
               run: |
                   set -euo pipefail
@@ -959,7 +812,7 @@ jobs:
                   bash "$GITHUB_WORKSPACE/scripts/workflow/check-smoke-image.sh" "$SMOKE_WEBTREES" "$SMOKE_PHP" "$SMOKE_PORT"
 
             - name: Show the logs
-              if: failure() && matrix.edition != 'dev'
+              if: failure()
               working-directory: ${{ env.SMOKE_DIR }}
               run: docker compose logs --tail=200
 
@@ -982,7 +835,7 @@ jobs:
             fail-fast: false
             matrix:
                 # Only the two webtrees editions carry the upstream-pinned
-                # composer dependency set that #184 is about; nginx/installer
+                # composer dependency set that #184 is about; nginx
                 # have a negligible application-dependency surface.
                 edition: [core, full]
                 entry: ${{ fromJson(needs.matrix.outputs.php_entries) }}
@@ -1132,7 +985,7 @@ jobs:
         # IMPORTANT: keep this `needs:` list in sync with every other job
         # in the workflow. GHA has no glob for `needs:`, so a missing entry
         # silently disables failure notification for that job.
-        needs: [matrix, build-php, build-php-full, build-nginx, build-installer, build-module-base, manifest-php, manifest-php-full, manifest-nginx, manifest-installer, manifest-module-base, scan-images, scan-module-base, smoke-test]
+        needs: [matrix, build-php, build-php-full, build-nginx, build-module-base, manifest-php, manifest-php-full, manifest-nginx, manifest-module-base, scan-images, scan-module-base, smoke-test]
         if: failure() && github.event_name != 'pull_request'
         runs-on: ubuntu-latest
         timeout-minutes: 5

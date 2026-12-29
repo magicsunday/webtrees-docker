@@ -61,7 +61,6 @@ once a day and look for new upstream releases:
     `check-versions.yml` open no PR while the PR of the other one is open,
     and the next daily run continues. See
     [Bumping a PHP minor](#bumping-a-php-minor).
-  * `check-alpine.yml` opens a tracking issue for a newer Alpine minor.
   * `check-nginx.yml` opens a tracking issue for a newer stable nginx
     minor.
 
@@ -77,8 +76,8 @@ those two managers on purpose. The image tags of the `Dockerfile` and the
 compose files and their digest pins are tied to the rows of
 `dev/versions.json`, to the lockstep checks and to the images that this
 repository publishes. They move through the check workflows and the bump
-scripts of this document, or by hand where none exists. The Python tool
-pins in `installer/pyproject.toml` are bounded by hand on purpose. A
+scripts of this document, or by hand where none exists. The pins of
+the Python test tools in `Make/ci.mk` are bounded by hand on purpose. A
 manager for Docker or Python would propose changes that break those ties.
 
 ## Trust model and recommended invocation
@@ -152,7 +151,7 @@ container, which:
 
   * Updates `dev/nginx-version.json` — `nginx_base`, `config_revision`
     (reset to `1` on a minor bump), `.tag` = `<base>-r<revision>`.
-  * Replaces the tag in the files that `installer/tests/test_nginx_tag_lockstep.py` checks: `Make/ci.mk`, the test scripts for the nginx configuration and `compose.yaml`.
+  * Replaces the tag in the files that `tests/python/test_nginx_tag_lockstep.py` checks: `Make/ci.mk`, the test scripts for the nginx configuration and `compose.yaml`.
   * Refuses to overwrite an identical pin and refuses patch-pinned
     minors (`X.Y.Z`) — both fail loudly rather than mutating partially.
 
@@ -205,8 +204,7 @@ the Make-injection surface described in the trust model above.)
 The script invokes `scripts/bump/bump-mariadb.py` inside a python:3.13-slim
 container, which sed-replaces every
 `image: mariadb:X.Y` line in the shipped compose sites enforced
-by `installer/tests/test_mariadb_pin_lockstep`: the standalone +
-traefik installer templates, `compose.mariadb.yaml`,
+by `tests/python/test_mariadb_pin_lockstep.py`: `compose.mariadb.yaml`
 and `compose.external-db.yaml`. A trailing YAML comment on the image line
 is preserved.
 
@@ -225,54 +223,6 @@ make ci-pytest ci-lockstep-tests
 ```
 
 Open a PR, close the tracking issue on merge.
-
-## Bumping the Alpine pin
-
-Triggered by an `alpine X.Y available` issue from `check-alpine.yml`.
-
-The canonical pin is the Python constant `ALPINE_BASE_IMAGE` in
-`installer/webtrees_installer/_alpine.py`. Mirror sites are scanned
-by `make ci-alpine-lockstep`. The `find` call in
-`scripts/lockstep/check-alpine-pin.sh` names the places that it reads. Search
-for a reference in any other place by hand. The list is too large for a
-single sed sweep, so the procedure is manual with the lockstep recipe as
-guide.
-
-### 1. Review release notes
-
-  * https://alpinelinux.org/releases/ — the release announcement.
-  * Focus on busybox version (affects shell behaviour in entrypoint
-    scripts), musl version (libc-level ABI shifts), apk index format,
-    and Python / PHP package availability.
-
-### 2. Update the canonical pin
-
-```bash
-sed -i 's/ALPINE_BASE_IMAGE = "alpine:[0-9.]\+"/ALPINE_BASE_IMAGE = "alpine:<new-minor>"/' \
-    installer/webtrees_installer/_alpine.py
-```
-
-(Or edit the file directly — the constant is a single line.)
-
-### 3. Sync the mirrors via the lockstep
-
-```bash
-make ci-alpine-lockstep
-```
-
-This lists the `alpine:X.Y` versions in those places that differ from the pin.
-Sed-replace each one. Excluded by policy: `docs/superpowers/` (frozen
-historical specs) and Dockerfile variant tags (`php:8.5-fpm-alpine`,
-`nginx:1.30-alpine` — they follow their parent image's cadence).
-
-### 4. Verify locally + ship
-
-```bash
-make ci-test
-```
-
-`ci-test` runs the checks of the `ci-test` workflow, among them pytest, lint,
-lockstep and entrypoint checks. Open a PR.
 
 ## Bumping a PHP minor
 

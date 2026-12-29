@@ -174,10 +174,8 @@ container start, so they do not carry the first-boot tag.
 | `LOCAL_GROUP_ID` | `82` | `compose.yaml`, `rootfs/docker-entrypoint.sh`, `rootfs/opt/user-entrypoint.sh`, buildbox scripts | Operator GID, paired with `LOCAL_USER_ID`. Any id from 1 to 4294967294 works, also one that a group of the image has already, such as `100`. |
 | `LOCAL_GROUP_NAME` | `www-data` | `rootfs/opt/user-entrypoint.sh` (buildbox `groupadd`), `scripts/build/update-languages.sh` (setfacl), `Make/application.mk` (display) | Operator group name. Buildbox-only. |
 | `USE_EXISTING_DB` | unset → scripts treat as `1` | `scripts/build/install-application.sh` | Dev-mode toggle: assume an already-initialised DB, write `config.ini.php` from `.env`. |
-| `WORK_DIR` | `$PWD` host-side | `compose.development.yaml`, `installer/webtrees_installer/*`, `.github/workflows/build.yml` | Host cwd used as the bind-mount source. |
 | `HOST_LAN_IP` | detected from the network of the host | `install` | Address of the host in the local network. The installer shows it in the address of webtrees. Set it for the run of the installer when the detected address is wrong, an empty value shows `localhost` only. |
 | `BROWSER_PORT` | `3000` | `compose.development.yaml` | Host port of the browser for tests (`make browser`), bound to `127.0.0.1`. |
-| `WEBTREES_HELPER_IMAGE` | the Alpine image that `installer/webtrees_installer/_alpine.py` pins | `installer/webtrees_installer/_alpine.py`, `ports.py`, `_volumes.py`, `.github/workflows/build.yml` | Image for the short helper containers of the development wizard. |
 
 ## Naming notes
 
