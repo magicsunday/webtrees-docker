@@ -244,21 +244,19 @@ Open a PR, close the tracking issue on merge.
     available. Then change these files in one PR:
 
     1. [`dev/php-versions.json`](../dev/php-versions.json): put the new minor in the place of the old one for each webtrees line that supports it. The images carry one PHP version for each line. The newest minor of the list is also the PHP version of the `module-base` image, see below.
-    2. [`dev/versions.json`](../dev/versions.json): put the minor into the row of each of these lines. `make ci-test` pulls the images of these rows, and they exist only after the build from the branch.
-    3. [`dev/php_digests.lock`](../dev/php_digests.lock): add the line
-       `<minor>=<digest>` and remove the line of a minor that no webtrees line uses any more. This command prints the digest:
+    2. [`dev/versions.json`](../dev/versions.json): put the minor into the row of each of these lines. The rows keep their `tags`.
+    3. [`dev/php_digests.lock`](../dev/php_digests.lock): add the line `<minor>=<digest>` and remove the line of a minor that no webtrees line uses any more. This command prints the digest:
 
        ```bash
        docker buildx imagetools inspect php:<minor>-fpm-alpine \
            --format '{{ .Manifest.Digest }}'
        ```
 
-    4. `README.md` and [`upgrade.md`](upgrade.md): run
-       `python3 scripts/rewrite-readme-badges.py` for the badges. Read
-       whether the text of both files names PHP versions.
+    4. [`.env.dist`](../.env.dist) and every `ARG PHP_VERSION` of the [`Dockerfile`](../Dockerfile): set the minor of the row with `latest`.
+    5. `tests/test-dev-env.sh` and `tests/test-shared-scripts.sh` name PHP minors of the matrix. Put the new ones there.
+    6. `README.md` and [`upgrade.md`](upgrade.md): run `python3 scripts/rewrite-readme-badges.py` for the badges. Read whether the text of both files names PHP versions.
 
-    Run `make ci-test` and build the images with the new minor on your
-    machine:
+    Build the images with the new minor on your machine:
 
     ```bash
     docker build --target php-build-full \
@@ -269,18 +267,9 @@ Open a PR, close the tracking issue on merge.
         --build-arg PHP_VERSION=<minor> .
     ```
 
-    Then start the build from the branch with `gh workflow run build.yml --ref <branch>`, because the CI of the PR needs the images. Every run publishes its images and moves the rolling tags. After the merge, start it with `gh workflow run build.yml --ref main` as well. The merge itself starts no build. The build also moves the rolling `node<N>` tag of
-    `webtrees-docker-module-base` to the new minor. A webtrees module
-    that uses the tag without a digest gets the new PHP at once.
+    `make ci-test` pulls the published images of the rows in `dev/versions.json`, so it passes only after the new images are published. Start that build from the branch with `gh workflow run build.yml --ref <branch>`, then run `make ci-test`.
 
-    The rolling tags, for example `latest`, stay on the rows that hold
-    them in `tags`. To move them to the new minor, open a second PR once
-    the images are published:
-
-    1. Change `tags` in `dev/versions.json`. Each tag may stand in one
-       row only.
-    2. After the merge, start `build.yml` again with the command above.
-       The merge alone does not move the published tags.
+    The build from the branch publishes all images and moves the rolling tags, for example `latest`, before the PR is merged. It also moves the rolling `node<N>` tag of `webtrees-docker-module-base` to the new minor, and a webtrees module that uses the tag without a digest gets the new PHP at once. After the merge run `gh workflow run build.yml --ref main`. Run it as well when you close the PR without a merge.
 
 There is no `make bump-php` target. Patch bumps are workflow-driven,
 and minor bumps need a structural review that does not fit a one-shot
