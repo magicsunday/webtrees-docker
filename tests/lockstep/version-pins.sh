@@ -273,8 +273,8 @@ restore_worktree
 # ci-php-digests-lockstep
 # ──────────────────────────────────────────────────────────────────────
 
-echo "Setting up: php_digests.lock missing 8.3 line"
-grep -v '^8\.3=' "$worktree/dev/php_digests.lock" > "$worktree/dev/php_digests.lock.new"
+echo "Setting up: php_digests.lock without the line of a supported minor"
+sed 1d "$worktree/dev/php_digests.lock" > "$worktree/dev/php_digests.lock.new"
 mv "$worktree/dev/php_digests.lock.new" "$worktree/dev/php_digests.lock"
 assert_lockstep_fails \
     "ci-php-digests-lockstep: missing supported minor flagged" \
@@ -336,8 +336,7 @@ restore_worktree
 echo "Setting up: versions.json 'latest' tag on two rows with same webtrees (different PHP)"
 # shellcheck disable=SC2016
 docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
-    '(.[] | select(.tags | index("latest")) | .webtrees) as $max
-        | (first(.[] | select(.webtrees == $max and (.tags | index("latest") | not))) | .tags) += ["latest"]' \
+    '. += [first(.[] | select(.tags | index("latest"))) | .php = "8.4"]' \
     versions.json > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
 assert_lockstep_fails \

@@ -123,7 +123,7 @@ jobs:
                       if [ "$(printf '%s\n%s\n' "$max_known" "$ver" | sort -V | head -1)" = "$max_known" ] \
                           && [ "$ver" != "$max_known" ]; then
                           title="PHP ${ver} available — consider adding to dev/versions.json"
-                          body="Docker Hub ships a \`php:${ver}-fpm-alpine\` tag that is newer than the highest version currently tracked (\`${max_known}\`). Adding it to dev/versions.json bumps the build matrix to cover the new minor. Review for breaking changes before merging."
+                          body="Docker Hub ships a \`php:${ver}-fpm-alpine\` tag that is newer than the highest version currently tracked (\`${max_known}\`). The images carry one PHP version for each webtrees line, so the new minor replaces the old one in dev/versions.json. Review for breaking changes before merging."
                           TITLE="$title" BODY="$body" ./scripts/workflow/file-bump-issue.sh
                       fi
                   done

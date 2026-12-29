@@ -243,18 +243,10 @@ Open a PR, close the tracking issue on merge.
     release notes for ABI changes and check that the extensions are
     available. Then change these files in one PR:
 
-    1. [`dev/php-versions.json`](../dev/php-versions.json): add the minor
-       to each webtrees line that supports it. The lockstep check compares
-       this list with the rows of `dev/versions.json`. The newest minor of
-       the list is also the PHP version of the `module-base` image, see
-       below.
-    2. [`dev/versions.json`](../dev/versions.json): add a row with the
-       minor and `"tags": []` for each webtrees version of these lines.
-       Put it below the existing rows of that version. `make ci-test`
-       pulls the image of the first row of each version and of the row
-       with `latest`, and the image of the new minor does not exist yet.
+    1. [`dev/php-versions.json`](../dev/php-versions.json): put the new minor in the place of the old one for each webtrees line that supports it. The images carry one PHP version for each line. The newest minor of the list is also the PHP version of the `module-base` image, see below.
+    2. [`dev/versions.json`](../dev/versions.json): put the minor into the row of each of these lines. `make ci-test` pulls the images of these rows, and they exist only after the build from the branch.
     3. [`dev/php_digests.lock`](../dev/php_digests.lock): add the line
-       `<minor>=<digest>`. This command prints the digest:
+       `<minor>=<digest>` and remove the line of a minor that no webtrees line uses any more. This command prints the digest:
 
        ```bash
        docker buildx imagetools inspect php:<minor>-fpm-alpine \
@@ -277,10 +269,7 @@ Open a PR, close the tracking issue on merge.
         --build-arg PHP_VERSION=<minor> .
     ```
 
-    Do not start `build.yml` for the branch as a test, because every run
-    publishes its images. After the merge, start it with
-    `gh workflow run build.yml --ref main`. The merge itself starts no
-    build. This run also moves the rolling `node<N>` tag of
+    Then start the build from the branch with `gh workflow run build.yml --ref <branch>`, because the CI of the PR needs the images. Every run publishes its images and moves the rolling tags. After the merge, start it with `gh workflow run build.yml --ref main` as well. The merge itself starts no build. The build also moves the rolling `node<N>` tag of
     `webtrees-docker-module-base` to the new minor. A webtrees module
     that uses the tag without a digest gets the new PHP at once.
 
