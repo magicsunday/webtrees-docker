@@ -256,6 +256,9 @@ for chain in \
     check "development: php-fpm and nginx see the pictures" '
         [.services.phpfpm, .services.nginx | .volumes[] | select(.target == "/var/www/html/data/media") | .source]
         == ["media", "media"]'
+    check "development: webtrees stores the pictures in the media folder" '
+        [.services.phpfpm.volumes[] | select(.target == "/var/www/html/vendor/fisharebest/webtrees/data/media") | .source]
+        == ["media"]'
     check "development: the images are the ones that make build creates" '
         .services.phpfpm.image == "example.invalid/ns/webtrees-php:8.5"
         and .services.nginx.image == "example.invalid/ns/webtrees-nginx:1.30-r1"'
