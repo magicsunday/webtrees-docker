@@ -1,7 +1,7 @@
-ARG PHP_VERSION=8.3
+ARG PHP_VERSION=8.5
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
-ARG WEBTREES_VERSION=2.2.7
+ARG WEBTREES_VERSION=2.2.8
 # Optional digest suffix appended to the upstream php:<minor>-fpm-alpine
 # base reference; empty = pull by rolling tag. CI passes the value from
 # dev/php_digests.lock as `@sha256:…` (the leading `@` lets the FROM line
@@ -61,7 +61,7 @@ SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 
 # Re-declare with a default so an empty --build-arg from compose does not
 # collapse the JSON values when composer reads them.
-ARG WEBTREES_VERSION=2.2.7
+ARG WEBTREES_VERSION=2.2.8
 
 WORKDIR /build
 
@@ -209,7 +209,7 @@ FROM composer:2 AS webtrees-build-full
 # pipefail — same rationale as webtrees-build above.
 SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 
-ARG WEBTREES_VERSION=2.2.7
+ARG WEBTREES_VERSION=2.2.8
 
 WORKDIR /build
 
@@ -403,10 +403,10 @@ CMD ["php-fpm"]
 FROM php-base AS php-build
 
 # Re-declare ARGs (out of scope across FROM boundaries)
-ARG PHP_VERSION=8.3
+ARG PHP_VERSION=8.5
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
-ARG WEBTREES_VERSION=2.2.7
+ARG WEBTREES_VERSION=2.2.8
 
 LABEL org.opencontainers.image.title="Webtrees PHP-FPM" \
       org.opencontainers.image.description="PHP-FPM runtime with bundled webtrees ${WEBTREES_VERSION}." \
@@ -432,10 +432,10 @@ COPY --from=webtrees-build /opt/webtrees-dist /opt/webtrees-dist
 ##############################
 FROM php-base AS php-build-full
 
-ARG PHP_VERSION=8.3
+ARG PHP_VERSION=8.5
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
-ARG WEBTREES_VERSION=2.2.7
+ARG WEBTREES_VERSION=2.2.8
 
 LABEL org.opencontainers.image.title="Webtrees PHP-FPM (Magic-Sunday-Edition)" \
       org.opencontainers.image.description="PHP-FPM runtime with bundled webtrees ${WEBTREES_VERSION} + Magic-Sunday charts (fan, pedigree, descendants)." \
@@ -473,10 +473,10 @@ RUN rm /usr/local/bin/docker-entrypoint.sh
 FROM php-build AS build-box
 
 # Re-declare ARGs (same reason as in php-build stage).
-ARG PHP_VERSION=8.3
+ARG PHP_VERSION=8.5
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
-ARG WEBTREES_VERSION=2.2.7
+ARG WEBTREES_VERSION=2.2.8
 ARG DOCKER_SERVER=ghcr.io/magicsunday
 
 ENV COMPOSER_ALLOW_SUPERUSER=1
@@ -560,7 +560,7 @@ ENTRYPOINT ["/docker-entrypoint.sh", "/opt/user-entrypoint.sh"]
 # depend on the PHP version, so CI publishes the newest minor only.
 FROM php:${PHP_VERSION}-cli-alpine AS module-base
 
-ARG PHP_VERSION=8.3
+ARG PHP_VERSION=8.5
 ARG NODE_VERSION
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown

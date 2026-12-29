@@ -1594,7 +1594,7 @@ run_test "audit: audits the lock file of the image that it built" \
 
 : > "$audit_log"
 run_test "audit: builds the full stage for the full edition" \
-    "./scripts/workflow/audit-bundled-packages.sh full 2.1.27 8.3 && cat '$audit_log'" \
+    "./scripts/workflow/audit-bundled-packages.sh full 2.1.27 8.4 && cat '$audit_log'" \
     0 "target webtrees-build-full "
 run_test "audit: fails on an open advisory" \
     "AUDIT_FAIL=run ./scripts/workflow/audit-bundled-packages.sh core 2.2.6 8.4" \
