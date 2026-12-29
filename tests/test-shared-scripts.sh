@@ -278,26 +278,17 @@ run_test \
 # ──────────────────────────────────────────────────────────────────────
 # scripts/workflow/batch-bump-webtrees-versions.sh
 #
-# Covers the env guards, the order of build, pull request and auto-merge and
-# the failures of these steps. The guards of scripts/lib/auto-bump-lib.sh
+# Covers the env guards, the choice of the releases, the order of build, pull
+# request and auto-merge and the failures of these steps. The guards of scripts/lib/auto-bump-lib.sh
 # have their own tests below. tests/lockstep/webtrees-bump.sh covers the
 # files that the bump changes.
 # ──────────────────────────────────────────────────────────────────────
 
-# Missing NEW_VERSION bails out
-reset_stubs
-run_test \
-    "batch-bump-webtrees-versions: missing NEW_VERSION → bail with :? guard" \
-    "unset NEW_VERSION; GH_TOKEN=stub ./scripts/workflow/batch-bump-webtrees-versions.sh" \
-    1 "NEW_VERSION"
-
-# Missing GH_TOKEN bails out (NEW_VERSION must be set first or the
-# earlier :? guard fires; explicit unset of GH_TOKEN inside the
-# subshell)
+# Missing GH_TOKEN bails out
 reset_stubs
 run_test \
     "batch-bump-webtrees-versions: missing GH_TOKEN → bail with :? guard" \
-    "(unset GH_TOKEN; NEW_VERSION=2.2.7 ./scripts/workflow/batch-bump-webtrees-versions.sh)" \
+    "(unset GH_TOKEN; ./scripts/workflow/batch-bump-webtrees-versions.sh)" \
     1 "GH_TOKEN"
 
 # Missing AUTO_BUMP_SIGNOFF bails out, so a bump pull request that the DCO
@@ -305,7 +296,7 @@ run_test \
 reset_stubs
 run_test \
     "batch-bump-webtrees-versions: missing AUTO_BUMP_SIGNOFF → bail with :? guard" \
-    "(unset AUTO_BUMP_SIGNOFF; NEW_VERSION=2.2.7 GH_TOKEN=stub GITHUB_REPOSITORY=o/r ./scripts/workflow/batch-bump-webtrees-versions.sh)" \
+    "(unset AUTO_BUMP_SIGNOFF; GH_TOKEN=stub GITHUB_REPOSITORY=o/r ./scripts/workflow/batch-bump-webtrees-versions.sh)" \
     1 "AUTO_BUMP_SIGNOFF"
 
 # A git stub that fakes "branch does not exist on origin" (ls-remote
@@ -348,9 +339,13 @@ batch_setup() {
     # The answers go through the filter of the call, and a failed call prints
     # its error body, as gh does. The run has no conclusion at the first
     # query. RUN_RESULT is the one after it, null is a run that never ends.
+    # RELEASES are the tags of the upstream releases.
     # shellcheck disable=SC2016
     stub gh 'echo "gh $*" >> "$STUB_LOG"
 case "$*" in
+  "api repos/fisharebest/webtrees/releases"*)
+      [ "${RELEASES_RC:-0}" = 0 ] || { echo "{\"message\":\"Not Found\"}"; exit 1; }
+      [ -z "${RELEASES-2.2.8 2.1.27}" ] || printf "%s\n" ${RELEASES-2.2.8 2.1.27} ;;
   "api graphql"*) cat >/dev/null ;;
   "api --method POST --header X-GitHub-Api-Version: 2026-03-10 repos/o/r/actions/workflows/build.yml/dispatches "*)
       [ "${DISPATCH_RC:-0}" = 0 ] || { echo "{\"message\":\"Not Found\"}"; exit 1; }
@@ -372,7 +367,7 @@ case "$*" in
 esac'
 }
 
-batch_run="cd $batch_dir && STUB_LOG=$batch_dir/gh.log STUB_STAGED=dev/versions.json NEW_VERSION=2.2.8 GH_TOKEN=stub GITHUB_REPOSITORY=o/r ./scripts/workflow/batch-bump-webtrees-versions.sh"
+batch_run="cd $batch_dir && STUB_LOG=$batch_dir/gh.log STUB_STAGED=dev/versions.json GH_TOKEN=stub GITHUB_REPOSITORY=o/r ./scripts/workflow/batch-bump-webtrees-versions.sh"
 # Names the calls that change something on GitHub, in their order.
 batch_calls="sed -n -E 's/^gh api graphql.*/commit/p; s/^gh api .*dispatches --raw-field (ref=[^ ]*).*/build \1/p; s/^gh (pr create|pr merge|issue create).*/\1/p; s/^(git push).* (--delete .*)/\1 \2/p' $batch_dir/gh.log | tr '\n' '|'"
 
@@ -387,14 +382,61 @@ run_test \
     "grep -cE '^(gh api repos/o/r/actions/runs/77 |sleep )' $batch_dir/gh.log" \
     0 "3"
 run_test \
-    "batch-bump-webtrees-versions: the release replaces the one with latest, other lines stay" \
-    "jq -c 'map([.webtrees, .tags])' $batch_dir/dev/versions.json" \
-    0 '[["2.2.8",["latest","2.2","2"]],["2.1.27",["2.1"]]]'
-run_test \
     "batch-bump-webtrees-versions: pull request and issue name the run" \
     "grep -cF 'published by this run: https://github.com/o/r/actions/runs/77.' $batch_dir/gh.log" \
     0 "2"
+run_test \
+    "batch-bump-webtrees-versions: a release of the newest line leaves the older line" \
+    "jq -c 'map([.webtrees, .tags])' $batch_dir/dev/versions.json" \
+    0 '[["2.2.8",["latest","2.2","2"]],["2.1.27",["2.1"]]]'
+run_test \
+    "batch-bump-webtrees-versions: a release of the newest line moves the defaults" \
+    "cat $batch_dir/.env.dist $batch_dir/Dockerfile | tr '\n' '|'" \
+    0 "WEBTREES_VERSION=2.2.8|ARG WEBTREES_VERSION=2.2.8|"
 
+# The older line carries no 'latest', so the defaults stay.
+batch_setup
+run_test \
+    "batch-bump-webtrees-versions: a release of the older line → build of its own branch" \
+    "export RELEASES='2.2.6 2.1.28 2.1.27'; ($batch_run) >/dev/null && printf 'calls:' && $batch_calls" \
+    0 "calls:commit|build ref=auto-bump/webtrees-2.1.28|pr create|pr merge|issue create|"
+run_test \
+    "batch-bump-webtrees-versions: a release of the older line moves only that line" \
+    "jq -c 'map([.webtrees, .tags])' $batch_dir/dev/versions.json && cat $batch_dir/.env.dist $batch_dir/Dockerfile | tr '\n' '|'" \
+    0 '[["2.2.6",["latest","2.2","2"]],["2.1.28",["2.1"]]]
+WEBTREES_VERSION=2.2.6|ARG WEBTREES_VERSION=2.2.6|'
+
+# The list of upstream is not sorted by version.
+batch_setup
+run_test \
+    "batch-bump-webtrees-versions: releases of both lines → one commit and one build" \
+    "export RELEASES='2.2.10 2.1.28 2.2.9 2.1.27'; ($batch_run) >/dev/null && printf 'calls:' && $batch_calls" \
+    0 "calls:commit|build ref=auto-bump/webtrees-2.1.28-2.2.10|pr create|pr merge|issue create|"
+run_test \
+    "batch-bump-webtrees-versions: releases of both lines move each line to its newest" \
+    "jq -c 'map(.webtrees)' $batch_dir/dev/versions.json" \
+    0 '["2.2.10","2.1.28"]'
+run_test \
+    "batch-bump-webtrees-versions: releases of both lines are named in the title" \
+    "grep -cF 'pr create --title Move the images to webtrees 2.1.28 and 2.2.10 ' $batch_dir/gh.log" \
+    0 "1"
+
+# A tag of another shape is no release of the catalog.
+for releases in "2.2.6 2.1.27 2.1.26" "v2.2.7 2.2.7-beta.1 2.3.0-alpha 2.2.6"; do
+    batch_setup
+    run_test \
+        "batch-bump-webtrees-versions: releases $releases → nothing to do" \
+        "export RELEASES='$releases'; ($batch_run) >/dev/null && printf 'calls:%s.' \"\$($batch_calls)\"" \
+        0 "calls:."
+done
+
+for failure in "RELEASES_RC=1|a failed query" "RELEASES=|an empty answer"; do
+    batch_setup
+    run_test \
+        "batch-bump-webtrees-versions: ${failure#*|} for the releases → ::error:: + exit 1" \
+        "export ${failure%|*}; $batch_run" \
+        1 "::error::gh api returned no releases"
+done
 batch_setup
 run_test \
     "batch-bump-webtrees-versions: a failed query does not end the wait" \
@@ -467,18 +509,10 @@ run_test \
     "export OPEN_PR=\$'42\t2999-01-01T00:00:00Z\tauto-bump/php-digests-abc\n'; ($batch_run) && printf 'calls:%s.' \"\$($batch_calls)\"" \
     0 "calls:."
 
-for release in v2.2.7 2.2.7-beta.1; do
-    batch_setup
-    run_test \
-        "batch-bump-webtrees-versions: release $release of another shape → ::error:: + exit 1" \
-        "${batch_run/NEW_VERSION=2.2.8/NEW_VERSION=$release}" \
-        1 "::error::upstream release '$release' does not match X.Y.Z"
-done
-
 batch_setup
 run_test \
     "batch-bump-webtrees-versions: release of a new line → ::error:: + exit 1" \
-    "${batch_run/NEW_VERSION=2.2.8/NEW_VERSION=2.3.0}" \
+    "export RELEASES='2.3.0 2.2.8'; $batch_run" \
     1 "::error::webtrees 2.3.0 starts a new line"
 
 # Without the common group a digest bump could start its build between the
