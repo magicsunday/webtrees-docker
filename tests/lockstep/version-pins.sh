@@ -184,15 +184,14 @@ restore_worktree
 # ci-readme-badge-lockstep — trailing-whitespace in versions.json value
 # ──────────────────────────────────────────────────────────────────────
 echo "Setting up: dev/versions.json row carries a trailing-space php value"
-# A hand-edit / paste accident leaves `"php":"8.5 "` (trailing space)
-# in the catalog. The Python rewriter strips whitespace before
-# writing to README; the jq lockstep must mirror that strip so the
-# expected set matches the rewriter's canonical output. Without the
-# alignment, expected_php would carry `"8.5 "` while actual would
-# carry `"8.5"`, deadlocking the lockstep on a character-identical
-# visual diff that's hours to debug.
+# A hand-edit / paste accident leaves a trailing space behind a php value
+# of the catalog. The Python rewriter strips whitespace before writing to
+# README; the jq lockstep must mirror that strip so the expected set
+# matches the rewriter's canonical output. Without the alignment the
+# lockstep deadlocks on a character-identical visual diff that's hours to
+# debug.
 docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
-    -c '. + [{"webtrees":.[0].webtrees,"php":"8.5 ","tags":[]}]' versions.json > "$worktree/dev/versions.json.new"
+    -c '. + [{"webtrees":.[0].webtrees,"php":(.[0].php + " "),"tags":[]}]' versions.json > "$worktree/dev/versions.json.new"
 mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
 assert_lockstep_passes \
     "ci-readme-badge-lockstep: trailing-whitespace php value strip-aligned with rewriter" \
@@ -232,10 +231,12 @@ restore_worktree
 # ──────────────────────────────────────────────────────────────────────
 # ci-readme-badge-lockstep — PHP badge missing one of the unique values
 # ──────────────────────────────────────────────────────────────────────
-echo "Setting up: README PHP badge drops its first value"
+echo "Setting up: versions.json gains a PHP value that the badge lacks"
 # The values of versions.json no longer all appear in the static badge, so
 # the lockstep must fail loud naming the missing value.
-sed -i 's|/PHP-[0-9.]*%7C|/PHP-|' "$worktree/README.md"
+docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \
+    -c '. + [{"webtrees":.[0].webtrees,"php":"9.0","tags":[]}]' versions.json > "$worktree/dev/versions.json.new"
+mv "$worktree/dev/versions.json.new" "$worktree/dev/versions.json"
 assert_lockstep_fails \
     "ci-readme-badge-lockstep: PHP badge missing a unique value fails" \
     ci-readme-badge-lockstep \
