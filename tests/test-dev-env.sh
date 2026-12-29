@@ -215,6 +215,22 @@ check "the user id is the one of the caller of sudo" is LOCAL_USER_ID 4242
 check "the caller gets .env and the new folders" grep -qxF \
     "4242:4343 .env persistent persistent/database persistent/media app" "$work/chown.log"
 
+# The caller of sudo has a home folder of its own.
+mkdir -p "$work/caller/.ssh"
+cat >"$work/sudo-bin/getent" <<SH
+#!/bin/sh
+[ "\$*" = "passwd alice" ] && echo "alice:x:4242:4343::$work/caller:/bin/sh"
+SH
+chmod +x "$work/sudo-bin/getent"
+
+LAYOUT="sudo with the home folder of root"
+folder sudo-home
+write_env=(SUDO_UID=4242 SUDO_GID=4343 SUDO_USER=alice PATH="$work/sudo-bin:$work/bin:$PATH")
+write
+write_env=()
+check "the SSH folder is the one of the caller of sudo" is HOST_SSH_DIR "$work/caller/.ssh"
+check "a missing Git configuration of the caller stays unset" is HOST_GITCONFIG /dev/null
+
 LAYOUT="Docker on another computer"
 folder remote
 write_env=(DOCKER_HOST=ssh://other)
@@ -319,6 +335,7 @@ check "the user is told" grep -qF -- "ENFORCE_HTTPS" "$OUT"
 cat >"$work/bin/docker" <<'SH'
 #!/bin/sh
 case "$1 $2" in
+    "compose config") echo "name: ${STUB_NAME:-demo}" ;;
     "ps --all")
         echo "${STUB_FOLDER:-}"
         case "$*" in
@@ -331,11 +348,11 @@ case "$1 $2" in
         case "$volume" in
             demo_app) device=${STUB_APP:-} ;;
             demo_database) device=${STUB_DATABASE:-} ;;
+            demo_media) device=${STUB_MEDIA:-} ;;
             *) device="" ;;
         esac
         [ -n "$device" ] || exit 1
         echo "$device"
-    "compose config") echo "name: ${STUB_NAME:-demo}" ;;
         ;;
 esac
 SH
@@ -348,7 +365,6 @@ project_check() {
     (cd "$from" && STUB_FOLDER=$1 STUB_APP=$2 STUB_DATABASE=$3 PATH="$work/bin:$PATH" \
         bash "$repo/scripts/dev/check-project.sh") >"$OUT" 2>&1 || status=$?
 }
-            demo_media) device=${STUB_MEDIA:-} ;;
 
 LAYOUT="project check"
 unset COMPOSE_PROJECT_NAME
@@ -441,6 +457,7 @@ mkdir "$work/taken-bin"
 cat >"$work/taken-bin/docker" <<'SH'
 #!/bin/sh
 case "$*" in
+    "compose config") echo "name: demo" ;;
     "ps --all"*"label=com.docker.compose.project=demo "*) echo /srv/other ;;
     "volume inspect"*) exit 1 ;;
 esac
@@ -453,4 +470,3 @@ check "the run stops" test "$status" -ne 0
 check "the message names the project" grep -qF -- "project name demo " "$OUT"
 
 exit "$fail"
-    "compose config") echo "name: demo" ;;
