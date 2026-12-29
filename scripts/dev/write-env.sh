@@ -70,7 +70,7 @@ done
 # The rows of that version stand in dev/versions.json with the newest one first.
 webtrees=$(setting WEBTREES_VERSION)
 webtrees=${webtrees:-$(default WEBTREES_VERSION)}
-php=$(sed -n "s/.*\"webtrees\": *\"${webtrees//./\\.}\", *\"php\": *\"\([0-9.]*\)\".*/\1/p" dev/versions.json | head -n 1)
+php=$(sed -n "s/.*\"webtrees\": *\"${webtrees//./\\.}\", *\"php\": *\"\([0-9.]*\)\".*/\1/p" dev/versions.json | sed -n 1p)
 add PHP_VERSION "${php:-$(default PHP_VERSION)}"
 
 add LOCAL_USER_ID "${SUDO_UID:-$(id -u)}"

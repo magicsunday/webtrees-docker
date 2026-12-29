@@ -192,6 +192,21 @@ folder webtrees
 write
 check "the name differs from an installation" is COMPOSE_PROJECT_NAME webtrees-dev
 
+# Many rows of one webtrees version, so that a reader which stops at the first one
+# would leave the writer of the pipe behind.
+LAYOUT="many PHP versions for one webtrees version"
+folder many-rows
+{
+    echo "["
+    for _ in $(seq 20000); do
+        printf '    {"webtrees": "%s", "php": "8.5"},\n' "$(dist WEBTREES_VERSION)"
+    done
+    echo "]"
+} >"$dir/dev/versions.json"
+write
+check "the run ends well" test "$status" -eq 0
+check "the PHP version is taken from the first row" is PHP_VERSION 8.5
+
 LAYOUT="folder with capitals, a dot and a leading underscore"
 folder _My.Tree
 write
