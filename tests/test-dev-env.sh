@@ -313,9 +313,9 @@ printf 'ENFORCE_HTTPS=true\n' >"$dir/.env"
 write
 check "the user is told" grep -qF -- "ENFORCE_HTTPS" "$OUT"
 
-# The project check, with a stand-in for Docker. STUB_FOLDER is the folder of a
-# container of the project, STUB_APP and STUB_DATABASE are the folders of its two
-# volumes. Without the filter on the project the answer holds a foreign container.
+# The project check, with a stand-in for Docker. STUB_NAME is the project name that
+# Compose resolves, STUB_FOLDER the folder of a container of the project and
+# STUB_APP, STUB_DATABASE and STUB_MEDIA the folders of its volumes. Without the filter on the project the answer holds a foreign container.
 cat >"$work/bin/docker" <<'SH'
 #!/bin/sh
 case "$1 $2" in
@@ -335,6 +335,7 @@ case "$1 $2" in
         esac
         [ -n "$device" ] || exit 1
         echo "$device"
+    "compose config") echo "name: ${STUB_NAME:-demo}" ;;
         ;;
 esac
 SH
@@ -347,12 +348,11 @@ project_check() {
     (cd "$from" && STUB_FOLDER=$1 STUB_APP=$2 STUB_DATABASE=$3 PATH="$work/bin:$PATH" \
         bash "$repo/scripts/dev/check-project.sh") >"$OUT" 2>&1 || status=$?
 }
+            demo_media) device=${STUB_MEDIA:-} ;;
 
 LAYOUT="project check"
 unset COMPOSE_PROJECT_NAME
 folder project
-# Compose reads the name without the quotes and the comment.
-printf "COMPOSE_PROJECT_NAME='demo' # mine\n" >"$dir/.env"
 from=$dir
 project_check "" "" ""
 check "a free name passes, whatever other containers run" test "$status" -eq 0
@@ -367,11 +367,20 @@ check "a plain database volume of an installation is refused" test "$status" -ne
 project_check "" "" "${dir}2/persistent/database"
 check "a volume of a folder with a longer name is refused" test "$status" -ne 0
 check "the message names the setting" grep -qF -- COMPOSE_PROJECT_NAME "$OUT"
-export COMPOSE_PROJECT_NAME=other
+export STUB_NAME=other
+project_check "/srv/other" "" ""
+check "the name that Compose resolves is the one that is checked" grep -qF -- "project name other " "$OUT"
+unset STUB_NAME
+export STUB_MEDIA="${dir}2/persistent/media"
 project_check "" "" ""
-check "the name of the environment wins over .env" test "$status" -ne 0
-check "that name is in the message" grep -qF -- "project name other " "$OUT"
-unset COMPOSE_PROJECT_NAME
+check "a media volume of another folder is refused" test "$status" -ne 0
+export STUB_MEDIA=/srv/photos
+project_check "" "" ""
+check "a media folder that .env does not name is refused" test "$status" -ne 0
+printf "MEDIA_DIR='/srv/photos'\n" >"$dir/.env"
+project_check "" "" ""
+check "the media folder of .env passes" test "$status" -eq 0
+unset STUB_MEDIA
 
 # Compose records the path it was called with, which can be the link or its target.
 LAYOUT="project check through a link"
@@ -422,13 +431,12 @@ check "the images are built" grep -qx 'make build' "$OUT"
 check "the check runs before the build" test "$(line check-project.sh)" -lt "$(line '^make build$')"
 check "the language files are updated" grep -qF ./scripts/build/update-languages.sh "$OUT"
 
-# The real run, up to the check. Make reads .env too, so a quoted name with a comment
-# must reach the check as Compose reads it. The stand-in knows one container, of
-# the project demo in another folder.
+# The real run, up to the check. The stand-in knows one container, of the project
+# demo in another folder.
 LAYOUT="make _install on a taken name"
 folder taken
 cp -R "$repo/Makefile" "$repo/Make" "$repo/scripts" "$repo/install" "$dir/"
-printf "COMPOSE_PROJECT_NAME='demo' # mine\n" >"$dir/.env"
+printf 'COMPOSE_PROJECT_NAME=demo\n' >"$dir/.env"
 mkdir "$work/taken-bin"
 cat >"$work/taken-bin/docker" <<'SH'
 #!/bin/sh
@@ -445,3 +453,4 @@ check "the run stops" test "$status" -ne 0
 check "the message names the project" grep -qF -- "project name demo " "$OUT"
 
 exit "$fail"
+    "compose config") echo "name: demo" ;;

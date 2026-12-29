@@ -10,11 +10,12 @@ set -o errexit -o nounset -o pipefail
 
 physical=$(pwd -P)
 
-# The name as Docker Compose reads it: the one of the environment, else the one of
-# .env. Make would keep quotes and a trailing comment.
 definition=$(sed -n '/^setting() {$/,/^}$/p' "$(dirname "${BASH_SOURCE[0]}")/../../install")
 eval "$definition"
-name=${COMPOSE_PROJECT_NAME:-$(setting COMPOSE_PROJECT_NAME)}
+media=${MEDIA_DIR:-$(setting MEDIA_DIR)}
+
+# The name as Compose resolves it from the environment, .env and the compose files.
+name=$(docker compose config | sed -n 's/^name: //p')
 name=${name:?the project name is missing}
 
 refuse() {
@@ -28,8 +29,10 @@ while IFS= read -r folder; do
     [[ -z "$folder" || "$folder" == "$PWD" || "$folder" == "$physical" ]] || refuse "containers"
 done <<<"$folders"
 
-for volume in "${name}_app" "${name}_database"; do
+for volume in "${name}_app" "${name}_database" "${name}_media"; do
     docker volume inspect "$volume" >/dev/null 2>&1 || continue
     device=$(docker volume inspect --format '{{index .Options "device"}}' "$volume")
+    # The pictures can lie outside of the folder, in the one that .env names.
+    [[ "$volume" != "${name}_media" || -z "$media" || "$device" != "$media" ]] || continue
     [[ "$device" == "$PWD"/* || "$device" == "$physical"/* ]] || refuse "the volume $volume"
 done
