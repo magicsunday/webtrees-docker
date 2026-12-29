@@ -1,4 +1,4 @@
-ARG PHP_VERSION=8.3
+ARG PHP_VERSION=8.5
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
 ARG WEBTREES_VERSION=2.2.8
@@ -403,7 +403,7 @@ CMD ["php-fpm"]
 FROM php-base AS php-build
 
 # Re-declare ARGs (out of scope across FROM boundaries)
-ARG PHP_VERSION=8.3
+ARG PHP_VERSION=8.5
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
 ARG WEBTREES_VERSION=2.2.8
@@ -432,7 +432,7 @@ COPY --from=webtrees-build /opt/webtrees-dist /opt/webtrees-dist
 ##############################
 FROM php-base AS php-build-full
 
-ARG PHP_VERSION=8.3
+ARG PHP_VERSION=8.5
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
 ARG WEBTREES_VERSION=2.2.8
@@ -473,7 +473,7 @@ RUN rm /usr/local/bin/docker-entrypoint.sh
 FROM php-build AS build-box
 
 # Re-declare ARGs (same reason as in php-build stage).
-ARG PHP_VERSION=8.3
+ARG PHP_VERSION=8.5
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
 ARG WEBTREES_VERSION=2.2.8
@@ -560,7 +560,7 @@ ENTRYPOINT ["/docker-entrypoint.sh", "/opt/user-entrypoint.sh"]
 # depend on the PHP version, so CI publishes the newest minor only.
 FROM php:${PHP_VERSION}-cli-alpine AS module-base
 
-ARG PHP_VERSION=8.3
+ARG PHP_VERSION=8.5
 ARG NODE_VERSION
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
