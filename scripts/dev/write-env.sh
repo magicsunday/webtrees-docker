@@ -70,7 +70,7 @@ done
 # The rows of that version stand in dev/versions.json with the newest one first.
 webtrees=$(setting WEBTREES_VERSION)
 webtrees=${webtrees:-$(default WEBTREES_VERSION)}
-php=$(sed -n "s/.*\"webtrees\": *\"${webtrees//./\\.}\", *\"php\": *\"\([0-9.]*\)\".*/\1/p" dev/versions.json | head -n 1)
+php=$(sed -n "s/.*\"webtrees\": *\"${webtrees//./\\.}\", *\"php\": *\"\([0-9.]*\)\".*/\1/p" dev/versions.json | sed -n 1p)
 add PHP_VERSION "${php:-$(default PHP_VERSION)}"
 
 add LOCAL_USER_ID "${SUDO_UID:-$(id -u)}"
@@ -113,10 +113,15 @@ add UPLOAD_LIMIT 32M
 
 # The buildbox reads the keys and the Git settings of the caller. Docker would
 # create a missing source as a folder of root, so /dev/null stands in for it.
+home=${HOME:-}
+# With sudo HOME can be the one of root. macOS has no getent and keeps HOME.
+if [[ -n "${SUDO_USER:-}" ]] && command -v getent >/dev/null && entry=$(getent passwd "$SUDO_USER"); then
+    home=$(cut -d: -f6 <<<"$entry")
+fi
 ssh_dir=/dev/null
-[[ ! -d "${HOME:-}/.ssh" ]] || ssh_dir=$HOME/.ssh
+[[ ! -d "$home/.ssh" ]] || ssh_dir=$home/.ssh
 git_config=/dev/null
-[[ ! -f "${HOME:-}/.gitconfig" ]] || git_config=$HOME/.gitconfig
+[[ ! -f "$home/.gitconfig" ]] || git_config=$home/.gitconfig
 add HOST_SSH_DIR "'$ssh_dir'"
 add HOST_GITCONFIG "'$git_config'"
 

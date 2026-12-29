@@ -61,6 +61,6 @@ docker volume ls --filter label=com.docker.compose.project \
 ```
 
 - An installation takes the name of its folder, in lower case and without characters such as dots. A line `COMPOSE_PROJECT_NAME` in `.env` wins over the folder.
-- A development setup uses the name `webtrees` for `make up` and the other make targets.
+- A development setup takes the name of its folder as well, and `webtrees-dev` for a folder named `webtrees`.
 
-If the installation is called `webtrees`, set up the development mode on another host. In every other case clone this repository into a folder whose project name differs from that of the installation, see [`developing.md`](developing.md).
+Clone this repository into a folder whose project name differs from that of the installation, see [`developing.md`](developing.md).

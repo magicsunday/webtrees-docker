@@ -40,9 +40,8 @@ set -euo pipefail
 # title and the search still finds the issue.
 #
 # Caveat: a SHORTENING rename that drops original tokens (e.g.
-# renaming the alpine issue to `[deferred] Alpine 3.24 — busybox
-# review pending` would drop `available`, `consider`, `bumping`,
-# `installer/webtrees_installer/_alpine.py` from the title) breaks
+# renaming the nginx issue to `[deferred] nginx 1.31 — review
+# pending` would drop `available`, `consider`, `bumping` from the title) breaks
 # the AND-search and the next cron tick re-files a duplicate. Don't
 # substantively shorten auto-filed issues — close them, label them,
 # or prefix them instead.

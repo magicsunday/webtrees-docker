@@ -149,7 +149,7 @@ container start, so they do not carry the first-boot tag.
 | `UPLOAD_LIMIT` | `.env.dist` ships `32M`; phpMyAdmin's own default applies when unset | `compose.pma.yaml` | phpMyAdmin's max SQL-file upload size. |
 | `WEBTREES_TABLE_PREFIX` | entrypoint default `wt_` | `compose.yaml`, `rootfs/docker-entrypoint.sh` | DB table prefix (first-boot only). Translates to webtrees' `tblpfx` config-ini key (different spelling, identical meaning). |
 | `WEBTREES_REWRITE_URLS` | unset, `.env.dist` ships `0` | `scripts/configuration` (dev install path), `setup/setup.php` (production headless bootstrap) | URL-rewrite toggle (first-boot only). Both paths write the value into `config.ini.php`'s `rewrite_urls=` so tree pages serve as `/tree/.../individual/...` rather than `?route=...`. With `/var/www/data` as a mount of its own each start applies it, and a value other than `0` or `1` keeps the stored one. Readable addresses need a base URL, so a start with `1` and without one stops. |
-| `WEBTREES_BASE_URL` | `https://<DOMAIN>` with `compose.traefik.yaml`, otherwise unset | `setup/setup.php` (production headless bootstrap) | Public base URL, applied at every start with `/var/www/data` as a mount of its own, otherwise only at the first start with `WT_ADMIN_USER`. Both need `WEBTREES_AUTO_SEED=true`, which `compose.yaml` sets. `http://` or `https://` without whitespace, anything else stops the bootstrap. It lands in `config.ini.php`'s `base_url=`, which webtrees uses for absolute links such as those in mails. |
+| `WEBTREES_BASE_URL` | `https://<DOMAIN>` with `compose.traefik.yaml`, otherwise unset | `setup/setup.php` (production headless bootstrap) | Public base URL, applied at every start with `/var/www/data` as a mount of its own, and `WEBTREES_AUTO_SEED=true`, which `compose.yaml` sets, otherwise only at the first start with `WT_ADMIN_USER`. `http://` or `https://` without whitespace, anything else stops the bootstrap. It lands in `config.ini.php`'s `base_url=`, which webtrees uses for absolute links such as those in mails. |
 | `WEBTREES_AUTO_SEED` | `compose.yaml` sets `true`; `compose.development.yaml` overrides to `false` | `rootfs/docker-entrypoint.sh` | Triggers the first-run seed of `/var/www/html` from the bundled webtrees-dist. When `/var/www/data` and `/var/www/modules` are mounts of their own, each start replaces the code if the image holds another one. |
 | `WT_ADMIN_USER` | none | `compose.yaml`, `rootfs/docker-entrypoint.sh` | Headless admin bootstrap: username (first-boot only). Consumed only by `setup/setup.php`. |
 | `WT_ADMIN_PASSWORD` | none — prefer `WT_ADMIN_PASSWORD_FILE` | `compose.yaml`, `rootfs/docker-entrypoint.sh` | Headless admin bootstrap: password (first-boot only, same lineage as `WT_ADMIN_USER`). |
@@ -157,7 +157,7 @@ container start, so they do not carry the first-boot tag.
 | `WT_ADMIN_EMAIL` | `admin@example.org` | `compose.yaml`, `rootfs/docker-entrypoint.sh` | Headless admin bootstrap: email (first-boot only). |
 | `WT_ADMIN_REAL_NAME` | derived from `WT_ADMIN_USER` | `compose.yaml`, `rootfs/docker-entrypoint.sh` | Headless admin bootstrap: display name (first-boot only). |
 | `COMPOSE_FILE` | none | Docker Compose itself (chain selection) | The compose files in use, joined with colons. `install` writes the chain that fits the other settings and ends it with `compose.override.yaml`. `make install` writes the chain of the development setup. Same semantic as Compose's own variable. |
-| `COMPOSE_PROJECT_NAME` | `webtrees`, `make install` writes the folder name | Docker Compose itself, interpolated into `compose.traefik.yaml`, `Make/application.mk`, `Make/docker.mk`, plus the `install` launcher | Project name for container/volume naming. Same semantic as Compose's own variable. |
+| `COMPOSE_PROJECT_NAME` | `webtrees`, `make install` writes the folder name, or `webtrees-dev` for a folder named `webtrees` | Docker Compose itself, interpolated into `compose.traefik.yaml`, `Make/application.mk`, `Make/docker.mk`, plus the `install` launcher | Project name for container/volume naming. Same semantic as Compose's own variable. |
 
 ## Dev-only or buildbox-scope
 
@@ -172,12 +172,10 @@ container start, so they do not carry the first-boot tag.
 | `LOCAL_USER_ID` | none | `compose.yaml`, `rootfs/docker-entrypoint.sh` (UID remap on bind-mounts), `rootfs/opt/user-entrypoint.sh` (buildbox user creation), buildbox scripts | Operator UID. Remap fires whenever this is set. `install` writes the id of the user who runs it. |
 | `LOCAL_USER_NAME` | none | `rootfs/opt/user-entrypoint.sh` (buildbox `useradd`), `Make/application.mk` (display) | Operator username. Buildbox-only. |
 | `LOCAL_GROUP_ID` | `82` | `compose.yaml`, `rootfs/docker-entrypoint.sh`, `rootfs/opt/user-entrypoint.sh`, buildbox scripts | Operator GID, paired with `LOCAL_USER_ID`. Any id from 1 to 4294967294 works, also one that a group of the image has already, such as `100`. |
-| `LOCAL_GROUP_NAME` | `www-data` | `rootfs/opt/user-entrypoint.sh` (buildbox `groupadd`), `scripts/build/update-languages.sh` (setfacl), `Make/application.mk` (display) | Operator group name. Buildbox-only. |
+| `LOCAL_GROUP_NAME` | `www-data` | `rootfs/opt/user-entrypoint.sh` (buildbox `groupadd`), `Make/application.mk` (display) | Operator group name. Buildbox-only. |
 | `USE_EXISTING_DB` | unset → scripts treat as `1` | `scripts/build/install-application.sh` | Dev-mode toggle: assume an already-initialised DB, write `config.ini.php` from `.env`. |
-| `WORK_DIR` | `$PWD` host-side | `compose.development.yaml`, `installer/webtrees_installer/*`, `.github/workflows/build.yml` | Host cwd used as the bind-mount source. |
 | `HOST_LAN_IP` | detected from the network of the host | `install` | Address of the host in the local network. The installer shows it in the address of webtrees. Set it for the run of the installer when the detected address is wrong, an empty value shows `localhost` only. |
 | `BROWSER_PORT` | `3000` | `compose.development.yaml` | Host port of the browser for tests (`make browser`), bound to `127.0.0.1`. |
-| `WEBTREES_HELPER_IMAGE` | the Alpine image that `installer/webtrees_installer/_alpine.py` pins | `installer/webtrees_installer/_alpine.py`, `ports.py`, `_volumes.py`, `.github/workflows/build.yml` | Image for the short helper containers of the development wizard. |
 
 ## Naming notes
 

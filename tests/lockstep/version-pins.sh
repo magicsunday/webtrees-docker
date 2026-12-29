@@ -33,7 +33,7 @@ echo "Setting up: dev/versions.json grows PHP 8.10 and the README badge encodes 
 # any order, so this fixture pins that adding a 2-digit minor doesn't
 # break the recipe's URL parsing or set comparison. Natural-sort
 # ordering itself is pinned by
-# installer/tests/test_rewrite_readme_badges.py. The recipe is
+# tests/python/test_rewrite_readme_badges.py. The recipe is
 # order-independent by design, so the lockstep cannot validate sort
 # order.
 docker run --rm -v "$worktree/dev:/d" -w /d "$CI_IMAGE_JQ" \

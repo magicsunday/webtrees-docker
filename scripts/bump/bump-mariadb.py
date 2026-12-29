@@ -25,13 +25,9 @@ import pathlib
 import re
 import sys
 
-_CANONICAL = pathlib.Path(
-    "installer/webtrees_installer/templates/compose.standalone.j2"
-)
+_CANONICAL = pathlib.Path("compose.mariadb.yaml")
 
 _PIN_SITES: tuple[str, ...] = (
-    "installer/webtrees_installer/templates/compose.standalone.j2",
-    "installer/webtrees_installer/templates/compose.traefik.j2",
     "compose.mariadb.yaml",
     "compose.external-db.yaml",
 )

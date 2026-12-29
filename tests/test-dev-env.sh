@@ -192,6 +192,21 @@ folder webtrees
 write
 check "the name differs from an installation" is COMPOSE_PROJECT_NAME webtrees-dev
 
+# Many rows of one webtrees version, so that a reader which stops at the first one
+# would leave the writer of the pipe behind.
+LAYOUT="many PHP versions for one webtrees version"
+folder many-rows
+{
+    echo "["
+    for _ in $(seq 20000); do
+        printf '    {"webtrees": "%s", "php": "8.5"},\n' "$(dist WEBTREES_VERSION)"
+    done
+    echo "]"
+} >"$dir/dev/versions.json"
+write
+check "the run ends well" test "$status" -eq 0
+check "the PHP version is taken from the first row" is PHP_VERSION 8.5
+
 LAYOUT="folder with capitals, a dot and a leading underscore"
 folder _My.Tree
 write
@@ -214,6 +229,22 @@ check "the run ends well" test "$status" -eq 0
 check "the user id is the one of the caller of sudo" is LOCAL_USER_ID 4242
 check "the caller gets .env and the new folders" grep -qxF \
     "4242:4343 .env persistent persistent/database persistent/media app" "$work/chown.log"
+
+# The caller of sudo has a home folder of its own.
+mkdir -p "$work/caller/.ssh"
+cat >"$work/sudo-bin/getent" <<SH
+#!/bin/sh
+[ "\$*" = "passwd alice" ] && echo "alice:x:4242:4343::$work/caller:/bin/sh"
+SH
+chmod +x "$work/sudo-bin/getent"
+
+LAYOUT="sudo with the home folder of root"
+folder sudo-home
+write_env=(SUDO_UID=4242 SUDO_GID=4343 SUDO_USER=alice PATH="$work/sudo-bin:$work/bin:$PATH")
+write
+write_env=()
+check "the SSH folder is the one of the caller of sudo" is HOST_SSH_DIR "$work/caller/.ssh"
+check "a missing Git configuration of the caller stays unset" is HOST_GITCONFIG /dev/null
 
 LAYOUT="Docker on another computer"
 folder remote
@@ -313,12 +344,13 @@ printf 'ENFORCE_HTTPS=true\n' >"$dir/.env"
 write
 check "the user is told" grep -qF -- "ENFORCE_HTTPS" "$OUT"
 
-# The project check, with a stand-in for Docker. STUB_FOLDER is the folder of a
-# container of the project, STUB_APP and STUB_DATABASE are the folders of its two
-# volumes. Without the filter on the project the answer holds a foreign container.
+# The project check, with a stand-in for Docker. STUB_NAME is the project name that
+# Compose resolves, STUB_FOLDER the folder of a container of the project and
+# STUB_APP, STUB_DATABASE and STUB_MEDIA the folders of its volumes. Without the filter on the project the answer holds a foreign container.
 cat >"$work/bin/docker" <<'SH'
 #!/bin/sh
 case "$1 $2" in
+    "compose config") echo "name: ${STUB_NAME:-demo}" ;;
     "ps --all")
         echo "${STUB_FOLDER:-}"
         case "$*" in
@@ -331,6 +363,7 @@ case "$1 $2" in
         case "$volume" in
             demo_app) device=${STUB_APP:-} ;;
             demo_database) device=${STUB_DATABASE:-} ;;
+            demo_media) device=${STUB_MEDIA:-} ;;
             *) device="" ;;
         esac
         [ -n "$device" ] || exit 1
@@ -351,8 +384,6 @@ project_check() {
 LAYOUT="project check"
 unset COMPOSE_PROJECT_NAME
 folder project
-# Compose reads the name without the quotes and the comment.
-printf "COMPOSE_PROJECT_NAME='demo' # mine\n" >"$dir/.env"
 from=$dir
 project_check "" "" ""
 check "a free name passes, whatever other containers run" test "$status" -eq 0
@@ -367,11 +398,23 @@ check "a plain database volume of an installation is refused" test "$status" -ne
 project_check "" "" "${dir}2/persistent/database"
 check "a volume of a folder with a longer name is refused" test "$status" -ne 0
 check "the message names the setting" grep -qF -- COMPOSE_PROJECT_NAME "$OUT"
-export COMPOSE_PROJECT_NAME=other
+export STUB_NAME='"demo"'
+project_check "$dir" "$dir/app" "$dir/persistent/database"
+check "a name that Compose quotes is checked without the quotes" test "$status" -eq 0
+export STUB_NAME=other
+project_check "/srv/other" "" ""
+check "the name that Compose resolves is the one that is checked" grep -qF -- "project name other " "$OUT"
+unset STUB_NAME
+export STUB_MEDIA="${dir}2/persistent/media"
 project_check "" "" ""
-check "the name of the environment wins over .env" test "$status" -ne 0
-check "that name is in the message" grep -qF -- "project name other " "$OUT"
-unset COMPOSE_PROJECT_NAME
+check "a media volume of another folder is refused" test "$status" -ne 0
+export STUB_MEDIA=/srv/photos
+project_check "" "" ""
+check "a media folder that .env does not name is refused" test "$status" -ne 0
+printf "MEDIA_DIR='/srv/photos'\n" >"$dir/.env"
+project_check "" "" ""
+check "the media folder of .env passes" test "$status" -eq 0
+unset STUB_MEDIA
 
 # Compose records the path it was called with, which can be the link or its target.
 LAYOUT="project check through a link"
@@ -422,17 +465,17 @@ check "the images are built" grep -qx 'make build' "$OUT"
 check "the check runs before the build" test "$(line check-project.sh)" -lt "$(line '^make build$')"
 check "the language files are updated" grep -qF ./scripts/build/update-languages.sh "$OUT"
 
-# The real run, up to the check. Make reads .env too, so a quoted name with a comment
-# must reach the check as Compose reads it. The stand-in knows one container, of
-# the project demo in another folder.
+# The real run, up to the check. The stand-in knows one container, of the project
+# demo in another folder.
 LAYOUT="make _install on a taken name"
 folder taken
 cp -R "$repo/Makefile" "$repo/Make" "$repo/scripts" "$repo/install" "$dir/"
-printf "COMPOSE_PROJECT_NAME='demo' # mine\n" >"$dir/.env"
+printf 'COMPOSE_PROJECT_NAME=demo\n' >"$dir/.env"
 mkdir "$work/taken-bin"
 cat >"$work/taken-bin/docker" <<'SH'
 #!/bin/sh
 case "$*" in
+    "compose config") echo "name: demo" ;;
     "ps --all"*"label=com.docker.compose.project=demo "*) echo /srv/other ;;
     "volume inspect"*) exit 1 ;;
 esac

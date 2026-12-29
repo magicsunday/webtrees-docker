@@ -120,7 +120,7 @@ restore_worktree() {
     # erase any tracked-modified overlay (e.g. an edited Make/ci.mk);
     # the re-overlay step puts it back. We deliberately do NOT
     # `git clean -fd` here: it would sweep the untracked overlay files
-    # (e.g. a not-yet-committed scripts/lockstep/parse-alpine-pin.sh).
+    # (e.g. a not-yet-committed scripts/lockstep/check-tls-verify.sh).
     #
     # New tests creating untracked artefacts inside $worktree need their
     # own bespoke cleanup — this restore intentionally only handles the
@@ -129,65 +129,3 @@ restore_worktree() {
     apply_overlay
 }
 
-# Run scripts/lockstep/parse-alpine-pin.sh against an _alpine.py written from
-# `fixture_content`, assert it prints `expected_pin` and exits 0.
-assert_parser_outputs() {
-    local name=$1 fixture_content=$2 expected_pin=$3
-    local fixture_file="$worktree/installer/webtrees_installer/_alpine.py"
-    local actual exit_code
-
-    printf '%s\n' "$fixture_content" > "$fixture_file"
-
-    set +e
-    actual=$(cd "$worktree" && ./scripts/lockstep/parse-alpine-pin.sh 2>/dev/null)
-    exit_code=$?
-    set -e
-
-    if [ "$exit_code" -ne 0 ]; then
-        echo "FAIL  $name: parser exited $exit_code, expected 0"
-        fail=$((fail + 1))
-        results+=("FAIL  $name")
-    elif [ "$actual" != "$expected_pin" ]; then
-        echo "FAIL  $name: parser output '$actual', expected '$expected_pin'"
-        fail=$((fail + 1))
-        results+=("FAIL  $name")
-    else
-        echo "PASS  $name"
-        pass=$((pass + 1))
-        results+=("PASS  $name")
-    fi
-}
-
-# Run scripts/lockstep/parse-alpine-pin.sh against an _alpine.py written from
-# `fixture_content`, assert it exits non-zero with `expect_in_stderr`
-# present in its stderr (mirrors assert_lockstep_fails' contract so a
-# regression in the *specific* failure message surfaces, not just any
-# non-zero exit).
-assert_parser_fails() {
-    local name=$1 fixture_content=$2 expect_in_stderr=$3
-    local fixture_file="$worktree/installer/webtrees_installer/_alpine.py"
-    local stderr_out exit_code
-
-    printf '%s\n' "$fixture_content" > "$fixture_file"
-
-    set +e
-    stderr_out=$(cd "$worktree" && ./scripts/lockstep/parse-alpine-pin.sh 2>&1 >/dev/null)
-    exit_code=$?
-    set -e
-
-    if [ "$exit_code" -eq 0 ]; then
-        echo "FAIL  $name: expected non-zero exit, got 0"
-        fail=$((fail + 1))
-        results+=("FAIL  $name")
-    elif ! grep -qF "$expect_in_stderr" <<<"$stderr_out"; then
-        echo "FAIL  $name: stderr does not contain '${expect_in_stderr}'"
-        echo "      actual stderr (last 5 lines):"
-        printf '%s\n' "$stderr_out" | tail -5 | sed 's/^/        /'
-        fail=$((fail + 1))
-        results+=("FAIL  $name")
-    else
-        echo "PASS  $name"
-        pass=$((pass + 1))
-        results+=("PASS  $name")
-    fi
-}
