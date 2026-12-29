@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+# shellcheck shell=bash
 
 # Sourced by the composer entry points of scripts/build, which set APP_DIR
 # before they source it.
@@ -14,9 +14,10 @@ restore_webtrees_data() {
         return 0
     fi
 
-    rm -rf "${package}/data"
-    mkdir -p "${package}"
-    mv "${parked}" "${package}/data"
+    if ! rm -rf "${package}/data" || ! mkdir -p "${package}" || ! mv "${parked}" "${package}/data"; then
+        printf 'data/ could not be put back, it stays in %s\n' "${parked}" >&2
+        return 1
+    fi
 }
 
 # Runs composer with the given arguments and puts data/ back once composer has
@@ -29,7 +30,7 @@ run_composer_keeping_data() {
     local status=0
 
     if [[ -e "${parked}" ]]; then
-        printf '%s is left from an interrupted run, replace %s with it first\n' \
+        printf '%s is left from an interrupted run. Make sure that no Composer runs any more, remove %s if it exists and move the parked folder to that path.\n' \
             "${parked}" "${data_dir}" >&2
         return 1
     fi
@@ -47,7 +48,9 @@ run_composer_keeping_data() {
 
     COMPOSER_EXIT_ON_PATCH_FAILURE=1 composer "$@" || status=$?
 
-    restore_webtrees_data
+    if ! restore_webtrees_data && [[ "${status}" -eq 0 ]]; then
+        status=1
+    fi
 
     return "${status}"
 }

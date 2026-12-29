@@ -66,9 +66,10 @@ x-buildbox-base: &buildbox-base
         - /etc/localtime:/etc/localtime:ro
         # Mount the project directory
         - ./:/var/webtrees
-        # Mount SSH and Git configuration
-        - ${HOME}/.ssh:/root/.ssh
-        - ${HOME}/.gitconfig:/root/.gitconfig:ro
+        # SSH keys and Git settings of the caller. `make install` writes both
+        # settings into .env, /dev/null stands for none.
+        - ${HOST_SSH_DIR:-/dev/null}:/root/.ssh
+        - ${HOST_GITCONFIG:-/dev/null}:/root/.gitconfig:ro
         - ${SSH_AUTH_SOCK:-/dev/null}:/ssh-agent
     networks:
         - default
@@ -157,7 +158,8 @@ services:
     # Nginx host-port publishing lives in compose.publish.yaml. Include that
     # overlay alongside this one to bind APP_PORT on the host.
 
-    # Browser for testing with web-based debugger and CDP endpoint.
+    # Browser for testing with web-based debugger and CDP endpoint. It has no
+    # password, so it starts only with `make browser` and listens on this computer.
     # Debugger UI:  http://localhost:3000/debugger/
     # CDP endpoint: ws://localhost:3000
     # Certificate errors are not ignored by the browser itself. A client opts in
@@ -165,11 +167,12 @@ services:
     # endpoint URL, as .mcp.json does.
     browser:
         image: ghcr.io/browserless/chromium:latest
-        restart: unless-stopped
+        profiles:
+            - browser
         environment:
             - TIMEOUT=600000
         ports:
-            - "${BROWSER_PORT:-3000}:3000"
+            - "127.0.0.1:${BROWSER_PORT:-3000}:3000"
         networks:
             - default
 
@@ -181,13 +184,17 @@ services:
             - traefik.docker.network=${TRAEFIK_NETWORK:-traefik}
             - traefik.http.routers.${COMPOSE_PROJECT_NAME}-pma.service=${COMPOSE_PROJECT_NAME}-pma-service
             - traefik.http.routers.${COMPOSE_PROJECT_NAME}-pma.rule=Host(`pma-${DEV_DOMAIN:-localhost}`)
+            - traefik.http.routers.${COMPOSE_PROJECT_NAME}-pma.entrypoints=websecure
+            - traefik.http.routers.${COMPOSE_PROJECT_NAME}-pma.tls=true
+            - traefik.http.routers.${COMPOSE_PROJECT_NAME}-pma.tls.certresolver=${TRAEFIK_CERTRESOLVER:-}
             - traefik.http.services.${COMPOSE_PROJECT_NAME}-pma-service.loadbalancer.server.port=80
         networks:
             - default
             - traefik
             - database
         ports:
-            - "${PMA_PORT:-50011}:80"
+            # phpMyAdmin logs in by itself, so its port listens on this computer only.
+            - "127.0.0.1:${PMA_PORT:-50011}:80"
         environment:
             PMA_USER: ${MARIADB_USER}
             PMA_PASSWORD: ${MARIADB_PASSWORD}

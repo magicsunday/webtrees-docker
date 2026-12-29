@@ -58,7 +58,7 @@ download_languages() (
 
 # Permission management
 setup_language_directory_permissions() {
-    setfacl -R -m g:"${LOCAL_GROUP_NAME}":rwx,d:g:"${LOCAL_GROUP_NAME}":rwx "${WEBTREES_BASE}/resources/lang"
+    setfacl -R -m g:"${LOCAL_GROUP_ID}":rwx,d:g:"${LOCAL_GROUP_ID}":rwx "${WEBTREES_BASE}/resources/lang"
 
     chown -R "${LOCAL_USER_ID}:${LOCAL_GROUP_ID}" "${WEBTREES_BASE}/resources/lang"
     chmod -R ug+rw "${WEBTREES_BASE}/resources/lang"

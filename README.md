@@ -127,12 +127,13 @@ An installation that was made with an earlier version of the installer cannot be
 
 ## Developing modules
 
-Clone this repository and set up the development mode there:
+Clone this repository and set up the development environment there:
 
 ```bash
 git clone https://github.com/magicsunday/webtrees-docker.git webtrees-development
 cd webtrees-development
-./install --mode dev
+make install
+make up
 ```
 
 The guide is [docs/developing.md](docs/developing.md). If the computer already has an installation, read [One folder, one mode](docs/upgrade.md#one-folder-one-mode) first.

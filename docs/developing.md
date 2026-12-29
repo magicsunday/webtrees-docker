@@ -8,19 +8,19 @@ Docker images, and the compose chain. Self-hosters should follow the
 
 | Path | Purpose |
 |---|---|
-| `install` | Installs webtrees for users, `--mode dev` hands over to the wizard |
+| `install` | Installs webtrees for users |
 | `webtrees` | Backup, restore and update of an installation |
 | `installer/` | Python wizard of the development setup (Jinja templates + pytest suite) |
 | `rootfs/` | Files baked into the images at build time (nginx config, entrypoint scripts) |
-| `app/` | Bind-mounted webtrees source for `--mode dev` |
+| `app/` | webtrees source of the development setup |
 | `setup/` | Composer manifests for the `core` and `full` editions, webtrees patches, `stage-dist.sh` (code tree of the image) and `setup.php` (setup of webtrees at the start) |
-| `scripts/` | Buildbox helper scripts invoked by the make targets |
+| `scripts/` | Helper scripts of the make targets, those under `scripts/dev/` run on the host |
 | `Dockerfile` | Multi-stage build of the runtime images, the buildbox and the module tooling image (`grep '^FROM' Dockerfile` lists the stages); the wizard image is built separately from `installer/Dockerfile` |
 | `compose.yaml` | Base service definitions (db, phpfpm, nginx) |
 | `compose.*.yaml` | Overlays merged into the chain via `COMPOSE_FILE` (publish, traefik, development, pma, modules, external) |
 | `Make/*.mk` | Make targets grouped by topic (application, build, docker, test, helpers) |
 | `dev/versions.json` | Manifest of supported webtrees + PHP version pairs driving CI |
-| `.github/workflows/` | `build.yml` (image build + smoke matrix) and `check-versions.yml` |
+| `.github/workflows/` | `build.yml` (image build + smoke matrix) and the `check-*.yml` pollers |
 | `tests/` | Host-side tests of the images, the launchers and the scripts, `make test` runs those of the entrypoint |
 
 ## Setup
@@ -53,45 +53,40 @@ On a host with a webtrees installation, read
 [One folder, one mode](upgrade.md#one-folder-one-mode) first. Setups with
 the same project name share their data.
 
-Clone the repo and run the wizard in dev mode through the bundled
-launcher — it injects `--local-user-id $(id -u)` / `--local-user-name
-$(id -un)` so the rendered `.env` carries the host UID (the wizard runs
-as root inside its container and cannot detect it otherwise):
+Clone the repository, set the environment up and start it:
 
 ```bash
 git clone https://github.com/magicsunday/webtrees-docker.git
 cd webtrees-docker
-./install --mode dev
+make install
+make up
 ```
 
-The wizard writes `.env` with the compose files of the development setup and
-mounts `./app` into phpfpm. `.env.dist` lists the combinations. An `.env`
-without `compose.external.yaml` needs `compose.mariadb.yaml` after
-`compose.yaml` in `COMPOSE_FILE`, because the bundled database has a file of its
-own. Bring the stack up with `make up`; webtrees lives
-at `http://localhost:50010`, phpMyAdmin at `http://localhost:50011`.
+`make install` asks nothing. It completes `.env`, builds the images, installs webtrees into `./app` and loads the language files. A setting that `.env` has already stays, so write own values there first, for example `APP_PORT`, `PMA_PORT` or `WEBTREES_VERSION`. Then open the address that `make up` prints and complete the setup wizard of webtrees. The database server is `db`, and name, user and password are in `.env` as `MARIADB_DATABASE`, `MARIADB_USER` and `MARIADB_PASSWORD`.
 
-Hostname customisation: pass `--dev-domain webtrees.local` (or any
-Traefik-resolvable host) to land the stack on that domain instead of
-`localhost:50010`. The wizard wires it through to `compose.traefik.yaml`
-and stores it in `.env` as `DEV_DOMAIN`. Re-run the install flow at
-any point with the same value to roll the change without touching the
-DB.
+The address is the one of this computer in the home network with port 50010, or `localhost` when none is found. phpMyAdmin is at `http://localhost:50011` and listens on this computer only. `make browser` starts a browser for tests on `localhost:3000`, which has no password and therefore also listens on this computer only.
 
-To try the self-host stack, install it in a folder of its own. See
-[`upgrade.md`](upgrade.md#one-folder-one-mode).
+The development setup is not protected. phpMyAdmin logs in by itself, behind Traefik too, so never run this setup where others can reach it. For a server use the installation of the [README](../README.md).
+
+The project is named after the folder. `make install` stops when Docker has containers or volumes of that name which belong to another folder.
+
+For another setup write `COMPOSE_FILE` into `.env` before `make install`, the chains are listed in `.env.dist`. Behind Traefik write `DEV_DOMAIN=<your domain>` as well, phpMyAdmin is then reachable at `pma-<your domain>` and logs in by itself. With a database server of your own write `MARIADB_HOST` and `MARIADB_PASSWORD`.
+
+To try the self-host stack, install it in a folder of its own. See [`upgrade.md`](upgrade.md#one-folder-one-mode).
 
 ### Iterating on entrypoint or nginx config
 
-The compose dev overlay bind-mounts `rootfs/etc/nginx/` and
-`rootfs/docker-entrypoint.sh` from the source tree, so edits land live:
+The development setup mounts the nginx configuration under `rootfs/etc/nginx/` into the running container, so a change there applies after a restart:
 
 ```bash
-# nginx config tweak
 docker compose restart nginx
+```
 
-# entrypoint script change
-docker compose down phpfpm && docker compose up -d phpfpm
+The entrypoint scripts are part of the images, so rebuild them after a change:
+
+```bash
+make build
+make up
 ```
 
 PHP application code under `app/` is live by default — restart phpfpm
@@ -167,6 +162,7 @@ Stack lifecycle:
 | Target | Action |
 |---|---|
 | `make up` | Bring the compose chain up (`docker compose up -d`). |
+| `make browser` | Start the browser for tests. |
 | `make down` | Stop and remove containers; named volumes (database, media, app) survive. |
 | `make down-volumes` | Stop containers AND remove named volumes (database, media and app, which holds `data/` and any SQLite database). Irreversible. |
 | `make restart` | Restart all services. |
@@ -181,7 +177,7 @@ Buildbox + application:
 | `make bash` | Shell into the buildbox as the configured user. |
 | `make bash-root` | Same, but as root. |
 | `make build` | Rebuild the local images (dev mode only). |
-| `make install` | Run the application install scripts inside the buildbox. |
+| `make install` | Set up the development setup: `.env`, images, webtrees and language files. |
 | `make composer-install` | Composer install with the locked versions. |
 | `make composer-update` | Composer update against `app/composer.json`. |
 | `make update-languages` | Resync the webtrees language files. |
