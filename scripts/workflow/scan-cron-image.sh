@@ -19,7 +19,6 @@ set -euo pipefail
 
 : "${PINNED_MINOR:?required}"
 : "${REPO_NAME:?required}"
-: "${NAME_FILTER:?required}"
 : "${REGEX:?required}"
 : "${TITLE_TEMPLATE:?required}"
 : "${BODY_TEMPLATE:?required}"
@@ -28,10 +27,9 @@ set -euo pipefail
 echo "Pinned ${IMAGE_LABEL} minor: ${PINNED_MINOR}"
 
 # Docker Hub polling + filter + pin-self-test all live in the shared
-# script. The caller's REPO_NAME / NAME_FILTER / REGEX / STRIP_SUFFIX /
+# script. The caller's REPO_NAME / REGEX / STRIP_SUFFIX /
 # EVEN_MINORS_ONLY env vars are passed through unchanged.
 available=$(REPO_NAME="$REPO_NAME" \
-    NAME_FILTER="$NAME_FILTER" \
     REGEX="$REGEX" \
     STRIP_SUFFIX="${STRIP_SUFFIX:-}" \
     EVEN_MINORS_ONLY="${EVEN_MINORS_ONLY:-0}" \

@@ -34,7 +34,6 @@ jobs:
             image_label: MariaDB
             pin_command: './scripts/lockstep/parse-mariadb-pin.sh'
             repo_name: mariadb
-            name_filter: '11.'
             regex: '^11\.[0-9]+$'
             title_template: 'MariaDB ${VER} available — consider bumping the compose-template pin'
             body_template: |
