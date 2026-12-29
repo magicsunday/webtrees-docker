@@ -14,6 +14,15 @@ restore_webtrees_data() {
         return 0
     fi
 
+    # A mount below data/ creates the directory before the package is
+    # installed, so the parked one can lack the files that webtrees ships.
+    local shipped
+    for shipped in "${package}/data/"* "${package}/data/".[!.]*; do
+        if [[ -f "${shipped}" && ! -e "${parked}/${shipped##*/}" ]]; then
+            cp "${shipped}" "${parked}/"
+        fi
+    done
+
     if ! rm -rf "${package}/data" || ! mkdir -p "${package}" || ! mv "${parked}" "${package}/data"; then
         printf 'data/ could not be put back, it stays in %s\n' "${parked}" >&2
         return 1
