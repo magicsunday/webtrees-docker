@@ -267,7 +267,7 @@ Open a PR, close the tracking issue on merge.
         --build-arg PHP_VERSION=<minor> .
     ```
 
-    `make ci-test` pulls the published images of the rows in `dev/versions.json`, so it passes only after the new images are published. Start that build from the branch with `gh workflow run build.yml --ref <branch>`, then run `make ci-test`.
+    `make ci-test` pulls the published images of the rows in `dev/versions.json`, so it passes only after the new images are published. Start that build from the branch with `gh workflow run build.yml --ref <branch>`. Wait until the run has finished successfully, for example with `gh run watch <run-id> --exit-status` and the id from `gh run list --workflow build.yml --branch <branch>`, then run `make ci-test`.
 
     The build from the branch publishes all images and moves the rolling tags, for example `latest`, before the PR is merged. It also moves the rolling `node<N>` tag of `webtrees-docker-module-base` to the new minor, and a webtrees module that uses the tag without a digest gets the new PHP at once. After the merge run `gh workflow run build.yml --ref main`. Run it as well when you close the PR without a merge.
 
