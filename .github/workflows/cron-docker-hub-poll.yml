@@ -15,7 +15,7 @@ name: Cron Docker Hub poll (reusable)
 # resolves to the CALLER's top-level `name:`, so each caller MUST keep a
 # distinct `name:` — two callers sharing a name would converge on ONE
 # tracking issue and cross-file each other's recurrence comments. The
-# three callers (Alpine / MariaDB / nginx) are distinct today; keep them so.
+# callers (MariaDB and nginx) are distinct today; keep them so.
 
 on:
     workflow_call:
@@ -30,10 +30,6 @@ on:
                 required: true
             repo_name:
                 description: 'Docker Hub repo (e.g. mariadb).'
-                type: string
-                required: true
-            name_filter:
-                description: 'Docker Hub `name=` query filter.'
                 type: string
                 required: true
             regex:
@@ -87,7 +83,6 @@ jobs:
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
                   IMAGE_LABEL: ${{ inputs.image_label }}
                   REPO_NAME: ${{ inputs.repo_name }}
-                  NAME_FILTER: ${{ inputs.name_filter }}
                   REGEX: ${{ inputs.regex }}
                   STRIP_SUFFIX: ${{ inputs.strip_suffix }}
                   EVEN_MINORS_ONLY: ${{ inputs.even_minors_only }}
@@ -98,7 +93,7 @@ jobs:
                   set -euo pipefail
                   # eval-trusted because workflow_call here is only
                   # invoked by sibling workflows in this same repo
-                  # (check-{alpine,mariadb,nginx}.yml). Cross-repo
+                  # (check-{mariadb,nginx}.yml). Cross-repo
                   # reuse would require redesigning PIN_COMMAND as a
                   # fixed-grammar selector — see the input's
                   # description on this point.
