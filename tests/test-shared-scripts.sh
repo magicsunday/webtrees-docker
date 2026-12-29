@@ -79,91 +79,110 @@ run_test() {
 # scripts/workflow/check-docker-hub-minor.sh
 # ──────────────────────────────────────────────────────────────────────
 
-# Successful path with single tag matching the pin
-reset_stubs
-stub curl 'echo "{\"results\":[{\"name\":\"3.23\"}],\"next\":null}"'
-run_test \
-    "check-docker-hub-minor: happy path emits sorted available list" \
-    "REPO_NAME=alpine NAME_FILTER=3. REGEX='^[0-9]+\\.[0-9]+\$' PINNED_MINOR=3.23 ./scripts/workflow/check-docker-hub-minor.sh" \
-    0 "3.23"
+# curl as the registry answers it: a token, then the whole tag list of
+# the repository. $1 is the repository, $2 the JSON value of `tags`, $3
+# a header line of the tag list answer.
+registry_stub() {
+    stub curl "
+headers=''
+case \"\$*\" in
+    *'Authorization: Bearer stub-token'*) authorized=yes ;;
+    *) authorized=no ;;
+esac
+while [ \$# -gt 1 ]; do
+    [ \"\$1\" = '-D' ] && headers=\$2
+    shift
+done
+case \"\$1\" in
+    'https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/$1:pull')
+        echo '{\"token\":\"stub-token\"}' ;;
+    'https://registry-1.docker.io/v2/library/$1/tags/list')
+        [ \"\$authorized\" = yes ] || exit 22
+        printf '%s\r\n' 'HTTP/2 200' '${3:-content-type: application/json}' > \"\$headers\"
+        echo '{\"name\":\"library/$1\",\"tags\":$2}' ;;
+    *) exit 22 ;;
+esac
+"
+}
 
-# Pin not in listing — strict mode hard-fails
+alpine_check="REPO_NAME=alpine REGEX='^[0-9]+\\.[0-9]+\$' PINNED_MINOR=3.23 ./scripts/workflow/check-docker-hub-minor.sh"
+php_check="REPO_NAME=php REGEX='^[0-9]+\\.[0-9]+-fpm-alpine\$' STRIP_SUFFIX='-fpm-alpine\$' ALLOW_MISSING_PIN=1 PINNED_MINOR=8.6 ./scripts/workflow/check-docker-hub-minor.sh"
+
 reset_stubs
-stub curl 'echo "{\"results\":[{\"name\":\"3.20\"}],\"next\":null}"'
+registry_stub alpine '["latest","3.23.1","3.24","3.23"]'
+run_test \
+    "check-docker-hub-minor: the minors of the tag list are printed in version order" \
+    "[ \"\$($alpine_check | tr '\n' ' ')\" = '3.23 3.24 ' ]" \
+    0
+
+reset_stubs
+registry_stub alpine '["3.20"]'
 run_test \
     "check-docker-hub-minor: pin missing from listing → ::error:: + exit 1" \
-    "REPO_NAME=alpine NAME_FILTER=3. REGEX='^[0-9]+\\.[0-9]+\$' PINNED_MINOR=3.23 ./scripts/workflow/check-docker-hub-minor.sh" \
+    "$alpine_check" \
     1 "::error::Pinned alpine minor 3.23 not found"
 
-# Pin not in listing — ALLOW_MISSING_PIN downgrades to notice
 reset_stubs
-stub curl 'echo "{\"results\":[{\"name\":\"8.4-fpm-alpine\"}],\"next\":null}"'
+registry_stub php '["8.4-fpm-alpine"]'
 run_test \
     "check-docker-hub-minor: ALLOW_MISSING_PIN=1 downgrades self-test to ::notice::" \
-    "REPO_NAME=php NAME_FILTER=-fpm-alpine REGEX='^[0-9]+\\.[0-9]+-fpm-alpine\$' STRIP_SUFFIX='-fpm-alpine\$' ALLOW_MISSING_PIN=1 PINNED_MINOR=8.6 ./scripts/workflow/check-docker-hub-minor.sh" \
+    "$php_check" \
     0 "::notice::Pinned php minor 8.6 not yet"
 
-# curl transient failure → ::warning:: + exit 0 (cron self-heals)
 reset_stubs
 stub curl 'exit 22'
 run_test \
-    "check-docker-hub-minor: curl failure → ::warning:: + exit 0" \
-    "REPO_NAME=alpine NAME_FILTER=3. REGEX='^[0-9]+\\.[0-9]+\$' PINNED_MINOR=3.23 ./scripts/workflow/check-docker-hub-minor.sh" \
-    0 "::warning::Docker Hub tag fetch failed"
+    "check-docker-hub-minor: no token → ::error:: + exit 1" \
+    "$alpine_check" \
+    1 "::error::No pull token for library/alpine"
 
-# EVEN_MINORS_ONLY drops odd-minor pin → self-test fails
 reset_stubs
-stub curl 'echo "{\"results\":[{\"name\":\"1.27-alpine\"},{\"name\":\"1.30-alpine\"}],\"next\":null}"'
+stub curl 'echo "{}"'
+run_test \
+    "check-docker-hub-minor: token answer without a token → ::error:: + exit 1" \
+    "$alpine_check" \
+    1 "::error::No pull token for library/alpine"
+
+reset_stubs
+stub curl 'case "$*" in *auth.docker.io*) echo "{\"token\":\"stub-token\"}" ;; *) exit 22 ;; esac'
+run_test \
+    "check-docker-hub-minor: tag list refused (status 403) → ::error:: + exit 1" \
+    "$alpine_check" \
+    1 "::error::The tag list of library/alpine could not be read"
+
+reset_stubs
+registry_stub alpine '["3.23"]' 'link: </v2/library/alpine/tags/list?n=100&last=3.23>; rel="next"'
+run_test \
+    "check-docker-hub-minor: tag list with a further page → ::error:: + exit 1" \
+    "$alpine_check" \
+    1 "::error::The tag list of library/alpine is incomplete"
+
+reset_stubs
+registry_stub nginx '["1.27-alpine","1.30-alpine"]'
 run_test \
     "check-docker-hub-minor: EVEN_MINORS_ONLY drops odd pin → self-test fails" \
-    "REPO_NAME=nginx NAME_FILTER=alpine REGEX='^1\\.[0-9]+-alpine\$' STRIP_SUFFIX='-alpine\$' EVEN_MINORS_ONLY=1 PINNED_MINOR=1.27 ./scripts/workflow/check-docker-hub-minor.sh" \
+    "REPO_NAME=nginx REGEX='^1\\.[0-9]+-alpine\$' STRIP_SUFFIX='-alpine\$' EVEN_MINORS_ONLY=1 PINNED_MINOR=1.27 ./scripts/workflow/check-docker-hub-minor.sh" \
     1 "::error::Pinned nginx minor 1.27 not found"
 
-# Missing required env var bails out via `:?` guard
 reset_stubs
 run_test \
     "check-docker-hub-minor: missing REPO_NAME → bail with :? guard" \
-    "unset REPO_NAME; NAME_FILTER=3. REGEX='^[0-9]+\\.[0-9]+\$' PINNED_MINOR=3.23 ./scripts/workflow/check-docker-hub-minor.sh" \
+    "unset REPO_NAME; REGEX='^[0-9]+\\.[0-9]+\$' PINNED_MINOR=3.23 ./scripts/workflow/check-docker-hub-minor.sh" \
     1 "REPO_NAME"
 
-# Jq tolerance: results-null doesn't crash mid-loop
 reset_stubs
-stub curl 'echo "{\"results\":null,\"next\":null}"'
+registry_stub alpine 'null'
 run_test \
-    'check-docker-hub-minor: .results=null tolerated by jq // empty guard' \
-    "REPO_NAME=alpine NAME_FILTER=3. REGEX='^[0-9]+\\.[0-9]+\$' PINNED_MINOR=3.23 ./scripts/workflow/check-docker-hub-minor.sh" \
+    'check-docker-hub-minor: tags=null ends in the self-test' \
+    "$alpine_check" \
     1 "::error::Pinned alpine minor 3.23 not found"
 
-# ALLOW_MISSING_PIN with EMPTY listing (filter regression) MUST still
-# strict-fail — pin missing from a non-empty listing is the only
-# legitimate "leading-pin" case.
 reset_stubs
-stub curl 'echo "{\"results\":[],\"next\":null}"'
+registry_stub php '[]'
 run_test \
     "check-docker-hub-minor: ALLOW_MISSING_PIN does NOT mask empty-listing filter regression" \
-    "REPO_NAME=php NAME_FILTER=-fpm-alpine REGEX='^[0-9]+\\.[0-9]+-fpm-alpine\$' STRIP_SUFFIX='-fpm-alpine\$' ALLOW_MISSING_PIN=1 PINNED_MINOR=8.6 ./scripts/workflow/check-docker-hub-minor.sh" \
+    "$php_check" \
     1 "::error::Pinned php minor 8.6 not found"
-
-# Pagination: curl returns page1 with `next` URL, page2 closes. A
-# state file tracks invocation count so the same `curl` stub binary
-# can return different bodies per call.
-reset_stubs
-counter_file=$(mktemp /tmp/wt-pagination.XXXXXX)
-echo 0 > "$counter_file"
-stub curl "
-count=\$(cat $counter_file)
-echo \$((count + 1)) > $counter_file
-if [ \"\$count\" = '0' ]; then
-    echo '{\"results\":[{\"name\":\"3.22\"}],\"next\":\"https://hub.docker.com/page2\"}'
-else
-    echo '{\"results\":[{\"name\":\"3.23\"}],\"next\":null}'
-fi
-"
-run_test \
-    "check-docker-hub-minor: pagination follows .next URL until null" \
-    "REPO_NAME=alpine NAME_FILTER=3. REGEX='^[0-9]+\\.[0-9]+\$' PINNED_MINOR=3.23 ./scripts/workflow/check-docker-hub-minor.sh" \
-    0 "3.22"
-rm -f "$counter_file"
 
 # ──────────────────────────────────────────────────────────────────────
 # scripts/workflow/file-bump-issue.sh

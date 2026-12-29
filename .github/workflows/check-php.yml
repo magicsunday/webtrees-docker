@@ -90,31 +90,23 @@ jobs:
 
                   # Docker Hub polling + filter + pin-self-test all live
                   # in `scripts/workflow/check-docker-hub-minor.sh`, shared with
-                  # the alpine/mariadb/nginx cron workflows. PHP-specific
+                  # the MariaDB and nginx cron workflows. PHP-specific
                   # variants:
                   #   STRIP_SUFFIX=-fpm-alpine$ drops the suffix so the
                   #                            result compares directly
                   #                            against versions.json's
                   #                            `.php` values.
-                  #   ORDERING=name             keeps the response stable
-                  #                            even when patch tags churn
-                  #                            the default last_updated
-                  #                            ordering; the X.Y-fpm-alpine
-                  #                            set is sparse enough that a
-                  #                            single page suffices.
                   # ALLOW_MISSING_PIN=1 because `max_known` is derived
                   # from `max(versions.json)`, which CAN lead upstream
                   # by design (seed a planned future release into the
                   # catalog before its `php:X.Y-fpm-alpine` tag is
-                  # published). The other callers (alpine/mariadb/
+                  # published). The other callers (MariaDB and
                   # nginx) keep the strict self-test because their
                   # pins come from canonical source files that never
                   # lead upstream by repo convention.
                   available=$(REPO_NAME=php \
-                      NAME_FILTER=-fpm-alpine \
                       REGEX='^[0-9]+\.[0-9]+-fpm-alpine$' \
                       STRIP_SUFFIX='-fpm-alpine$' \
-                      ORDERING=name \
                       PINNED_MINOR="$max_known" \
                       ALLOW_MISSING_PIN=1 \
                       ./scripts/workflow/check-docker-hub-minor.sh)
