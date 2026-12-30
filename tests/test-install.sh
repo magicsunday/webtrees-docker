@@ -396,6 +396,8 @@ check "with its own proxy" grep -q "^COMPOSE_FILE=.*compose.https.yaml" /tree/.e
 refused_answers() { ! answers "$@"; }
 check "no domain is refused" refused_answers "2\\n\\n"
 check "it writes nothing then" test -z "$(ls -A /tree)"
+check "a domain with a port is refused" refused_answers "2\\ntree.example.org:8443\\neva\\neva@example.org\\n"
+check "the message says what a domain looks like" says "That is no name"
 check "a closed terminal ends with an error" bash -c '! "$@"' - timeout 60 script -q -e -c "bash /repo/install </dev/null" /dev/null </dev/null
 
 exit "$fail"
