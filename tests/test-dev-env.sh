@@ -91,6 +91,7 @@ check "a password is made" test "$(value MARIADB_PASSWORD | wc -c)" -ge 32
 check "both passwords differ" test "$(value MARIADB_PASSWORD)" != "$(value MARIADB_ROOT_PASSWORD)"
 check "the address is the one in the home network" is DEV_DOMAIN 192.168.1.50:50010
 check "HTTPS is enforced" is ENFORCE_HTTPS TRUE
+check "no hint about HTTPS is given" test -z "$(grep -F 'Set it to FALSE' "$OUT")"
 check "the certificate names the address" is SELF_SIGNED_HOST 192.168.1.50
 check "the web port is set" is APP_PORT 50010
 check "the port of phpMyAdmin is set" is PMA_PORT 50011

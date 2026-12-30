@@ -233,6 +233,8 @@ check "a chain for an own proxy stays" run --yes
 check "it keeps http and its port" says "http://192.168.1.50:28080"
 check "the port is written" test "$(value APP_PORT)" = 28080
 check "no certificate is asked for it" test -z "$(value SELF_SIGNED_HOST)"
+check "a domain for an own proxy is refused" refused --domain tree.example.org --yes
+check "no domain is written for it" test -z "$(value DOMAIN)"
 folder
 run --yes
 check "a domain for an installation in the home network is refused" refused --domain tree.example.org --yes

@@ -338,9 +338,11 @@ test_self_signed() {
     expect "TLS: a certificate that ends soon is replaced" "DNS:nas.lan" "$(certificate "$container" -ext subjectAltName)"
     docker rm -f "$container" >/dev/null
 
-    expect "TLS: a host that is no name stops the start" "SELF_SIGNED_HOST takes" \
-        "$(docker run --rm --network none --add-host=phpfpm:127.0.0.1 -e 'SELF_SIGNED_HOST=a;b' \
-            -v "$ROOTFS_NGINX/templates:/etc/nginx/templates:ro" "$NGINX_IMAGE" nginx -t 2>&1 || true)"
+    local refusal status=0
+    refusal=$(docker run --rm --network none --add-host=phpfpm:127.0.0.1 -e 'SELF_SIGNED_HOST=a;b' \
+        -v "$ROOTFS_NGINX/templates:/etc/nginx/templates:ro" "$NGINX_IMAGE" nginx -t 2>&1) || status=$?
+    expect "TLS: a host that is no name is named" "SELF_SIGNED_HOST takes" "$refusal"
+    expect "TLS: and it stops the start" "status 1" "status $status"
 
     container=$(start_tls "$volume" "")
     expect "TLS: without a host nothing listens on 443" 000 "$(ask_tls "$container")"
