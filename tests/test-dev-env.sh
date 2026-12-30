@@ -83,14 +83,15 @@ LAYOUT="fresh folder"
 folder "My Family.2"
 write
 check "the run ends well" test "$status" -eq 0
-check "the chain is the development one" is COMPOSE_FILE compose.yaml:compose.mariadb.yaml:compose.pma.yaml:compose.development.yaml:compose.publish.yaml
+check "the chain is the development one" is COMPOSE_FILE compose.yaml:compose.mariadb.yaml:compose.pma.yaml:compose.development.yaml:compose.selfsigned.yaml
 check "the project is named after the folder" is COMPOSE_PROJECT_NAME myfamily2
 check "the user id is the caller's" is LOCAL_USER_ID "$(id -u)"
 check "the database is the one in the stack" is MARIADB_HOST db
 check "a password is made" test "$(value MARIADB_PASSWORD | wc -c)" -ge 32
 check "both passwords differ" test "$(value MARIADB_PASSWORD)" != "$(value MARIADB_ROOT_PASSWORD)"
 check "the address is the one in the home network" is DEV_DOMAIN 192.168.1.50:50010
-check "HTTPS is not enforced" is ENFORCE_HTTPS FALSE
+check "HTTPS is enforced" is ENFORCE_HTTPS TRUE
+check "the certificate names the address" is SELF_SIGNED_HOST 192.168.1.50
 check "the web port is set" is APP_PORT 50010
 check "the port of phpMyAdmin is set" is PMA_PORT 50011
 check "the PHP version is the newest of the webtrees version" is PHP_VERSION 8.5
@@ -137,7 +138,7 @@ cp "$dir/.env.dist" "$dir/.env"
 chmod 644 "$dir/.env"
 write
 check "the run ends well" test "$status" -eq 0
-check "an empty chain is filled" is COMPOSE_FILE compose.yaml:compose.mariadb.yaml:compose.pma.yaml:compose.development.yaml:compose.publish.yaml
+check "an empty chain is filled" is COMPOSE_FILE compose.yaml:compose.mariadb.yaml:compose.pma.yaml:compose.development.yaml:compose.selfsigned.yaml
 check "an empty password is filled" test -n "$(value MARIADB_PASSWORD)"
 check "the project is named after the folder" is COMPOSE_PROJECT_NAME copied
 check "no relative media folder stays" test -z "$(value MEDIA_DIR)"
@@ -330,19 +331,29 @@ check "HTTPS is enforced" is ENFORCE_HTTPS TRUE
 check "the domain stays" is DEV_DOMAIN tree.example.org
 check "no hint about HTTPS is given" test -z "$(grep -F ENFORCE_HTTPS "$OUT")"
 
-LAYOUT="HTTPS without a proxy"
-folder https
-printf 'ENFORCE_HTTPS=TRUE\n' >"$dir/.env"
+LAYOUT="an own proxy in front"
+folder proxy
+printf 'COMPOSE_FILE=compose.yaml:compose.mariadb.yaml:compose.development.yaml:compose.publish.yaml\n' >"$dir/.env"
 write
 check "the run ends well" test "$status" -eq 0
-check "the setting stays" is ENFORCE_HTTPS TRUE
-check "the user is told" grep -qF -- "ENFORCE_HTTPS" "$OUT"
+check "HTTPS is not enforced" is ENFORCE_HTTPS FALSE
+check "no certificate is asked for" test -z "$(value SELF_SIGNED_HOST)"
 
-LAYOUT="HTTPS in lower case without a proxy"
-folder https-lower
-printf 'ENFORCE_HTTPS=true\n' >"$dir/.env"
+LAYOUT="HTTPS without a proxy"
+for https in TRUE true; do
+    folder "https-$https"
+    printf 'COMPOSE_FILE=compose.yaml:compose.mariadb.yaml:compose.development.yaml:compose.publish.yaml\nENFORCE_HTTPS=%s\n' "$https" >"$dir/.env"
+    write
+    check "$https: the run ends well" test "$status" -eq 0
+    check "$https: the setting stays" is ENFORCE_HTTPS "$https"
+    check "$https: the user is told" grep -qF -- "ENFORCE_HTTPS" "$OUT"
+done
+
+LAYOUT="an own address"
+folder own-address
+printf 'DEV_DOMAIN=nas.lan:50010\n' >"$dir/.env"
 write
-check "the user is told" grep -qF -- "ENFORCE_HTTPS" "$OUT"
+check "the certificate takes its name" is SELF_SIGNED_HOST nas.lan
 
 # The project check, with a stand-in for Docker. STUB_NAME is the project name that
 # Compose resolves, STUB_FOLDER the folder of a container of the project and

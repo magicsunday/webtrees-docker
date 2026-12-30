@@ -12,6 +12,10 @@
 
 set -o errexit -o nounset -o pipefail
 
+# Ports of the two variants without a domain, HTTPS of its own and behind an own proxy.
+readonly PORT_HTTPS=28443
+readonly PORT_PROXY=28080
+
 # The first line of an .env that this script wrote.
 readonly MARK="# Settings of webtrees, written by the installer. Change them and run: docker compose up -d --wait"
 
@@ -19,7 +23,8 @@ usage() {
     cat <<'USAGE'
 Usage: ./install [<option>...]
 
-  --port <port>          Port of the site in the home network, 28080 by default
+  --domain <name>        Domain of a public site, which gets its certificate by itself
+  --port <port>          Port of the site in the home network, 28443 by default
   --admin-user <name>    User name of the administrator
   --admin-email <email>  Email address of the administrator
   --yes                  Do not ask, take the defaults
@@ -192,6 +197,49 @@ ask_administrator() {
     [[ -n "$admin_email" ]] || { ask "Email address of the administrator" admin@example.org; admin_email=$answer; }
 }
 
+# Prints the host name of an address, or fails for anything that is none.
+host_name() {
+    local name=${1#*://}
+    name=${name%/}
+    [[ "$name" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || return 1
+    printf '%s\n' "$name"
+}
+
+# Sets `access`, the variant through which the site is reached. A COMPOSE_FILE of a
+# prepared or an earlier .env decides, else the domain does.
+choose_access() {
+    local chain
+    chain=$(setting COMPOSE_FILE)
+    if [[ -z "$chain" ]]; then
+        if [[ -z "$domain" ]]; then
+            access=selfsigned
+        elif [[ -n "$(setting TRAEFIK_NETWORK)$(setting TRAEFIK_CERTRESOLVER)" ]]; then
+            access=traefik
+        else
+            access=https
+        fi
+        return
+    fi
+    case "$chain" in
+        *compose.selfsigned.yaml*) access=selfsigned ;;
+        *compose.https.yaml*) access=https ;;
+        *compose.traefik.yaml*) access=traefik ;;
+        *compose.publish.yaml*) access=publish ;;
+        *) access="" ;;
+    esac
+    [[ -z "$domain" || "$access" != selfsigned && "$access" != publish ]] \
+        || fail "A domain needs compose.https.yaml or compose.traefik.yaml. Put it into the line COMPOSE_FILE of $PWD/.env in place of compose.$access.yaml, and write DOMAIN=$domain there."
+}
+
+# Fills `port` with the one of the variant, empty when the variant opens none of its own.
+set_port() {
+    case "$access" in
+        selfsigned) port=${port:-$(setting APP_PORT)}; port=${port:-$PORT_HTTPS} ;;
+        publish) port=${port:-$(setting APP_PORT)}; port=${port:-$PORT_PROXY} ;;
+        *) port="" ;;
+    esac
+}
+
 random() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
 
 # With sudo the files belong to the user who called it.
@@ -216,11 +264,7 @@ write_settings() {
     else
         chain+=:compose.mariadb.yaml
     fi
-    if [[ -n "$domain" ]]; then
-        chain+=:compose.traefik.yaml
-    else
-        chain+=:compose.publish.yaml
-    fi
+    chain+=:compose.${access:-selfsigned}.yaml
     [[ -z "$(setting WEBTREES_MEDIA_DIR)" ]] || chain+=:compose.media.yaml
     chain+=:compose.override.yaml
 
@@ -238,9 +282,13 @@ write_settings() {
     add COMPOSE_PROJECT_NAME "$name"
     add COMPOSE_FILE "$chain"
     add WEBTREES_TAG "$tag"
-    if [[ -z "$domain" && "$(setting APP_PORT)" != "$port" ]]; then
+    if [[ -n "$domain" && "$(setting DOMAIN)" != "$domain" ]]; then
+        printf 'DOMAIN=%s\n' "$domain" >>"$temporary/env"
+    fi
+    if [[ -n "$port" && "$(setting APP_PORT)" != "$port" ]]; then
         printf 'APP_PORT=%s\n' "$port" >>"$temporary/env"
     fi
+    [[ "$access" != selfsigned ]] || add SELF_SIGNED_HOST "${address:-localhost}"
     # Files that webtrees writes belong to the user. Root keeps the default.
     if [[ "$user" -ne 0 ]]; then
         add LOCAL_USER_ID "$user"
@@ -276,11 +324,15 @@ write_files() {
 
 # Lets a container open the port, because only Docker knows all ports it can use.
 check_port() {
-    local message
-    if ! message=$(docker run --rm -p "$port:80" --entrypoint true "$image" 2>&1 </dev/null); then
-        say "$message" >&2
-        fail "Port $port cannot be used, probably another program has it. Choose another one with --port."
-    fi
+    local message needed
+    for needed in "$@"; do
+        if ! message=$(docker run --rm -p "$needed:80" --entrypoint true "$image" 2>&1 </dev/null); then
+            say "$message" >&2
+            [[ "$access" != https ]] \
+                || fail "Port $needed cannot be used, probably another program has it. A domain needs ports 80 and 443. For a Traefik that runs already write TRAEFIK_NETWORK=<its network> into $PWD/.env, for another proxy of your own see compose.publish.yaml in the documentation."
+            fail "Port $needed cannot be used, probably another program has it. Choose another one with --port."
+        fi
+    done
 }
 
 # Creates the administrator in a container that ends, so the password is stored nowhere.
@@ -315,14 +367,15 @@ $hint"
 
 main() {
     local port="" admin_user="" admin_email="" yes="" terminal="" answer
-    local installed="" name image tag domain address link account="" sudo="" present
+    local installed="" name image tag domain="" address link account="" sudo="" present access host
 
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            --port | --admin-user | --admin-email)
+            --domain | --port | --admin-user | --admin-email)
                 [[ -n "${2:-}" ]] || fail "$1 needs a value." ;;
         esac
         case "$1" in
+            --domain) domain=$(host_name "$2") || fail "--domain needs a name like webtrees.example.org."; shift ;;
             --port) port=$2; shift ;;
             --admin-user) admin_user=$2; shift ;;
             --admin-email) admin_email=$2; shift ;;
@@ -342,9 +395,13 @@ main() {
 
     [[ -n "$yes" ]] || ! { : </dev/tty; } 2>/dev/null || terminal=yes
     [[ ! -f .env ]] || ! grep -qxF "$MARK" .env || installed=yes
-    domain=$(setting DOMAIN)
-    port=${port:-$(setting APP_PORT)}
-    port=${port:-28080}
+    local written
+    written=$(setting DOMAIN)
+    if [[ -n "$written" ]]; then
+        [[ "$(host_name "$written")" == "$written" ]] \
+            || fail "DOMAIN in $PWD/.env needs the name alone, like webtrees.example.org. Nothing was changed."
+        domain=${domain:-$written}
+    fi
     tag=$(setting WEBTREES_TAG)
     tag=${tag:-2.2}
     image=$(setting WEBTREES_IMAGE)
@@ -352,8 +409,6 @@ main() {
     name=$(setting COMPOSE_PROJECT_NAME)
     name=${name:-$(project_name)}
     address=${HOST_LAN_IP-$(lan_address)}
-    link="http://${address:-localhost}:$port"
-    [[ -z "$domain" ]] || link="https://$domain"
     # Docker Compose would take a value of the shell in place of the line in .env.
     unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES APP_PORT DOMAIN SQLITE_DBNAME \
         "${!LOCAL_@}" "${!MARIADB_@}" "${!TRAEFIK_@}" "${!WEBTREES_@}"
@@ -366,22 +421,28 @@ main() {
         if [[ -z "$domain$(setting COMPOSE_FILE)" ]]; then
             [[ -z "$terminal" ]] || cat >/dev/tty <<QUESTION
 Where should webtrees be reachable?
-  1) only in the home network   $link
+  1) only in the home network   https://${address:-localhost}:${port:-$PORT_HTTPS}
   2) on the internet            own domain with HTTPS
 QUESTION
             ask ">" 1
             if [[ "$answer" == 2 ]]; then
-                say "This needs a Traefik that runs already and gets certificates. Write DOMAIN=<your domain> and TRAEFIK_CERTRESOLVER=<name of its certificate resolver> into $PWD/.env and start the installer again."
-                hint=""
-                exit 0
+                ask "Your domain" ""
+                domain=$(host_name "$answer") || fail "That is no name like webtrees.example.org. Nothing was changed."
             fi
         fi
+        choose_access
+        set_port
         ask_administrator
         load_image
-        [[ -n "$domain" ]] || check_port
+        case "$access" in
+            https) check_port 80 443 ;;
+            selfsigned | publish) check_port "$port" ;;
+        esac
     # The image was too old for this installer, and a newer one can exist by now.
-    elif [[ ! -f .webtrees-files ]]; then
-        load_image
+    else
+        choose_access
+        set_port
+        [[ -f .webtrees-files ]] || load_image
     fi
 
     hint="The installation is not complete. Start the installer again in $PWD, it goes on from there."
@@ -406,9 +467,20 @@ QUESTION
     hint=""
 
     say
+    case "$access" in
+        selfsigned)
+            host=$(setting SELF_SIGNED_HOST)
+            link="https://$host:$port" ;;
+        publish) link="http://${address:-localhost}:$port" ;;
+        *) link="https://$domain" ;;
+    esac
     say "webtrees runs"
     say "Address:   $link"
     [[ -n "$domain" || -n "$address" ]] || say "           From another device use the address of this computer in place of localhost."
+    case "$access" in
+        selfsigned) say "           The browser warns once, because webtrees made the certificate itself. Confirm the exception." ;;
+        https) say "           The certificate needs the DNS entry of $domain to point here and ports 80 and 443 to be open. See: docker compose logs https" ;;
+    esac
     [[ -z "$account" ]] || say "$account"
     say "Folder:    $PWD"
     say "Update:    cd $PWD && $sudo./webtrees update"

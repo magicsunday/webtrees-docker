@@ -320,9 +320,11 @@ FROM scratch AS stack-files
 COPY --chmod=0644 \
      compose.yaml \
      compose.external-db.yaml \
+    compose.https.yaml \
      compose.mariadb.yaml \
      compose.media.yaml \
      compose.publish.yaml \
+    compose.selfsigned.yaml \
      compose.sqlite.yaml \
      compose.traefik.yaml \
      /

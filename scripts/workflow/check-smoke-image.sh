@@ -28,10 +28,12 @@ if [[ "$platform" != "$release" ]]; then
 fi
 
 # A new installation has no tree, so `/` answers with 404. The login
-# route also answers without one. The header stands for a proxy that
-# has terminated TLS, otherwise nginx redirects to https.
-body=$(curl -fsSL --max-time 30 -H 'X-Forwarded-Proto: https' -H 'Accept-Language: en' \
-    "http://localhost:${port}/index.php?route=/login")
+# route also answers without one. curl trusts the certificate that nginx made.
+certificate=$(mktemp)
+trap 'rm -f "$certificate"' EXIT
+docker compose exec -T nginx cat /etc/nginx/tls/cert.pem > "$certificate"
+body=$(curl -fsSL --max-time 30 --cacert "$certificate" -H 'Accept-Language: en' \
+    "https://localhost:${port}/index.php?route=/login")
 if ! grep -Fqi 'sign in' <<< "$body" \
     || ! grep -Fqi "name=\"generator\" content=\"webtrees ${webtrees}\"" <<< "$body"; then
     echo "::error::response body does not contain the webtrees $webtrees sign-in page"

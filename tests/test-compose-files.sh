@@ -88,7 +88,8 @@ installation() {
     check "$name: code, data and modules are mounts of their own" '
         [.services.phpfpm.volumes[].target] | contains(["/var/www/html", "/var/www/data", "/var/www/modules"])'
     check "$name: nginx sees the code only, and only reads it" '
-        .services.nginx.volumes | length == 1 and .[0].target == "/var/www/html" and .[0].read_only'
+        [.services.nginx.volumes[] | select(.target != "/etc/nginx/tls")]
+        | length == 1 and .[0].target == "/var/www/html" and .[0].read_only'
     check "$name: the code follows the image" '.services.phpfpm.environment.WEBTREES_AUTO_SEED == "true"'
     check "$name: only nginx knows the HTTPS switch" '.services.phpfpm.environment | has("ENFORCE_HTTPS") | not'
     check "$name: nginx waits for php-fpm and restarts with it" '
@@ -117,7 +118,7 @@ check "the client can read the TLS files in the data folder" '
         and (.[0] | .source == "/srv/data" and .target == "/data" and .read_only)'
 run_checks
 
-for access in publish traefik; do
+for access in publish traefik selfsigned https; do
     installation "MariaDB, $access" "compose.yaml:compose.mariadb.yaml:compose.$access.yaml" \
         "${database[@]}" "${domain[@]}"
     check "MariaDB, $access: php-fpm waits for the database" \
@@ -151,6 +152,44 @@ if merged=$(merge compose.yaml:compose.sqlite.yaml:compose.publish.yaml); then
     run_checks
 else
     fail "defaults: Compose accepts the files"
+fi
+
+if merged=$(merge compose.yaml:compose.sqlite.yaml:compose.selfsigned.yaml); then
+    check "own certificate: only https is open, on a port with a default" '
+        .services.nginx.ports | length == 1 and (.[0] | .published == "28443" and .target == 443)'
+    check "own certificate: it names this computer without a setting" \
+        '.services.nginx.environment.SELF_SIGNED_HOST == "localhost"'
+    check "own certificate: it stays in a volume" '
+        .services.nginx.volumes[] | select(.target == "/etc/nginx/tls") | .type == "volume" and .source == "tls"'
+    run_checks
+else
+    fail "own certificate: Compose accepts the files"
+fi
+
+if merged=$(merge compose.yaml:compose.sqlite.yaml:compose.selfsigned.yaml APP_PORT=8443 SELF_SIGNED_HOST=192.0.2.9); then
+    check "own certificate: the port and the address arrive" '
+        .services.nginx | .ports[0].published == "8443" and .environment.SELF_SIGNED_HOST == "192.0.2.9"'
+    run_checks
+else
+    fail "own certificate: Compose accepts the settings"
+fi
+
+if merged=$(merge compose.yaml:compose.sqlite.yaml:compose.https.yaml "${domain[@]}"); then
+    check "own domain: the proxy has http and https, nginx no port" '
+        ([.services.https.ports[] | "\(.published)/\(.protocol)"] | sort) == ["443/tcp", "443/udp", "80/tcp"]
+        and (.services.nginx | has("ports") | not)'
+    check "own domain: the proxy serves the domain from nginx" \
+        '.services.https.command == ["caddy", "reverse-proxy", "--from", "tree.example.org", "--to", "nginx:80"]'
+    check "own domain: the certificates stay in a volume, the proxy comes back after a reboot" '
+        .services.https | .restart == "unless-stopped"
+        and (.volumes[] | select(.target == "/data") | .source == "caddy")'
+    check "own domain: nginx enforces https and trusts the networks of Docker" '
+        .services.nginx.environment | .ENFORCE_HTTPS == "TRUE" and .NGINX_TRUSTED_PROXIES == "192.168.0.0/16"'
+    check "own domain: links in mails use the domain" \
+        '.services.phpfpm.environment.WEBTREES_BASE_URL == "https://tree.example.org"'
+    run_checks
+else
+    fail "own domain: Compose accepts the files"
 fi
 
 if merged=$(merge compose.yaml:compose.sqlite.yaml:compose.publish.yaml APP_PORT=8080 \
@@ -216,6 +255,8 @@ refused() {
     fi
 }
 
+refused "own HTTPS without a domain is refused" "Set DOMAIN in .env" \
+    compose.yaml:compose.sqlite.yaml:compose.https.yaml
 refused "MariaDB without a password is refused" "Set MARIADB_PASSWORD in .env" \
     compose.yaml:compose.mariadb.yaml MARIADB_ROOT_PASSWORD=made-up
 refused "MariaDB without a root password is refused" "Set MARIADB_ROOT_PASSWORD in .env" \
@@ -232,6 +273,7 @@ development=(PHP_VERSION=8.5 WEBTREES_VERSION=2.2.7 WEBTREES_NGINX_VERSION=1.30-
 for chain in \
     compose.yaml:compose.mariadb.yaml:compose.pma.yaml:compose.development.yaml:compose.publish.yaml \
     compose.yaml:compose.mariadb.yaml:compose.pma.yaml:compose.development.yaml:compose.traefik.yaml \
+    compose.yaml:compose.mariadb.yaml:compose.pma.yaml:compose.development.yaml:compose.selfsigned.yaml \
     compose.yaml:compose.pma.yaml:compose.development.yaml:compose.publish.yaml:compose.external.yaml \
     compose.yaml:compose.pma.yaml:compose.development.yaml:compose.traefik.yaml:compose.external.yaml \
     compose.yaml:compose.pma.yaml:compose.traefik.yaml:compose.external.yaml:compose.publish.yaml:compose.development.yaml; do

@@ -5,9 +5,11 @@
 # The files of an installation, which the image brings along.
 !/compose.yaml
 !/compose.external-db.yaml
+!/compose.https.yaml
 !/compose.mariadb.yaml
 !/compose.media.yaml
 !/compose.publish.yaml
+!/compose.selfsigned.yaml
 !/compose.sqlite.yaml
 !/compose.traefik.yaml
 /version

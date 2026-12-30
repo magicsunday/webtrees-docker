@@ -153,8 +153,8 @@ services:
             - ./rootfs/etc/nginx/includes:/etc/nginx/includes
             - ./rootfs/etc/nginx/templates:/etc/nginx/templates
 
-    # Nginx host-port publishing lives in compose.publish.yaml. Include that
-    # overlay alongside this one to bind APP_PORT on the host.
+    # The port of the host comes from compose.selfsigned.yaml. Include that
+    # overlay alongside this one to reach nginx on APP_PORT.
 
     # Browser for testing with web-based debugger and CDP endpoint. It has no
     # password, so it starts only with `make browser` and listens on this computer.
