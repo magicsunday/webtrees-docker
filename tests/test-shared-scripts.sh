@@ -937,6 +937,113 @@ run_test \
     0 "auto-bump/webtrees-2.2.9"
 
 # ──────────────────────────────────────────────────────────────────────
+# scripts/workflow/publish-manifest.sh
+#
+# Joins the images of the platforms by the digests that the build jobs of
+# the same run handed over, so a partial rerun cannot take the image of
+# another run.
+# ──────────────────────────────────────────────────────────────────────
+
+digest_dir=$(mktemp -d /tmp/wt-digests.XXXXXX)
+trap 'rm -rf "$stub_dir" "$probe_dir" "$batch_dir" "$land_dir" "$digest_dir"' EXIT
+amd=$(printf 'a%.0s' {1..64})
+arm=$(printf 'b%.0s' {1..64})
+
+# docker answers the inspect call with RAW_COUNT attestation manifests.
+publish_stubs() {
+    reset_stubs
+    rm -rf "${digest_dir:?}"/*
+    : > "$digest_dir/$amd"
+    : > "$digest_dir/$arm"
+    # shellcheck disable=SC2016
+    stub docker 'case "$3" in
+  create) echo "docker $*" >> "$STUB_LOG"; exit "${CREATE_RC:-0}" ;;
+  inspect)
+      [ "${INSPECT_RC:-0}" = 0 ] || exit 1
+      jq -cn --argjson n "${RAW_COUNT:-2}" "{manifests: ([range(\$n) | {annotations: {\"vnd.docker.reference.type\": \"attestation-manifest\"}}] + [{}])}" ;;
+esac'
+}
+
+publish="STUB_LOG=$stub_dir/docker.log ./scripts/workflow/publish-manifest.sh ghcr.io/o/img $digest_dir 2"
+
+publish_stubs
+run_test \
+    "publish-manifest: joins the digests under every tag" \
+    "$publish 2.2.8-php8.5 latest >/dev/null && cat $stub_dir/docker.log" \
+    0 "docker buildx imagetools create -t ghcr.io/o/img:2.2.8-php8.5 -t ghcr.io/o/img:latest ghcr.io/o/img@sha256:$amd ghcr.io/o/img@sha256:$arm"
+
+publish_stubs
+rm "$digest_dir/$arm"
+run_test \
+    "publish-manifest: a missing digest → ::error:: + exit 1" \
+    "$publish 2.2.8-php8.5" \
+    1 "::error::expected 2 digests"
+run_test \
+    "publish-manifest: a missing digest → no tag moves" \
+    "test ! -e $stub_dir/docker.log && echo untouched" \
+    0 "untouched"
+
+publish_stubs
+: > "$digest_dir/not-a-digest"
+rm "$digest_dir/$arm"
+run_test \
+    "publish-manifest: a file that is no digest → ::error:: + exit 1" \
+    "$publish 2.2.8-php8.5" \
+    1 "::error::not a digest"
+
+publish_stubs
+run_test \
+    "publish-manifest: a tag with a space → ::error:: + exit 1" \
+    "$publish 'latest --push'" \
+    1 "::error::tag"
+
+publish_stubs
+run_test \
+    "publish-manifest: no tag → exit 1" \
+    "$publish" \
+    1 "usage"
+
+publish_stubs
+run_test \
+    "publish-manifest: dropped attestations → ::error:: + exit 1" \
+    "export RAW_COUNT=1; $publish 2.2.8-php8.5" \
+    1 "carries 1 attestation manifests (expected 2)"
+
+publish_stubs
+run_test \
+    "publish-manifest: a failed inspect → ::error:: + exit 1" \
+    "export INSPECT_RC=1; $publish 2.2.8-php8.5" \
+    1 "::error::could not inspect"
+
+publish_stubs
+run_test \
+    "publish-manifest: a failed create → exit 1 without a gate" \
+    "export CREATE_RC=1; $publish 2.2.8-php8.5 || printf 'failed'" \
+    0 "failed"
+
+publish_stubs
+# shellcheck disable=SC2016
+stub docker '[ "$3" = create ] || echo "not json"'
+run_test \
+    "publish-manifest: an unreadable manifest → ::error:: + exit 1" \
+    "$publish 2.2.8-php8.5" \
+    1 "::error::could not parse"
+
+# scripts/workflow/write-digest.sh names the file that the manifest job reads.
+publish_stubs
+run_test \
+    "write-digest: writes a file named after the digest" \
+    "./scripts/workflow/write-digest.sh sha256:$amd $digest_dir/out && ls $digest_dir/out" \
+    0 "$amd"
+for digest in "" "sha256:abc" "$amd" "sha256:$amd/../x"; do
+    publish_stubs
+    run_test \
+        "write-digest: '$digest' is no digest → ::error:: + exit 1" \
+        "./scripts/workflow/write-digest.sh '$digest' $digest_dir/out" \
+        1 "::error::the build handed over no digest"
+done
+
+# ──────────────────────────────────────────────────────────────────────
 # scripts/workflow/notify-on-failure.sh
 #
 # Files a tracking issue for a failed run and (optionally) assigns it
