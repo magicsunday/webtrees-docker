@@ -485,3 +485,13 @@ PATH="$worktree_parent/bin:$PATH" assert_lockstep_fails \
     "ci-prereqs: docker without the Compose plugin flagged" \
     "ci-prereqs" \
     "::error::the Docker Compose plugin is missing"
+
+# A bash that fails the version test stands for one older than 5.1.
+rm "$worktree_parent/bin/docker"
+# shellcheck disable=SC2016  # the variables are for the stub
+printf '#!/bin/sh\n[ "$1" != -c ] || exit 1\nexec /bin/bash "$@"\n' >"$worktree_parent/bin/bash"
+chmod +x "$worktree_parent/bin/bash"
+PATH="$worktree_parent/bin:$PATH" assert_lockstep_fails \
+    "ci-prereqs: an old bash flagged" \
+    "ci-prereqs" \
+    "::error::bash 5.1 or later is needed"

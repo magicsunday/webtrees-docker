@@ -52,6 +52,10 @@ ci-prereqs: .logo ## Verifies the host-side tools the ci-test pipeline, make hel
 			echo "::error::install via your distro package manager (Debian/Ubuntu: 'apt install coreutils bsdmainutils git perl'; macOS: 'brew install coreutils git')." >&2; \
 			exit 1; \
 		fi; \
+		bash -c '((BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1)))' || { \
+			echo "::error::bash 5.1 or later is needed, because the entrypoint tests run with the bash of the host" >&2; \
+			exit 1; \
+		}; \
 		docker info >/dev/null 2>&1 || { \
 			echo "::error::docker CLI is on PATH but the daemon is unreachable. Start dockerd (or fix DOCKER_HOST)." >&2; \
 			exit 1; \

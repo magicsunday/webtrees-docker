@@ -215,6 +215,7 @@ refuses "a file with a name like the id file" /t/named
 ln -s /t/linked/target /t/linked/html/.webtrees-code-id
 refuses "a linked id file" /t/linked
 check "the message names the link" says "is a symlink"
+check "the message names what a removal leads to" says "use an empty code volume"
 
 # Some of these ids belong to groups of the image. Re-derive with
 # docker run --rm --entrypoint cat <image> /etc/group

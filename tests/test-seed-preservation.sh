@@ -70,10 +70,11 @@ test -z "$(ls -A "$tmp/elsewhere")"
 # A marker that is a link is refused, so nothing is written through it.
 mkdir "$tmp/marked"
 ln -s "$tmp/marker-target" "$tmp/marked/.webtrees-bundled-version"
-if setup_webtrees_dist "$tmp/marked" "$dist"; then
+if setup_webtrees_dist "$tmp/marked" "$dist" >"$tmp/marked.out" 2>&1; then
     echo "Expected the seed to refuse a linked marker" >&2
     exit 1
 fi
+grep -q 'installed version of webtrees is unknown' "$tmp/marked.out"
 test ! -e "$tmp/marker-target"
 test ! -e "$tmp/marked/public"
 # A link to an existing file is refused too, so it is never read as a marker.

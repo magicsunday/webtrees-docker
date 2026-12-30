@@ -84,6 +84,7 @@ else
     check "a linked marker is refused" refused "${admin[@]}"
     check "a linked marker is not followed" test ! -e /tmp/planted-target
     check "a linked marker stops before the first step" ran ''
+    check "the message names what a removal leads to" says 'sets webtrees up again'
     rm "$marker"
     mkdir "$marker"
     check "a marker that cannot be written stops the start" refused "${admin[@]}"

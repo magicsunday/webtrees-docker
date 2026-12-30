@@ -34,7 +34,7 @@ of `make` targets drive those containers with host-side coreutils:
 |---|---|
 | `docker` | Every CI target and the dev stack itself. |
 | Docker Compose plugin (`docker compose`) | `ci-compose-chains-lockstep` and the dev stack. |
-| `bash`, `git` | `ci-shellcheck`, `ci-lockstep-tests`, the bundled scripts under `tests/` and `scripts/`. |
+| `bash` (5.1 or later), `git` | `ci-shellcheck`, `ci-lockstep-tests`, the bundled scripts under `tests/` and `scripts/`. |
 | `cat`, `grep`, `sed`, `find`, `xargs`, `sort`, `comm`, `head`, `tail`, `wc`, `tr`, `printf`, `cp`, `mkdir`, `mktemp`, `tar`, `column` | GNU coreutils as shipped on Linux/macOS/WSL — driven by the same Make recipes, `make help`'s own pipeline, and the bundled shell scripts. |
 | `perl` | Lets the stages that run in parallel react to an aborted run. |
 | `awk` | The lockstep checkers that parse workflow / markdown structure (`ci-notify-needs-lockstep`, `ci-cron-poll-perms-lockstep`, and others). POSIX awk; gawk / mawk both work. |
