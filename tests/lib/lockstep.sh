@@ -3,6 +3,10 @@
 # file, changes its own checkout and runs a check in it.
 # The caller sets errexit, nounset and pipefail.
 
+# A git hook hands its caller variables that point at the live repository, and
+# a case file commits in a clone of its own.
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." >/dev/null && pwd)
 # shellcheck source=scripts/lib/images.env
 source "$repo/scripts/lib/images.env"

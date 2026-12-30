@@ -30,7 +30,7 @@ conventions, audit-loop discipline) live in
 | `renovate.json` | Renovate config: extends the shared preset of the account and enables only the managers for GitHub Actions and npm. Image tags and digest pins move through the check workflows, the bump scripts or by hand, and the Python tool pins are bounded by hand, see `docs/maintenance.md` |
 | `.github/workflows/build.yml` | Image build + smoke matrix (manual / tag-triggered) |
 | `.github/workflows/check-versions.yml` | Daily cron polling upstream webtrees releases. For a new release it changes the files that the lockstep checks tie to it on a branch, builds and publishes the images from there and then opens a PR with auto-merge |
-| `.github/workflows/check-php.yml` | Daily cron polling Docker Hub for new PHP minors and for changed digests of the pinned PHP images (builds the images of a moved digest from a branch and then opens a PR that updates `dev/php_digests.lock`) |
+| `.github/workflows/check-php.yml` | Daily cron polling Docker Hub for new PHP minors and for changed digests of the pinned PHP images (builds and publishes the images of a moved digest from a branch and then opens a PR that updates `dev/php_digests.lock`) |
 | `.github/workflows/check-nginx.yml` | Daily cron polling Docker Hub for new nginx minors |
 | `.github/workflows/check-mariadb.yml` | Daily cron polling Docker Hub for new MariaDB 11.x minors |
 | `docs/developing.md` | Module-maintainer guide |
@@ -79,12 +79,7 @@ qemu emulation; rely on CI for the full matrix.
 - **buildkit ≥0.18 mounts `/etc/hosts` read-only inside `RUN`** — use the
   `add-hosts:` input on `docker/build-push-action` instead of
   `echo … >> /etc/hosts`.
-- **`actionlint` rejects `queue` under `concurrency` in `build.yml`.** The key is
-  valid, see the
-  [GitHub documentation](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).
-  Keep it and put `-ignore 'unexpected key "queue"'` before the workflow path of
-  the lint command. Drop this entry once the command without the option no longer
-  reports the key.
+- **`actionlint` does not know all syntax the workflows use.** The messages for the self-repository references (`uses: $/…`) and for `queue` under `concurrency`, both valid on GitHub ([`queue` documentation](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)), are ignored in `.github/actionlint.yaml`. Remove an entry there once actionlint accepts the syntax.
 - **`grep -q` SIGPIPE inside a pipefail pipeline** — see the
   **Shell** convention block in
   [`CONTRIBUTING.md`](CONTRIBUTING.md).

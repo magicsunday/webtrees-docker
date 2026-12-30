@@ -5,7 +5,7 @@
 # detects that `dev/php_digests.lock` is stale (a `php:X.Y-fpm-alpine`
 # tag moved to a new digest, or a freshly-tracked minor needs a
 # baseline seed). The probe writes the new lockfile to
-# `/tmp/new_digests`. This script commits it on a content-addressed
+# `$NEW_DIGESTS`, by default /tmp/new_digests. This script commits it on a content-addressed
 # branch through the GraphQL API so that GitHub signs the commit. For a
 # moved digest it builds and publishes the images from that branch. Then it
 # opens a PR against `main` and enables auto-merge (squash), after a failed
@@ -64,11 +64,12 @@ source "$(dirname "$0")/../lib/auto-bump-lib.sh"
 
 HAS_CHANGES="${HAS_CHANGES:-false}"
 
-# The probe step is the sole producer of /tmp/new_digests; without it
+# The probe step is the sole producer of the digest file. Without it
 # there is nothing to land. Fail loud rather than committing a stale
 # or empty lockfile.
-[ -f /tmp/new_digests ] || {
-    echo "::error::/tmp/new_digests not found — the probe step must run before this script"
+new_digests=${NEW_DIGESTS:-/tmp/new_digests}
+[ -f "$new_digests" ] || {
+    echo "::error::$new_digests not found — the probe step must run before this script"
     exit 1
 }
 
@@ -81,7 +82,7 @@ auto_bump_current_main_guard
 # same pending digests reuses the same branch (idempotent), while a
 # newer digest set opens a distinct branch and a previously-merged
 # branch never blocks it.
-digest_hash=$(sha256sum /tmp/new_digests | cut -c1-12)
+digest_hash=$(sha256sum "$new_digests" | cut -c1-12)
 branch="auto-bump/php-digests-${digest_hash}"
 
 # Preserve any branch that already carries PR history; only a true
@@ -92,7 +93,7 @@ branch="auto-bump/php-digests-${digest_hash}"
 auto_bump_orphan_branch_guard "$branch" "$push_remote"
 
 git checkout -b "$branch"
-mv /tmp/new_digests dev/php_digests.lock
+mv "$new_digests" dev/php_digests.lock
 git add dev/php_digests.lock
 
 # Defensive: lockfile_dirty gated this script, but if main drifted to
@@ -117,6 +118,7 @@ pr_body="Automated PHP-digest lockfile bump opened by \`check-php.yml\`. "
 if [ "$HAS_CHANGES" = "true" ]; then
     auto_bump_build "$branch"
     pr_body="${pr_body}A tracked \`php:X.Y-fpm-alpine\` tag moved to a new digest. ${build_status}"
+    [ "$build_result" != "success" ] || pr_body="${pr_body} Auto-merge (squash) is requested, so the pull request merges when the CI is green."
 else
     echo "Seed mode: skipping build dispatch (the new-minor seed is gated by its bump issue)"
     pr_body="${pr_body}A freshly-tracked PHP minor needed a baseline digest seed. No rebuild is dispatched, the minor-bump issue gates the human review. Auto-merge (squash) is enabled so the seed lands once CI is green."
@@ -130,8 +132,5 @@ if [ "$build_result" != "success" ]; then
     exit 1
 fi
 
-if ! gh pr merge --auto --squash "$pr_url"; then
-    echo "::error::gh pr merge --auto could not be enabled on ${pr_url}; merge manually after CI is green"
-    exit 1
-fi
+auto_bump_enable_merge "$pr_url" || exit 1
 echo "Auto-merge (squash) enabled on ${pr_url}; a green CI will flip the lockfile bump into main."

@@ -4,9 +4,9 @@ name: Build and push image
 #   workflow_dispatch — run manually; optionally restrict to one webtrees version
 #   tag push v*       — for release tags
 #
-# Branch-delete safety (GH-171 §4): the PHP digest cron dispatches this
-# workflow for its auto-bump branch and enables auto-merge without waiting
-# for the build. The merge DELETES that branch. Every
+# Branch-delete safety (GH-171 §4): the bump crons dispatch this workflow for
+# their auto-bump branch, and a merge of that pull request DELETES the branch,
+# also while a run for it is still going. Every
 # `actions/checkout` below runs WITHOUT an explicit `ref:`, so it defaults
 # to `github.sha` — the commit GitHub resolved the dispatched `--ref` to at
 # dispatch time, captured immutably in the run context. checkout fetches
@@ -141,9 +141,9 @@ jobs:
         needs: matrix
         runs-on: ${{ matrix.platform.runner }}
         # Native single-platform build (#127): each runner builds its
-        # own arch, then a manifest job stitches the per-arch tags into
-        # a multi-arch manifest. 60m covers a clean composer install +
-        # transitive deps with headroom for transient GHCR pushes.
+        # own arch and pushes by digest, then a manifest job joins the
+        # digests into a multi-arch manifest. The timeout covers a clean composer
+        # install with headroom for transient GHCR pushes.
         timeout-minutes: 60
         permissions:
             contents: read
@@ -154,14 +154,14 @@ jobs:
                 entry: ${{ fromJson(needs.matrix.outputs.php_entries) }}
                 # Platform matrix from the single source of truth in the
                 # matrix job (the `platforms` output). See that emit for the
-                # runner/docker/arch shape and the third-arch coupling note.
+                # runner/docker/arch shape.
                 platform: ${{ fromJson(needs.matrix.outputs.platforms) }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
             - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-            - uses: ./.github/actions/ghcr-login
+            - uses: $/.github/actions/ghcr-login
               with:
                   username: ${{ github.actor }}
                   token: ${{ secrets.GITHUB_TOKEN }}
@@ -243,7 +243,7 @@ jobs:
                   # every `cache-to: type=gha` below must carry this flag.
                   cache-to: type=gha,mode=max,scope=php-${{ matrix.entry.php }}-${{ matrix.platform.arch }},ignore-error=true
 
-            - uses: ./.github/actions/upload-digest
+            - uses: $/.github/actions/upload-digest
               with:
                   digest: ${{ steps.build.outputs.digest }}
                   name: digest-php-${{ matrix.entry.webtrees }}-${{ matrix.entry.php }}-${{ matrix.platform.arch }}
@@ -269,7 +269,7 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - uses: ./.github/actions/ghcr-login
+            - uses: $/.github/actions/ghcr-login
               with:
                   username: ${{ github.actor }}
                   token: ${{ secrets.GITHUB_TOKEN }}
@@ -316,16 +316,15 @@ jobs:
             fail-fast: false
             matrix:
                 entry: ${{ fromJson(needs.matrix.outputs.php_entries) }}
-                # Platform matrix — see build-php for the shape, the
-                # runner/docker/arch field semantics, and the manifest-*
-                # coupling.
+                # Platform matrix, see build-php for the shape and the
+                # runner/docker/arch field semantics.
                 platform: ${{ fromJson(needs.matrix.outputs.platforms) }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
             - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-            - uses: ./.github/actions/ghcr-login
+            - uses: $/.github/actions/ghcr-login
               with:
                   username: ${{ github.actor }}
                   token: ${{ secrets.GITHUB_TOKEN }}
@@ -376,7 +375,7 @@ jobs:
                   # ignore-error=true — best-effort cache export, see build-php.
                   cache-to: type=gha,mode=max,scope=php-full-${{ matrix.entry.php }}-${{ matrix.platform.arch }},ignore-error=true
 
-            - uses: ./.github/actions/upload-digest
+            - uses: $/.github/actions/upload-digest
               with:
                   digest: ${{ steps.build.outputs.digest }}
                   name: digest-php-full-${{ matrix.entry.webtrees }}-${{ matrix.entry.php }}-${{ matrix.platform.arch }}
@@ -397,7 +396,7 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - uses: ./.github/actions/ghcr-login
+            - uses: $/.github/actions/ghcr-login
               with:
                   username: ${{ github.actor }}
                   token: ${{ secrets.GITHUB_TOKEN }}
@@ -445,15 +444,14 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                # Platform matrix — see build-php for the shape and the
-                # manifest-* per-arch coupling.
+                # Platform matrix, see build-php for the shape.
                 platform: ${{ fromJson(needs.matrix.outputs.platforms) }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
             - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-            - uses: ./.github/actions/ghcr-login
+            - uses: $/.github/actions/ghcr-login
               with:
                   username: ${{ github.actor }}
                   token: ${{ secrets.GITHUB_TOKEN }}
@@ -484,7 +482,7 @@ jobs:
                   # ignore-error=true — best-effort cache export, see build-php.
                   cache-to: type=gha,mode=max,scope=nginx-${{ matrix.platform.arch }},ignore-error=true
 
-            - uses: ./.github/actions/upload-digest
+            - uses: $/.github/actions/upload-digest
               with:
                   digest: ${{ steps.build.outputs.digest }}
                   name: digest-nginx-${{ matrix.platform.arch }}
@@ -501,7 +499,7 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - uses: ./.github/actions/ghcr-login
+            - uses: $/.github/actions/ghcr-login
               with:
                   username: ${{ github.actor }}
                   token: ${{ secrets.GITHUB_TOKEN }}
@@ -539,15 +537,14 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                # Platform matrix, see build-php for the shape and the
-                # manifest-* per-arch coupling.
+                # Platform matrix, see build-php for the shape.
                 platform: ${{ fromJson(needs.matrix.outputs.platforms) }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
             - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-            - uses: ./.github/actions/ghcr-login
+            - uses: $/.github/actions/ghcr-login
               with:
                   username: ${{ github.actor }}
                   token: ${{ secrets.GITHUB_TOKEN }}
@@ -578,7 +575,7 @@ jobs:
                   # ignore-error=true: best-effort cache export, see build-php.
                   cache-to: type=gha,mode=max,scope=module-base-${{ matrix.platform.arch }},ignore-error=true
 
-            - uses: ./.github/actions/upload-digest
+            - uses: $/.github/actions/upload-digest
               with:
                   digest: ${{ steps.build.outputs.digest }}
                   name: digest-module-base-${{ matrix.platform.arch }}
@@ -595,7 +592,7 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - uses: ./.github/actions/ghcr-login
+            - uses: $/.github/actions/ghcr-login
               with:
                   username: ${{ github.actor }}
                   token: ${{ secrets.GITHUB_TOKEN }}
@@ -719,15 +716,12 @@ jobs:
                 edition: [core, full]
                 entry: ${{ fromJson(needs.matrix.outputs.php_entries) }}
         steps:
-            # `actions/checkout` is solely so the local composite action
-            # `./.github/actions/ghcr-login` resolves; nothing else reads repo
-            # content. Do NOT remove it thinking it is unused.
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
             # docker login → the scanner reads the registry credentials from
             # the docker config to pull the (possibly private) GHCR image.
-            - uses: ./.github/actions/ghcr-login
+            - uses: $/.github/actions/ghcr-login
               with:
                   username: ${{ github.actor }}
                   token: ${{ secrets.GITHUB_TOKEN }}
@@ -735,7 +729,7 @@ jobs:
             # Resolve the fully-qualified image ref. Every matrix value reaches
             # the shell via `env:` (not GHA template interpolation) and is
             # regex-validated before use — same env+regex hardening contract as
-            # the manifest-* `Compute tag args` steps.
+            # the manifest jobs.
             - name: Resolve image ref
               id: ref
               env:
@@ -807,13 +801,10 @@ jobs:
             contents: read
             packages: read
         steps:
-            # `actions/checkout` is solely so the local composite action
-            # `./.github/actions/ghcr-login` resolves. Nothing else reads repo
-            # content. Do NOT remove it thinking it is unused.
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - uses: ./.github/actions/ghcr-login
+            - uses: $/.github/actions/ghcr-login
               with:
                   username: ${{ github.actor }}
                   token: ${{ secrets.GITHUB_TOKEN }}
@@ -874,6 +865,6 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - uses: ./.github/actions/notify-on-failure
+            - uses: $/.github/actions/notify-on-failure
               with:
                   copilot-pat: ${{ secrets.COPILOT_PAT }}
