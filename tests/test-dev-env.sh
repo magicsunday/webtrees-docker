@@ -332,6 +332,12 @@ check "HTTPS is enforced" is ENFORCE_HTTPS TRUE
 check "the domain stays" is DEV_DOMAIN tree.example.org
 check "no hint about HTTPS is given" test -z "$(grep -F ENFORCE_HTTPS "$OUT")"
 
+LAYOUT="an IPv6 address"
+folder ipv6
+printf 'DEV_DOMAIN=[::1]:50010\n' >"$dir/.env"
+write
+check "the certificate names it without brackets" is SELF_SIGNED_HOST ::1
+
 LAYOUT="an own proxy in front"
 folder proxy
 printf 'COMPOSE_FILE=compose.yaml:compose.mariadb.yaml:compose.development.yaml:compose.publish.yaml\n' >"$dir/.env"

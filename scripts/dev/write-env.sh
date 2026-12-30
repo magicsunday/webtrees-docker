@@ -105,7 +105,10 @@ else
         add ENFORCE_HTTPS FALSE
     else
         add ENFORCE_HTTPS TRUE
-        add SELF_SIGNED_HOST "${domain%:*}"
+        host=${domain%:*}
+        # A certificate names an IPv6 address without the brackets of the URL.
+        [[ "$domain" != \[* ]] || { host=${domain#\[}; host=${host%%]*}; }
+        add SELF_SIGNED_HOST "$host"
     fi
 fi
 
