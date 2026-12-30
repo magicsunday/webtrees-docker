@@ -15,7 +15,7 @@ The installer picks the first two by itself, and the third with a line `TRAEFIK_
 
 nginx of webtrees listens on port `28443` with a certificate for the address in `SELF_SIGNED_HOST`. It is made at the first start, lies in a volume and is renewed before it ends. A browser warns at the first visit, because no authority signed the certificate. Confirm the exception, then the browser remembers it.
 
-When the computer gets another address, write it into `SELF_SIGNED_HOST` in `.env` and run `docker compose up -d --wait`. webtrees makes a new certificate, and the browser asks once more.
+When the computer gets another address, write it into `SELF_SIGNED_HOST` in `.env`, also into a line `WEBTREES_BASE_URL` if there is one, and run `docker compose up -d --wait`. webtrees makes a new certificate, and the browser asks once more.
 
 ## Own domain
 
