@@ -382,6 +382,8 @@ test_self_signed() {
     expect "TLS: a host that is no name is named" "SELF_SIGNED_HOST takes" "$refusal"
     expect "TLS: and it stops the start" "status 1" "status $status"
 
+    # A listener of an earlier start, which the empty value has to take away.
+    docker rm -f "$(start_tls "$volume" nas.lan)" >/dev/null
     container=$(start_tls "$volume" "")
     expect "TLS: without a host nothing listens on 443" 000 "$(ask_tls "$container")"
     docker rm -f "$container" >/dev/null
