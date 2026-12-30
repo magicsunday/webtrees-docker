@@ -1365,6 +1365,7 @@ sleep "${COMPOSER_SLEEP:-0}"
 rm -rf "$package"
 [ "${COMPOSER_BLOCKS:-0}" != 1 ] || { : >"$package"; exit "${COMPOSER_RC:-0}"; }
 [ "${COMPOSER_GONE:-0}" = 1 ] || mkdir -p "$package/data"
+[ -z "${COMPOSER_SHIPS:-}" ] || for file in $COMPOSER_SHIPS; do echo shipped >"$package/data/$file"; done
 exit "${COMPOSER_RC:-0}"'
 reset_stubs
 stub composer "$install_stub"
@@ -1492,6 +1493,17 @@ run_test \
     "seed_locked_install && cd '$install_sandbox' && COMPOSER_LOG=composer.log ./scripts/build/install-application.sh && test \"\$(cat app/composer.json)\" = 'new manifest' && grep -qxF 'install -d $install_sandbox/app --no-ansi --no-interaction' composer.log" \
     0
 rm "$install_sandbox/app/composer.lock"
+
+# The media mount of the development setup creates data/ before composer has
+# installed the package, so the parked directory lacks the files of webtrees.
+run_test \
+    "composer-install.sh: the files of the package reach a data directory that lacks them" \
+    "rm -rf '$install_sandbox/app/vendor' '$install_sandbox/app/webtrees-data.kept' && mkdir -p '$install_sandbox/$install_data/media' && cd '$install_sandbox' && APP_DIR=\"\$PWD/app\" COMPOSER_SHIPS='.htaccess index.php' ./scripts/build/composer-install.sh && test -f $install_data/.htaccess && test -f $install_data/index.php && test -d $install_data/media" \
+    0
+run_test \
+    "composer-install.sh: a file of the data directory wins over the one of the package" \
+    "seed_install_data && cd '$install_sandbox' && echo own >$install_data/index.php && APP_DIR=\"\$PWD/app\" COMPOSER_SHIPS=index.php ./scripts/build/composer-install.sh && grep -qx own $install_data/index.php" \
+    0
 
 for composer_script in composer-install.sh composer-update.sh; do
     composer_subcommand=${composer_script#composer-}
