@@ -291,16 +291,7 @@ make update-languages
 docker compose restart phpfpm nginx
 ```
 
-webtrees 2.2 loads the module from `app/vendor/`. For webtrees 2.1 an
-installer plugin, which the module has to require, moves it to
-`modules_v4`. For that line also note:
-
-- webtrees does not see the module while `compose.modules.yaml` is part of
-  `COMPOSE_FILE`, because that overlay puts `modules/` in the place of
-  `modules_v4`. Remove the overlay from `.env`, run `make up` and copy the
-  modules that you still need from `modules/` to `modules_v4`.
-- The module can be missing after a run that replaced webtrees. Run
-  `make composer-install` again to bring it back.
+webtrees loads the module from `app/vendor/`. A module may require the installer plugin of older setups, which Composer installs but does not run.
 
 If the module needs newer versions of packages that are already
 installed, add `--with-all-dependencies` to the `composer require`

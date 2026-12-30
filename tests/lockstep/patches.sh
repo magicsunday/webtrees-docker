@@ -36,7 +36,7 @@ mv "$worktree/setup/composer-core-2.1.json.new" "$worktree/setup/composer-core-2
 assert_lockstep_fails \
     "ci-composer-patches-lockstep: plugin setting only in full flagged" \
     "ci-composer-patches-lockstep" \
-    'divergent config["allow-plugins"]'
+    'diverges from the manifest baseline'
 restore_worktree
 
 # Drift: composer-core-2.1.json gets an unexpected description.

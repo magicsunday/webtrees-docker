@@ -42,8 +42,7 @@ these keys:
 * `name`, `description` — core vs full
 * `require["fisharebest/webtrees"]` — `~2.1.0` vs `~2.2.7`, the first 2.2 release that contains the census check
 * `require["magicsunday/webtrees-*"]` — full carries chart deps, core does not
-* `config.allow-plugins["magicsunday/webtrees-module-installer-plugin"]`: 2.1 enables the installer-plugin (legacy module-wiring path), and 2.2 disables it (the development install loads modules through VendorModuleService, the image from `bundled_modules/`)
-* `extra.patches`: only 2.2 carries the VendorModuleService and the family member entries, and only 2.1 carries the census class entry. The entry for own modules names the patch file of its line
+* `extra.patches`: only 2.2 carries the family member entry, and only 2.1 carries the census class entry. The entry for own modules names the patch file of its line
 
 Every other key (authors, license, type, sort-packages, preferred-install, …)
 MUST match byte-identically across all four manifests.

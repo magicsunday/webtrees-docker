@@ -296,7 +296,7 @@ index 0000000000..f4270b52a8a55fb4201b11f63f5b5bc63ef5f608
 +    }
 +}
 diff --git a/app/Services/ModuleService.php b/app/Services/ModuleService.php
-index fb4205b042..a7312d133e 100644
+index fb4205b..1954d1a 100644
 --- a/app/Services/ModuleService.php
 +++ b/app/Services/ModuleService.php
 @@ -257,6 +257,7 @@ use Fisharebest\Webtrees\Module\WelcomeBlockModule;
@@ -315,8 +315,8 @@ index fb4205b042..a7312d133e 100644
                  ->map(static function (ModuleInterface $module) use ($module_info): ModuleInterface {
                      $info = $module_info->get($module->name());
  
-@@ -713,6 +715,16 @@ class ModuleService
-             ->mapWithKeys(static fn (ModuleCustomInterface $module): array => [$module->name() => $module]);
+@@ -674,6 +676,16 @@ class ModuleService
+             });
      }
  
 +    /**
@@ -330,5 +330,5 @@ index fb4205b042..a7312d133e 100644
 +    }
 +
      /**
-      * Load a custom module in a static scope, to prevent it from modifying local or object variables.
-      */
+      * All custom modules in the system.  Custom modules are defined in modules_v4/
+      *
