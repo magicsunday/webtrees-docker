@@ -5,11 +5,11 @@
 # detects that `dev/php_digests.lock` is stale (a `php:X.Y-fpm-alpine`
 # tag moved to a new digest, or a freshly-tracked minor needs a
 # baseline seed). The probe writes the new lockfile to
-# `/tmp/new_digests`; this script commits it on a content-addressed
-# branch through the GraphQL API so that GitHub signs the commit, opens
-# a PR against `main`, dispatches the full-matrix build
-# (digest-movement case only), and enables auto-merge (squash) so a
-# green CI flips the bump in.
+# `$NEW_DIGESTS`, by default /tmp/new_digests. This script commits it on a content-addressed
+# branch through the GraphQL API so that GitHub signs the commit. For a
+# moved digest it builds and publishes the images from that branch. Then it
+# opens a PR against `main` and enables auto-merge (squash), after a failed
+# build no auto-merge.
 #
 # Replaces a direct `git push HEAD:main`, which `main`'s branch
 # protection rejects now that `ci-test aggregate` is a required status
@@ -39,9 +39,8 @@
 #                       check.
 #
 # Optional env vars:
-#   HAS_CHANGES   "true"  → a tracked minor's digest moved; dispatch a
-#                           full-matrix rebuild before enabling
-#                           auto-merge.
+#   HAS_CHANGES   "true"  → a tracked minor's digest moved; build the
+#                           whole matrix before the PR and auto-merge.
 #                 other   → a new-minor baseline seed; land the
 #                           lockfile but do NOT dispatch a rebuild (the
 #                           minor-bump issue gates the human review).
@@ -50,9 +49,9 @@
 #   0  Bump landed via PR + auto-merge, OR a no-op skip (an open
 #      auto-bump PR already exists, the branch already carries PR
 #      history, or the lockfile is already canonical).
-#   1  Hard failure (missing env, gh/git broken, dispatch failed, or
-#      auto-merge could not be enabled). notify-on-failure picks up
-#      the alarm.
+#   1  Hard failure (missing env, gh/git broken, the build did not succeed,
+#      or auto-merge could not be enabled). After a failed build the PR is
+#      open without auto-merge. notify-on-failure picks up the alarm.
 
 set -euo pipefail
 
@@ -65,11 +64,12 @@ source "$(dirname "$0")/../lib/auto-bump-lib.sh"
 
 HAS_CHANGES="${HAS_CHANGES:-false}"
 
-# The probe step is the sole producer of /tmp/new_digests; without it
+# The probe step is the sole producer of the digest file. Without it
 # there is nothing to land. Fail loud rather than committing a stale
 # or empty lockfile.
-[ -f /tmp/new_digests ] || {
-    echo "::error::/tmp/new_digests not found — the probe step must run before this script"
+new_digests=${NEW_DIGESTS:-/tmp/new_digests}
+[ -f "$new_digests" ] || {
+    echo "::error::$new_digests not found — the probe step must run before this script"
     exit 1
 }
 
@@ -82,7 +82,7 @@ auto_bump_current_main_guard
 # same pending digests reuses the same branch (idempotent), while a
 # newer digest set opens a distinct branch and a previously-merged
 # branch never blocks it.
-digest_hash=$(sha256sum /tmp/new_digests | cut -c1-12)
+digest_hash=$(sha256sum "$new_digests" | cut -c1-12)
 branch="auto-bump/php-digests-${digest_hash}"
 
 # Preserve any branch that already carries PR history; only a true
@@ -93,7 +93,7 @@ branch="auto-bump/php-digests-${digest_hash}"
 auto_bump_orphan_branch_guard "$branch" "$push_remote"
 
 git checkout -b "$branch"
-mv /tmp/new_digests dev/php_digests.lock
+mv "$new_digests" dev/php_digests.lock
 git add dev/php_digests.lock
 
 # Defensive: lockfile_dirty gated this script, but if main drifted to
@@ -111,42 +111,26 @@ else
 fi
 auto_bump_signed_commit "$branch" "$push_remote" "$commit_msg"
 
+# Only a moved digest needs a build. The seed of a new minor is reviewed
+# through its bump issue.
+build_result=success
 pr_body="Automated PHP-digest lockfile bump opened by \`check-php.yml\`. "
 if [ "$HAS_CHANGES" = "true" ]; then
-    pr_body="${pr_body}A tracked \`php:X.Y-fpm-alpine\` tag moved to a new digest; the full-matrix build has been dispatched against this branch and auto-merge (squash) is enabled so a green CI ships the rebuilt images."
+    auto_bump_build "$branch"
+    pr_body="${pr_body}A tracked \`php:X.Y-fpm-alpine\` tag moved to a new digest. ${build_status}"
+    [ "$build_result" != "success" ] || pr_body="${pr_body} Auto-merge (squash) is requested, so the pull request merges when the CI is green."
 else
-    pr_body="${pr_body}A freshly-tracked PHP minor needed a baseline digest seed. No rebuild is dispatched — the minor-bump issue gates the human review. Auto-merge (squash) is enabled so the seed lands once CI is green."
+    echo "Seed mode: skipping build dispatch (the new-minor seed is gated by its bump issue)"
+    pr_body="${pr_body}A freshly-tracked PHP minor needed a baseline digest seed. No rebuild is dispatched, the minor-bump issue gates the human review. Auto-merge (squash) is enabled so the seed lands once CI is green."
 fi
 
 pr_url=$(auto_bump_create_pr "$branch" "$push_remote" "$commit_msg" "$pr_body")
 echo "Opened PR: $pr_url"
 
-# Dispatch the full-matrix rebuild BEFORE enabling auto-merge so the
-# build run captures a valid `--ref` SHA before a fast CI-pass +
-# auto-merge could delete the branch. Only on actual digest movement;
-# a new-minor seed must go through the issue-only review path.
-dispatch_failed=""
-if [ "$HAS_CHANGES" = "true" ]; then
-    if ! gh workflow run build.yml --ref "$branch"; then
-        dispatch_failed=1
-        echo "::warning::build.yml dispatch failed; auto-merge will stay off"
-    fi
-else
-    echo "Seed mode: skipping build dispatch (the new-minor seed is gated by its bump issue)"
-fi
-
-# A merged-but-never-built lockfile is a permanent registry hole: the
-# next cron sees the digest as the new baseline and never re-dispatches
-# the rebuild. So if the dispatch failed, leave auto-merge OFF and exit
-# non-zero — the PR stays open for human triage and notify-on-failure
-# fires.
-if [ -n "$dispatch_failed" ]; then
-    echo "::error::build.yml dispatch failed for the digest rebuild; PR ${pr_url} left open for human triage — re-run: gh workflow run build.yml --ref ${branch}"
+if [ "$build_result" != "success" ]; then
+    echo "::error::build.yml for $branch ended with '${build_result}', auto-merge stays off for $pr_url" >&2
     exit 1
 fi
 
-if ! gh pr merge --auto --squash "$pr_url"; then
-    echo "::error::gh pr merge --auto could not be enabled on ${pr_url}; merge manually after CI is green"
-    exit 1
-fi
+auto_bump_enable_merge "$pr_url" || exit 1
 echo "Auto-merge (squash) enabled on ${pr_url}; a green CI will flip the lockfile bump into main."

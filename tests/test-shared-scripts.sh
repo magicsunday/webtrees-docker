@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Failure-path tests for the workflow-shared scripts under
-# `scripts/`, for the parallel runner `tests/lib/run-parallel.sh` and for the
-# image clean-up of `tests/test-entrypoint.sh`.
+# `scripts/` and for the parallel runner `tests/lib/run-parallel.sh`.
 # Mocks the external commands via a PATH-shimmed stub directory so
 # each path can be exercised in isolation. Runs locally via `make ci-shared-scripts-
 # tests` and from `ci-test`.
@@ -80,91 +79,110 @@ run_test() {
 # scripts/workflow/check-docker-hub-minor.sh
 # ──────────────────────────────────────────────────────────────────────
 
-# Successful path with single tag matching the pin
-reset_stubs
-stub curl 'echo "{\"results\":[{\"name\":\"3.23\"}],\"next\":null}"'
-run_test \
-    "check-docker-hub-minor: happy path emits sorted available list" \
-    "REPO_NAME=alpine NAME_FILTER=3. REGEX='^[0-9]+\\.[0-9]+\$' PINNED_MINOR=3.23 ./scripts/workflow/check-docker-hub-minor.sh" \
-    0 "3.23"
+# curl as the registry answers it: a token, then the whole tag list of
+# the repository. $1 is the repository, $2 the JSON value of `tags`, $3
+# a header line of the tag list answer.
+registry_stub() {
+    stub curl "
+headers=''
+case \"\$*\" in
+    *'Authorization: Bearer stub-token'*) authorized=yes ;;
+    *) authorized=no ;;
+esac
+while [ \$# -gt 1 ]; do
+    [ \"\$1\" = '-D' ] && headers=\$2
+    shift
+done
+case \"\$1\" in
+    'https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/$1:pull')
+        echo '{\"token\":\"stub-token\"}' ;;
+    'https://registry-1.docker.io/v2/library/$1/tags/list')
+        [ \"\$authorized\" = yes ] || exit 22
+        printf '%s\r\n' 'HTTP/2 200' '${3:-content-type: application/json}' > \"\$headers\"
+        echo '{\"name\":\"library/$1\",\"tags\":$2}' ;;
+    *) exit 22 ;;
+esac
+"
+}
 
-# Pin not in listing — strict mode hard-fails
+alpine_check="REPO_NAME=alpine REGEX='^[0-9]+\\.[0-9]+\$' PINNED_MINOR=3.23 ./scripts/workflow/check-docker-hub-minor.sh"
+php_check="REPO_NAME=php REGEX='^[0-9]+\\.[0-9]+-fpm-alpine\$' STRIP_SUFFIX='-fpm-alpine\$' ALLOW_MISSING_PIN=1 PINNED_MINOR=8.6 ./scripts/workflow/check-docker-hub-minor.sh"
+
 reset_stubs
-stub curl 'echo "{\"results\":[{\"name\":\"3.20\"}],\"next\":null}"'
+registry_stub alpine '["latest","3.23.1","3.24","3.23"]'
+run_test \
+    "check-docker-hub-minor: the minors of the tag list are printed in version order" \
+    "[ \"\$($alpine_check | tr '\n' ' ')\" = '3.23 3.24 ' ]" \
+    0
+
+reset_stubs
+registry_stub alpine '["3.20"]'
 run_test \
     "check-docker-hub-minor: pin missing from listing → ::error:: + exit 1" \
-    "REPO_NAME=alpine NAME_FILTER=3. REGEX='^[0-9]+\\.[0-9]+\$' PINNED_MINOR=3.23 ./scripts/workflow/check-docker-hub-minor.sh" \
+    "$alpine_check" \
     1 "::error::Pinned alpine minor 3.23 not found"
 
-# Pin not in listing — ALLOW_MISSING_PIN downgrades to notice
 reset_stubs
-stub curl 'echo "{\"results\":[{\"name\":\"8.4-fpm-alpine\"}],\"next\":null}"'
+registry_stub php '["8.4-fpm-alpine"]'
 run_test \
     "check-docker-hub-minor: ALLOW_MISSING_PIN=1 downgrades self-test to ::notice::" \
-    "REPO_NAME=php NAME_FILTER=-fpm-alpine REGEX='^[0-9]+\\.[0-9]+-fpm-alpine\$' STRIP_SUFFIX='-fpm-alpine\$' ALLOW_MISSING_PIN=1 PINNED_MINOR=8.6 ./scripts/workflow/check-docker-hub-minor.sh" \
+    "$php_check" \
     0 "::notice::Pinned php minor 8.6 not yet"
 
-# curl transient failure → ::warning:: + exit 0 (cron self-heals)
 reset_stubs
 stub curl 'exit 22'
 run_test \
-    "check-docker-hub-minor: curl failure → ::warning:: + exit 0" \
-    "REPO_NAME=alpine NAME_FILTER=3. REGEX='^[0-9]+\\.[0-9]+\$' PINNED_MINOR=3.23 ./scripts/workflow/check-docker-hub-minor.sh" \
-    0 "::warning::Docker Hub tag fetch failed"
+    "check-docker-hub-minor: no token → ::error:: + exit 1" \
+    "$alpine_check" \
+    1 "::error::No pull token for library/alpine"
 
-# EVEN_MINORS_ONLY drops odd-minor pin → self-test fails
 reset_stubs
-stub curl 'echo "{\"results\":[{\"name\":\"1.27-alpine\"},{\"name\":\"1.30-alpine\"}],\"next\":null}"'
+stub curl 'echo "{}"'
+run_test \
+    "check-docker-hub-minor: token answer without a token → ::error:: + exit 1" \
+    "$alpine_check" \
+    1 "::error::No pull token for library/alpine"
+
+reset_stubs
+stub curl 'case "$*" in *auth.docker.io*) echo "{\"token\":\"stub-token\"}" ;; *) exit 22 ;; esac'
+run_test \
+    "check-docker-hub-minor: tag list refused (status 403) → ::error:: + exit 1" \
+    "$alpine_check" \
+    1 "::error::The tag list of library/alpine could not be read"
+
+reset_stubs
+registry_stub alpine '["3.23"]' 'link: </v2/library/alpine/tags/list?n=100&last=3.23>; rel="next"'
+run_test \
+    "check-docker-hub-minor: tag list with a further page → ::error:: + exit 1" \
+    "$alpine_check" \
+    1 "::error::The tag list of library/alpine is incomplete"
+
+reset_stubs
+registry_stub nginx '["1.27-alpine","1.30-alpine"]'
 run_test \
     "check-docker-hub-minor: EVEN_MINORS_ONLY drops odd pin → self-test fails" \
-    "REPO_NAME=nginx NAME_FILTER=alpine REGEX='^1\\.[0-9]+-alpine\$' STRIP_SUFFIX='-alpine\$' EVEN_MINORS_ONLY=1 PINNED_MINOR=1.27 ./scripts/workflow/check-docker-hub-minor.sh" \
+    "REPO_NAME=nginx REGEX='^1\\.[0-9]+-alpine\$' STRIP_SUFFIX='-alpine\$' EVEN_MINORS_ONLY=1 PINNED_MINOR=1.27 ./scripts/workflow/check-docker-hub-minor.sh" \
     1 "::error::Pinned nginx minor 1.27 not found"
 
-# Missing required env var bails out via `:?` guard
 reset_stubs
 run_test \
     "check-docker-hub-minor: missing REPO_NAME → bail with :? guard" \
-    "unset REPO_NAME; NAME_FILTER=3. REGEX='^[0-9]+\\.[0-9]+\$' PINNED_MINOR=3.23 ./scripts/workflow/check-docker-hub-minor.sh" \
+    "unset REPO_NAME; REGEX='^[0-9]+\\.[0-9]+\$' PINNED_MINOR=3.23 ./scripts/workflow/check-docker-hub-minor.sh" \
     1 "REPO_NAME"
 
-# Jq tolerance: results-null doesn't crash mid-loop
 reset_stubs
-stub curl 'echo "{\"results\":null,\"next\":null}"'
+registry_stub alpine 'null'
 run_test \
-    'check-docker-hub-minor: .results=null tolerated by jq // empty guard' \
-    "REPO_NAME=alpine NAME_FILTER=3. REGEX='^[0-9]+\\.[0-9]+\$' PINNED_MINOR=3.23 ./scripts/workflow/check-docker-hub-minor.sh" \
+    'check-docker-hub-minor: tags=null ends in the self-test' \
+    "$alpine_check" \
     1 "::error::Pinned alpine minor 3.23 not found"
 
-# ALLOW_MISSING_PIN with EMPTY listing (filter regression) MUST still
-# strict-fail — pin missing from a non-empty listing is the only
-# legitimate "leading-pin" case.
 reset_stubs
-stub curl 'echo "{\"results\":[],\"next\":null}"'
+registry_stub php '[]'
 run_test \
     "check-docker-hub-minor: ALLOW_MISSING_PIN does NOT mask empty-listing filter regression" \
-    "REPO_NAME=php NAME_FILTER=-fpm-alpine REGEX='^[0-9]+\\.[0-9]+-fpm-alpine\$' STRIP_SUFFIX='-fpm-alpine\$' ALLOW_MISSING_PIN=1 PINNED_MINOR=8.6 ./scripts/workflow/check-docker-hub-minor.sh" \
+    "$php_check" \
     1 "::error::Pinned php minor 8.6 not found"
-
-# Pagination: curl returns page1 with `next` URL, page2 closes. A
-# state file tracks invocation count so the same `curl` stub binary
-# can return different bodies per call.
-reset_stubs
-counter_file=$(mktemp /tmp/wt-pagination.XXXXXX)
-echo 0 > "$counter_file"
-stub curl "
-count=\$(cat $counter_file)
-echo \$((count + 1)) > $counter_file
-if [ \"\$count\" = '0' ]; then
-    echo '{\"results\":[{\"name\":\"3.22\"}],\"next\":\"https://hub.docker.com/page2\"}'
-else
-    echo '{\"results\":[{\"name\":\"3.23\"}],\"next\":null}'
-fi
-"
-run_test \
-    "check-docker-hub-minor: pagination follows .next URL until null" \
-    "REPO_NAME=alpine NAME_FILTER=3. REGEX='^[0-9]+\\.[0-9]+\$' PINNED_MINOR=3.23 ./scripts/workflow/check-docker-hub-minor.sh" \
-    0 "3.22"
-rm -f "$counter_file"
 
 # ──────────────────────────────────────────────────────────────────────
 # scripts/workflow/file-bump-issue.sh
@@ -221,6 +239,9 @@ probe_dir=$(mktemp -d /tmp/wt-probe-php.XXXXXX)
 trap 'rm -rf "$stub_dir" "$probe_dir"' EXIT
 mkdir -p "$probe_dir/dev" "$probe_dir/scripts/workflow"
 cp "$repo_root/scripts/workflow/probe-php-digests.sh" "$probe_dir/scripts/workflow/"
+# The scripts keep the digests here, so that two runs on one host do not
+# disturb each other.
+export NEW_DIGESTS="$probe_dir/new_digests"
 
 probe_setup() {
     local versions_json=$1 digests_lock=$2
@@ -279,26 +300,17 @@ run_test \
 # ──────────────────────────────────────────────────────────────────────
 # scripts/workflow/batch-bump-webtrees-versions.sh
 #
-# Covers the env guards, the order of build, pull request and auto-merge and
-# the failures of these steps. The guards of scripts/lib/auto-bump-lib.sh
+# Covers the env guards, the choice of the releases, the order of build, pull
+# request and auto-merge and the failures of these steps. The guards of scripts/lib/auto-bump-lib.sh
 # have their own tests below. tests/lockstep/webtrees-bump.sh covers the
 # files that the bump changes.
 # ──────────────────────────────────────────────────────────────────────
 
-# Missing NEW_VERSION bails out
-reset_stubs
-run_test \
-    "batch-bump-webtrees-versions: missing NEW_VERSION → bail with :? guard" \
-    "unset NEW_VERSION; GH_TOKEN=stub ./scripts/workflow/batch-bump-webtrees-versions.sh" \
-    1 "NEW_VERSION"
-
-# Missing GH_TOKEN bails out (NEW_VERSION must be set first or the
-# earlier :? guard fires; explicit unset of GH_TOKEN inside the
-# subshell)
+# Missing GH_TOKEN bails out
 reset_stubs
 run_test \
     "batch-bump-webtrees-versions: missing GH_TOKEN → bail with :? guard" \
-    "(unset GH_TOKEN; NEW_VERSION=2.2.7 ./scripts/workflow/batch-bump-webtrees-versions.sh)" \
+    "(unset GH_TOKEN; ./scripts/workflow/batch-bump-webtrees-versions.sh)" \
     1 "GH_TOKEN"
 
 # Missing AUTO_BUMP_SIGNOFF bails out, so a bump pull request that the DCO
@@ -306,7 +318,7 @@ run_test \
 reset_stubs
 run_test \
     "batch-bump-webtrees-versions: missing AUTO_BUMP_SIGNOFF → bail with :? guard" \
-    "(unset AUTO_BUMP_SIGNOFF; NEW_VERSION=2.2.7 GH_TOKEN=stub GITHUB_REPOSITORY=o/r ./scripts/workflow/batch-bump-webtrees-versions.sh)" \
+    "(unset AUTO_BUMP_SIGNOFF; GH_TOKEN=stub GITHUB_REPOSITORY=o/r ./scripts/workflow/batch-bump-webtrees-versions.sh)" \
     1 "AUTO_BUMP_SIGNOFF"
 
 # A git stub that fakes "branch does not exist on origin" (ls-remote
@@ -332,16 +344,12 @@ trap 'rm -rf "$stub_dir" "$probe_dir" "$batch_dir"' EXIT
 
 batch_setup() {
     reset_stubs
-    mkdir -p "$batch_dir/dev" "$batch_dir/scripts/workflow" "$batch_dir/templates/portainer"
+    mkdir -p "$batch_dir/dev" "$batch_dir/scripts/workflow"
     cp -R "$repo_root/scripts/lib" "$batch_dir/scripts/"
     cp "$repo_root/scripts/rewrite-readme-badges.py" "$batch_dir/scripts/"
     cp "$repo_root/scripts/workflow/batch-bump-webtrees-versions.sh" \
         "$repo_root/scripts/workflow/file-bump-issue.sh" "$batch_dir/scripts/workflow/"
     cp "$repo_root/README.md" "$batch_dir/"
-    # Its output comes from foreign packages, so it must not see the token.
-    # shellcheck disable=SC2016
-    printf '#!/bin/sh\n[ -z "${GH_TOKEN:-}" ]\n' > "$batch_dir/scripts/render-portainer-templates.sh"
-    chmod +x "$batch_dir/scripts/render-portainer-templates.sh"
     printf 'WEBTREES_VERSION=2.2.6\n' > "$batch_dir/.env.dist"
     printf 'ARG WEBTREES_VERSION=2.2.6\n' > "$batch_dir/Dockerfile"
     printf '[\n    {"webtrees": "2.2.6", "php": "8.5", "tags": ["latest", "2.2", "2"]},\n    {"webtrees": "2.1.27", "php": "8.4", "tags": ["2.1"]}\n]\n' \
@@ -353,9 +361,13 @@ batch_setup() {
     # The answers go through the filter of the call, and a failed call prints
     # its error body, as gh does. The run has no conclusion at the first
     # query. RUN_RESULT is the one after it, null is a run that never ends.
+    # RELEASES are the tags of the upstream releases.
     # shellcheck disable=SC2016
     stub gh 'echo "gh $*" >> "$STUB_LOG"
 case "$*" in
+  "api repos/fisharebest/webtrees/releases"*)
+      [ "${RELEASES_RC:-0}" = 0 ] || { echo "{\"message\":\"Not Found\"}"; exit 1; }
+      [ -z "${RELEASES-2.2.8 2.1.27}" ] || printf "%s\n" ${RELEASES-2.2.8 2.1.27} ;;
   "api graphql"*) cat >/dev/null ;;
   "api --method POST --header X-GitHub-Api-Version: 2026-03-10 repos/o/r/actions/workflows/build.yml/dispatches "*)
       [ "${DISPATCH_RC:-0}" = 0 ] || { echo "{\"message\":\"Not Found\"}"; exit 1; }
@@ -377,7 +389,7 @@ case "$*" in
 esac'
 }
 
-batch_run="cd $batch_dir && STUB_LOG=$batch_dir/gh.log STUB_STAGED=dev/versions.json NEW_VERSION=2.2.8 GH_TOKEN=stub GITHUB_REPOSITORY=o/r ./scripts/workflow/batch-bump-webtrees-versions.sh"
+batch_run="cd $batch_dir && STUB_LOG=$batch_dir/gh.log STUB_STAGED=dev/versions.json GH_TOKEN=stub GITHUB_REPOSITORY=o/r ./scripts/workflow/batch-bump-webtrees-versions.sh"
 # Names the calls that change something on GitHub, in their order.
 batch_calls="sed -n -E 's/^gh api graphql.*/commit/p; s/^gh api .*dispatches --raw-field (ref=[^ ]*).*/build \1/p; s/^gh (pr create|pr merge|issue create).*/\1/p; s/^(git push).* (--delete .*)/\1 \2/p' $batch_dir/gh.log | tr '\n' '|'"
 
@@ -388,18 +400,69 @@ run_test \
     "($batch_run) >/dev/null && printf 'calls:' && $batch_calls" \
     0 "calls:commit|build ref=auto-bump/webtrees-2.2.8|pr create|pr merge|issue create|"
 run_test \
+    "batch-bump-webtrees-versions: the merge is requested with --auto and --squash" \
+    "grep -cF 'gh pr merge --auto --squash ' $batch_dir/gh.log" \
+    0 "1"
+run_test \
     "batch-bump-webtrees-versions: asks again until the run has a conclusion" \
     "grep -cE '^(gh api repos/o/r/actions/runs/77 |sleep )' $batch_dir/gh.log" \
     0 "3"
 run_test \
-    "batch-bump-webtrees-versions: the release replaces the one with latest, other lines stay" \
-    "jq -c 'map([.webtrees, .tags])' $batch_dir/dev/versions.json" \
-    0 '[["2.2.8",["latest","2.2","2"]],["2.1.27",["2.1"]]]'
-run_test \
     "batch-bump-webtrees-versions: pull request and issue name the run" \
     "grep -cF 'published by this run: https://github.com/o/r/actions/runs/77.' $batch_dir/gh.log" \
     0 "2"
+run_test \
+    "batch-bump-webtrees-versions: a release of the newest line leaves the older line" \
+    "jq -c 'map([.webtrees, .tags])' $batch_dir/dev/versions.json" \
+    0 '[["2.2.8",["latest","2.2","2"]],["2.1.27",["2.1"]]]'
+run_test \
+    "batch-bump-webtrees-versions: a release of the newest line moves the defaults" \
+    "cat $batch_dir/.env.dist $batch_dir/Dockerfile | tr '\n' '|'" \
+    0 "WEBTREES_VERSION=2.2.8|ARG WEBTREES_VERSION=2.2.8|"
 
+# The older line carries no 'latest', so the defaults stay.
+batch_setup
+run_test \
+    "batch-bump-webtrees-versions: a release of the older line → build of its own branch" \
+    "export RELEASES='2.2.6 2.1.28 2.1.27'; ($batch_run) >/dev/null && printf 'calls:' && $batch_calls" \
+    0 "calls:commit|build ref=auto-bump/webtrees-2.1.28|pr create|pr merge|issue create|"
+run_test \
+    "batch-bump-webtrees-versions: a release of the older line moves only that line" \
+    "jq -c 'map([.webtrees, .tags])' $batch_dir/dev/versions.json && cat $batch_dir/.env.dist $batch_dir/Dockerfile | tr '\n' '|'" \
+    0 '[["2.2.6",["latest","2.2","2"]],["2.1.28",["2.1"]]]
+WEBTREES_VERSION=2.2.6|ARG WEBTREES_VERSION=2.2.6|'
+
+# The list of upstream is not sorted by version.
+batch_setup
+run_test \
+    "batch-bump-webtrees-versions: releases of both lines → one commit and one build" \
+    "export RELEASES='2.2.10 2.1.28 2.2.9 2.1.27'; ($batch_run) >/dev/null && printf 'calls:' && $batch_calls" \
+    0 "calls:commit|build ref=auto-bump/webtrees-2.1.28-2.2.10|pr create|pr merge|issue create|"
+run_test \
+    "batch-bump-webtrees-versions: releases of both lines move each line to its newest" \
+    "jq -c 'map(.webtrees)' $batch_dir/dev/versions.json" \
+    0 '["2.2.10","2.1.28"]'
+run_test \
+    "batch-bump-webtrees-versions: releases of both lines are named in the title" \
+    "grep -cF 'pr create --title Move the images to webtrees 2.1.28 and 2.2.10 ' $batch_dir/gh.log" \
+    0 "1"
+
+# A tag of another shape is no release of the catalog.
+for releases in "2.2.6 2.1.27 2.1.26" "v2.2.7 2.2.7-beta.1 2.2.8-rc1 2.3.0-alpha 2.2.6"; do
+    batch_setup
+    run_test \
+        "batch-bump-webtrees-versions: releases $releases → nothing to do" \
+        "export RELEASES='$releases'; ($batch_run) >/dev/null && printf 'calls:%s.' \"\$($batch_calls)\"" \
+        0 "calls:."
+done
+
+for failure in "RELEASES_RC=1|a failed query" "RELEASES=|an empty answer"; do
+    batch_setup
+    run_test \
+        "batch-bump-webtrees-versions: ${failure#*|} for the releases → ::error:: + exit 1" \
+        "export ${failure%|*}; $batch_run" \
+        1 "::error::gh api returned no releases"
+done
 batch_setup
 run_test \
     "batch-bump-webtrees-versions: a failed query does not end the wait" \
@@ -408,6 +471,29 @@ run_test \
 
 # Without the images the change must not reach main. The pull request is open
 # for the repair, and the texts name the command that starts the build.
+batch_setup
+run_test \
+    "batch-bump-webtrees-versions: a run that never ends is asked for up to the limit" \
+    "export RUN_RESULT=null; ($batch_run) >/dev/null 2>&1; grep -c '^sleep 30$' $batch_dir/gh.log" \
+    0 "90"
+
+# A file of a bump can be larger than one command argument can be.
+reset_stubs
+stub git "$git_happy_stub"
+# shellcheck disable=SC2016
+stub gh 'cat > "$STUB_PAYLOAD"'
+payload_dir=$(mktemp -d /tmp/wt-payload.XXXXXX)
+head -c 200000 /dev/zero | tr '\0' 'x' > "$payload_dir/large"
+run_test \
+    "auto-bump-lib: a file above the argument limit reaches the commit" \
+    "cd $payload_dir && STUB_STAGED=large STUB_PAYLOAD=$payload_dir/payload.json GITHUB_REPOSITORY=o/r AUTO_BUMP_SIGNOFF=x bash -c 'source $repo_root/scripts/lib/auto-bump-lib.sh; auto_bump_signed_commit b remote title' >/dev/null && jq -r '.variables.input.fileChanges.additions[0].contents | @base64d | length' $payload_dir/payload.json" \
+    0 "200000"
+run_test \
+    "auto-bump-lib: a staged file that cannot be read → no commit is sent" \
+    "rm -f $payload_dir/payload.json; cd $payload_dir && ! STUB_STAGED=missing STUB_PAYLOAD=$payload_dir/payload.json GITHUB_REPOSITORY=o/r AUTO_BUMP_SIGNOFF=x bash -c 'set -euo pipefail; source $repo_root/scripts/lib/auto-bump-lib.sh; auto_bump_signed_commit b remote title' >/dev/null 2>&1 && test ! -e $payload_dir/payload.json && echo unsent" \
+    0 "unsent"
+rm -rf "$payload_dir"
+
 for failure in 'RUN_RESULT=\"failure\"|failure' "RUN_RESULT=null|timeout" "DISPATCH_RC=1|not started"; do
     batch_setup
     run_test \
@@ -434,6 +520,18 @@ run_test \
     "$batch_calls" \
     0 "|issue create|"
 
+run_test \
+    "batch-bump-webtrees-versions: failed auto-merge → comment on the pull request" \
+    "grep -cF 'gh pr comment https://example.invalid/pr/1 ' $batch_dir/gh.log" \
+    0 "1"
+run_test \
+    "batch-bump-webtrees-versions: failed auto-merge → the issue does not announce a merge" \
+    "grep -cF 'Auto-merge could not be enabled' $batch_dir/gh.log && ! grep -F 'merges by itself' $batch_dir/gh.log | grep -qF 'Pull request: '" \
+    0 "2"
+run_test \
+    "batch-bump-webtrees-versions: failed auto-merge → the issue says to merge by hand" \
+    "grep -F 'Pull request: ' $batch_dir/gh.log | grep -cF 'merge the pull request by hand'" \
+    0 "1"
 batch_setup
 run_test \
     "batch-bump-webtrees-versions: failed gh pr create → ::error:: + exit 1" \
@@ -472,18 +570,10 @@ run_test \
     "export OPEN_PR=\$'42\t2999-01-01T00:00:00Z\tauto-bump/php-digests-abc\n'; ($batch_run) && printf 'calls:%s.' \"\$($batch_calls)\"" \
     0 "calls:."
 
-for release in v2.2.7 2.2.7-beta.1; do
-    batch_setup
-    run_test \
-        "batch-bump-webtrees-versions: release $release of another shape → ::error:: + exit 1" \
-        "${batch_run/NEW_VERSION=2.2.8/NEW_VERSION=$release}" \
-        1 "::error::upstream release '$release' does not match X.Y.Z"
-done
-
 batch_setup
 run_test \
     "batch-bump-webtrees-versions: release of a new line → ::error:: + exit 1" \
-    "${batch_run/NEW_VERSION=2.2.8/NEW_VERSION=2.3.0}" \
+    "export RELEASES='2.3.0 2.2.8'; $batch_run" \
     1 "::error::webtrees 2.3.0 starts a new line"
 
 # Without the common group a digest bump could start its build between the
@@ -492,13 +582,6 @@ run_test \
     "check-versions.yml and check-php.yml share a concurrency group" \
     "grep -hxF '    group: auto-bump' .github/workflows/check-versions.yml .github/workflows/check-php.yml | wc -l" \
     0 "2"
-
-# The installer catalog points at the other images. Its manifest moves the
-# `latest` tag, so it must not run before those images are published.
-run_test \
-    "build.yml: installer manifest waits for the images its catalog names" \
-    "awk '/^    manifest-installer:/ { job = 1 } job && /^        needs:/ { print; exit }' .github/workflows/build.yml" \
-    0 "manifest-php, manifest-php-full, manifest-nginx]"
 
 # ──────────────────────────────────────────────────────────────────────
 # tests/lib/run-parallel.sh: a failed command fails the run, whatever its
@@ -679,7 +762,7 @@ run_test \
 # ──────────────────────────────────────────────────────────────────────
 # scripts/workflow/land-php-digest-bump.sh
 #
-# Lands the probe step's `/tmp/new_digests` on `main` via a PR +
+# Lands the probe step's digest file on `main` via a PR +
 # auto-merge (squash) instead of a direct `git push HEAD:main`, which
 # branch protection's required `ci-test aggregate` check rejects
 # (GH-166/167). Tests cover the env `:?` guards, the open-PR /
@@ -687,7 +770,7 @@ run_test \
 # The orphan-delete recreate path is tested on scripts/lib/auto-bump-lib.sh.
 #
 # Happy-path tests run in a tmp working dir holding `dev/` so the
-# lockfile `mv` lands on a throwaway, and seed a `/tmp/new_digests`
+# lockfile `mv` lands on a throwaway, and seed a `new_digests`
 # the script hashes for its content-addressed branch name.
 # ──────────────────────────────────────────────────────────────────────
 
@@ -699,8 +782,10 @@ cp "$repo_root/scripts/workflow/land-php-digest-bump.sh" "$land_dir/scripts/work
 # script resolves it relative to its own dir, so the lib must travel too.
 cp "$repo_root/scripts/lib/auto-bump-lib.sh" "$land_dir/scripts/lib/" 2>/dev/null || true
 
+export NEW_DIGESTS="$land_dir/new_digests"
+
 land_setup() {
-    printf '8.4=sha256:aaa\n8.5=sha256:bbb\n' > /tmp/new_digests
+    printf '8.4=sha256:aaa\n8.5=sha256:bbb\n' > "$NEW_DIGESTS"
     printf '8.4=sha256:old\n8.5=sha256:old\n' > "$land_dir/dev/php_digests.lock"
 }
 
@@ -781,61 +866,79 @@ run_test \
     "cd $land_dir && GH_TOKEN=stub GITHUB_REPOSITORY=o/r ./scripts/workflow/land-php-digest-bump.sh" \
     1 "::error::git ls-remote failed"
 
-# Happy path, HAS_CHANGES=true: opens a PR, dispatches the full-matrix
-# build against the branch, enables auto-merge. The regression guard —
-# it must NOT push straight to main.
-reset_stubs
-land_setup
-stub git "$git_happy_stub"
-# shellcheck disable=SC2016
-stub gh 'case "$1 $2" in
-  "pr list") echo "" ;;
-  "pr create") echo "https://github.com/o/r/pull/7" ;;
-  "workflow run") echo "DISPATCHED $*" ;;
-  "pr merge") echo "MERGED $*" ;;
-  "api graphql") cat > "${STUB_PAYLOAD:-/dev/null}" ;;
-  *) ;;
+# The answers of gh for a lander run. The run of the build ends with
+# RUN_RESULT, null is a run that never ends.
+land_stubs() {
+    reset_stubs
+    land_setup
+    stub git "$git_happy_stub"
+    # shellcheck disable=SC2016
+    stub sleep ':'
+    # shellcheck disable=SC2016
+    stub gh 'echo "gh $*" >> "${STUB_LOG:-/dev/null}"
+case "$*" in
+  "api graphql"*) [ "${COMMIT_RC:-0}" = 0 ] || { cat >/dev/null; exit 1; }; cat > "${STUB_PAYLOAD:-/dev/null}" ;;
+  "api --method POST --header X-GitHub-Api-Version: 2026-03-10 repos/o/r/actions/workflows/build.yml/dispatches "*)
+      [ "${DISPATCH_RC:-0}" = 0 ] || exit 1
+      jq -rn "{workflow_run_id: 77} | ${@: -1}" ;;
+  "api repos/o/r/actions/runs/77 "*) jq -rn "{conclusion: ${RUN_RESULT-\"success\"}} | ${@: -1}" ;;
+  "pr create"*) echo https://github.com/o/r/pull/7 ;;
+  "pr merge"*) [ "${MERGE_RC:-0}" = 0 ] || exit 1; echo "MERGED $*" ;;
+  "pr list"*) echo "" ;;
 esac'
-run_test \
-    "land-php-digest-bump: HAS_CHANGES=true → PR + dispatch + auto-merge" \
-    "cd $land_dir && GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=true ./scripts/workflow/land-php-digest-bump.sh" \
-    0 "Auto-merge (squash) enabled"
+}
 
-# Happy path never pushes to main directly — assert the tokenised
-# HEAD:main push of the old design is gone.
-reset_stubs
-land_setup
-stub git "$git_happy_stub"
-# shellcheck disable=SC2016
-stub gh 'case "$1 $2" in
-  "pr list") echo "" ;;
-  "pr create") echo "https://github.com/o/r/pull/7" ;;
-  "workflow run") echo "DISPATCHED $*" ;;
-  "pr merge") echo "MERGED $*" ;;
-  "api graphql") cat > "${STUB_PAYLOAD:-/dev/null}" ;;
-  *) ;;
-esac'
+land_run="cd $land_dir && GH_TOKEN=stub GITHUB_REPOSITORY=o/r ./scripts/workflow/land-php-digest-bump.sh"
+# Names the calls that change something on GitHub, in their order.
+land_calls="sed -n -E 's/^gh api graphql.*/commit/p; s/^gh api .*dispatches --raw-field ref=auto-bump\/php-digests-.*/build/p; s/^gh (pr create|pr merge).*/\1/p' $stub_dir/gh.log | tr '\n' '|'"
+
+# The bump reaches main only with published images, so the build comes first.
+land_stubs
 run_test \
-    "land-php-digest-bump: never pushes HEAD:main (regression guard)" \
-    "cd $land_dir && GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=true ./scripts/workflow/land-php-digest-bump.sh 2>&1 | { ! grep -q 'HEAD:main'; }" \
-    0 ""
+    "land-php-digest-bump: build, then pull request and auto-merge" \
+    "export HAS_CHANGES=true STUB_LOG=$stub_dir/gh.log; ($land_run) >/dev/null && printf 'calls:' && $land_calls" \
+    0 "calls:commit|build|pr create|pr merge|"
+run_test \
+    "land-php-digest-bump: the pull request names the run that published the images" \
+    "grep -cF 'published by this run: https://github.com/o/r/actions/runs/77.' $stub_dir/gh.log" \
+    0 "1"
+
+# A failed build keeps the digest out of main.
+for failure in 'RUN_RESULT=\"failure\"|failure' "RUN_RESULT=null|timeout" "DISPATCH_RC=1|not started"; do
+    land_stubs
+    run_test \
+        "land-php-digest-bump: build result '${failure#*|}' → ::error:: + exit 1" \
+        "export ${failure%|*} HAS_CHANGES=true STUB_LOG=$stub_dir/gh.log; $land_run" \
+        1 "ended with '${failure#*|}'"
+    run_test \
+        "land-php-digest-bump: build result '${failure#*|}' → pull request without auto-merge" \
+        "printf 'calls:' && $land_calls" \
+        0 "|pr create|"
+    run_test \
+        "land-php-digest-bump: build result '${failure#*|}' → no auto-merge" \
+        "grep -c '^gh pr merge' $stub_dir/gh.log || true" \
+        0 "0"
+    run_test \
+        "land-php-digest-bump: build result '${failure#*|}' → the pull request names the build command" \
+        "grep -cE 'gh workflow run build.yml --ref auto-bump/php-digests-[0-9a-f]+' $stub_dir/gh.log" \
+        0 "1"
+done
+
+land_stubs
+run_test \
+    "land-php-digest-bump: failed auto-merge → ::error:: + exit 1" \
+    "export MERGE_RC=1 HAS_CHANGES=true STUB_LOG=$stub_dir/gh.log; $land_run" \
+    1 "gh pr merge --auto failed"
+run_test \
+    "land-php-digest-bump: failed auto-merge → comment on the pull request" \
+    "grep -cF 'gh pr comment https://github.com/o/r/pull/7 ' $stub_dir/gh.log" \
+    0 "1"
 
 # The bump commit is created through the GraphQL API so that GitHub signs
 # it. A local `git commit` would be unsigned and `main` requires signatures,
 # so the pull request could never merge. The payload carries the branch, the
 # base commit and the base64 content of the staged lockfile.
-reset_stubs
-land_setup
-stub git "$git_happy_stub"
-# shellcheck disable=SC2016
-stub gh 'case "$1 $2" in
-  "pr list") echo "" ;;
-  "pr create") echo "https://github.com/o/r/pull/7" ;;
-  "workflow run") echo "DISPATCHED $*" ;;
-  "pr merge") echo "MERGED $*" ;;
-  "api graphql") cat > "${STUB_PAYLOAD:-/dev/null}" ;;
-  *) ;;
-esac'
+land_stubs
 run_test \
     "land-php-digest-bump: bump commit is created through createCommitOnBranch with the staged lockfile" \
     "cd $land_dir && STUB_PAYLOAD=$stub_dir/payload.json STUB_LOG=$stub_dir/git.log GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=true ./scripts/workflow/land-php-digest-bump.sh >/dev/null && jq -e '.variables.input as \$in | \$in.branch.repositoryNameWithOwner == \"o/r\" and (\$in.branch.branchName | startswith(\"auto-bump/php-digests-\")) and \$in.expectedHeadOid == \"abc123\" and (\$in.fileChanges.additions | length) == 1 and \$in.fileChanges.additions[0].path == \"dev/php_digests.lock\" and (\$in.fileChanges.additions[0].contents | @base64d) == \"8.4=sha256:aaa\\n8.5=sha256:bbb\\n\"' $stub_dir/payload.json >/dev/null && jq -e '.variables.input.message | .headline == \"Update dev/php_digests.lock for PHP patch-level rebuild\" and .body == \"Signed-off-by: Test User <test@example.invalid>\"' $stub_dir/payload.json >/dev/null && echo payload-ok" \
@@ -843,77 +946,207 @@ run_test \
 
 # No local commit and no push of a commit. The branch is pushed at the base
 # commit only, and the mutation adds the commit on top.
-reset_stubs
-land_setup
-stub git "$git_happy_stub"
-# shellcheck disable=SC2016
-stub gh 'case "$1 $2" in
-  "pr list") echo "" ;;
-  "pr create") echo "https://github.com/o/r/pull/7" ;;
-  "workflow run") echo "DISPATCHED $*" ;;
-  "pr merge") echo "MERGED $*" ;;
-  "api graphql") cat > /dev/null ;;
-  *) ;;
-esac'
+land_stubs
 run_test \
     "land-php-digest-bump: never runs a local git commit and pushes the branch at the base commit" \
     "cd $land_dir && STUB_LOG=$stub_dir/git.log GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=true ./scripts/workflow/land-php-digest-bump.sh >/dev/null && ! grep -q '^git commit' $stub_dir/git.log && grep -q '^git push .* HEAD:refs/heads/auto-bump/php-digests-' $stub_dir/git.log && echo no-local-commit" \
     0 "no-local-commit"
+run_test \
+    "land-php-digest-bump: never pushes to main" \
+    "! grep -qE '^git push .*(refs/heads/|HEAD:|:)main( |$)' $stub_dir/git.log && echo branch-only" \
+    0 "branch-only"
 
 # A rejected mutation fails the run loudly, so notify-on-failure fires.
-reset_stubs
-land_setup
-stub git "$git_happy_stub"
-# shellcheck disable=SC2016
-stub gh 'case "$1 $2" in
-  "pr list") echo "" ;;
-  "api graphql") cat > /dev/null; exit 1 ;;
-  *) ;;
-esac'
+land_stubs
 run_test \
     "land-php-digest-bump: rejected createCommitOnBranch → ::error:: + exit 1" \
-    "cd $land_dir && GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=true ./scripts/workflow/land-php-digest-bump.sh" \
+    "export COMMIT_RC=1 HAS_CHANGES=true; $land_run" \
     1 "createCommitOnBranch failed"
 
 # Seed path, HAS_CHANGES=false: lands the new-minor seed via PR +
 # auto-merge but does NOT dispatch a rebuild (the minor-bump issue
 # gates the human review).
-reset_stubs
-land_setup
-stub git "$git_happy_stub"
-# shellcheck disable=SC2016
-stub gh 'case "$1 $2" in
-  "pr list") echo "" ;;
-  "pr create") echo "https://github.com/o/r/pull/8" ;;
-  "workflow run") echo "SHOULD-NOT-DISPATCH $*"; exit 1 ;;
-  "pr merge") echo "MERGED $*" ;;
-  "api graphql") cat > "${STUB_PAYLOAD:-/dev/null}" ;;
-  *) ;;
-esac'
+land_stubs
 run_test \
     "land-php-digest-bump: HAS_CHANGES=false → seed via PR, no dispatch" \
     "cd $land_dir && GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=false ./scripts/workflow/land-php-digest-bump.sh" \
     0 "Seed mode: skipping build dispatch"
 
-# Dispatch failure must leave auto-merge OFF and exit non-zero so
-# notify-on-failure fires (a merged-but-unbuilt lockfile is a
-# permanent registry hole).
+land_stubs
+run_test \
+    "land-php-digest-bump: HAS_CHANGES=false → no build, auto-merge" \
+    "export HAS_CHANGES=false STUB_LOG=$stub_dir/gh.log; ($land_run) >/dev/null && printf 'calls:' && $land_calls" \
+    0 "calls:commit|pr create|pr merge|"
+
+# An open pull request of a version bump blocks the digest bump as well, so
+# its images and rolling tags stay. The answer goes through the filter of the
+# call.
 reset_stubs
 land_setup
 stub git "$git_happy_stub"
 # shellcheck disable=SC2016
 stub gh 'case "$1 $2" in
-  "pr list") echo "" ;;
-  "pr create") echo "https://github.com/o/r/pull/9" ;;
-  "workflow run") exit 1 ;;
-  "pr merge") echo "MERGED $*" ;;
-  "api graphql") cat > "${STUB_PAYLOAD:-/dev/null}" ;;
-  *) ;;
+  "pr list") jq -r "${@: -1}" <<<"[{\"number\":42,\"headRefName\":\"auto-bump/webtrees-2.2.9\",\"title\":\"t\",\"createdAt\":\"2999-01-01T00:00:00Z\",\"isCrossRepository\":false}]" ;;
+  *) echo "SHOULD-NOT-CALL $*" ;;
 esac'
 run_test \
-    "land-php-digest-bump: build dispatch failure → exit 1, no auto-merge" \
-    "cd $land_dir && GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=true ./scripts/workflow/land-php-digest-bump.sh" \
-    1 "::error::build.yml dispatch failed"
+    "land-php-digest-bump: open version bump PR → skip" \
+    "export HAS_CHANGES=true; $land_run" \
+    0 "auto-bump/webtrees-2.2.9"
+
+# ──────────────────────────────────────────────────────────────────────
+# scripts/workflow/publish-manifest.sh
+#
+# Joins the images of the platforms by the digests that the build jobs of
+# the same run handed over, so a partial rerun cannot take the image of
+# another run.
+# ──────────────────────────────────────────────────────────────────────
+
+digest_dir=$(mktemp -d /tmp/wt-digests.XXXXXX)
+trap 'rm -rf "$stub_dir" "$probe_dir" "$batch_dir" "$land_dir" "$digest_dir"' EXIT
+amd=$(printf 'a%.0s' {1..64})
+arm=$(printf 'b%.0s' {1..64})
+
+# docker answers the inspect call with RAW_COUNT attestation manifests.
+publish_stubs() {
+    reset_stubs
+    rm -rf "${digest_dir:?}"/*
+    : > "$digest_dir/$amd"
+    : > "$digest_dir/$arm"
+    # shellcheck disable=SC2016
+    stub docker 'case "$3" in
+  create) echo "docker $*" >> "$STUB_LOG"; exit "${CREATE_RC:-0}" ;;
+  inspect)
+      [ "${INSPECT_RC:-0}" = 0 ] || exit 1
+      jq -cn --argjson n "${RAW_COUNT:-2}" "{manifests: ([range(\$n) | {annotations: {\"vnd.docker.reference.type\": \"attestation-manifest\"}}] + [{}])}" ;;
+esac'
+}
+
+publish="STUB_LOG=$stub_dir/docker.log ./scripts/workflow/publish-manifest.sh ghcr.io/o/img $digest_dir 2"
+
+publish_stubs
+run_test \
+    "publish-manifest: joins the digests under every tag" \
+    "$publish 2.2.8-php8.5 latest >/dev/null && cat $stub_dir/docker.log" \
+    0 "docker buildx imagetools create -t ghcr.io/o/img:2.2.8-php8.5 -t ghcr.io/o/img:latest ghcr.io/o/img@sha256:$amd ghcr.io/o/img@sha256:$arm"
+
+publish_stubs
+rm "$digest_dir/$arm"
+run_test \
+    "publish-manifest: a missing digest → ::error:: + exit 1" \
+    "$publish 2.2.8-php8.5" \
+    1 "::error::expected 2 digests"
+run_test \
+    "publish-manifest: a missing digest → no tag moves" \
+    "test ! -e $stub_dir/docker.log && echo untouched" \
+    0 "untouched"
+
+publish_stubs
+: > "$digest_dir/$(printf 'c%.0s' {1..64})"
+run_test \
+    "publish-manifest: more digests than platforms → ::error:: + exit 1" \
+    "$publish 2.2.8-php8.5" \
+    1 "::error::expected 2 digests"
+
+publish_stubs
+run_test \
+    "publish-manifest: a platform count that is no number → ::error:: + exit 1" \
+    "STUB_LOG=$stub_dir/docker.log ./scripts/workflow/publish-manifest.sh ghcr.io/o/img $digest_dir two 2.2.8-php8.5" \
+    1 "::error::platform count"
+run_test \
+    "publish-manifest: a platform count that is no number → no tag moves" \
+    "test ! -e $stub_dir/docker.log && echo untouched" \
+    0 "untouched"
+
+publish_stubs
+run_test \
+    "publish-manifest: a platform count of zero → ::error:: + exit 1" \
+    "STUB_LOG=$stub_dir/docker.log ./scripts/workflow/publish-manifest.sh ghcr.io/o/img $digest_dir 0 2.2.8-php8.5" \
+    1 "::error::platform count"
+
+publish_stubs
+run_test \
+    "publish-manifest: a later bad tag → ::error:: + exit 1" \
+    "$publish 2.2.8-php8.5 'bad tag'" \
+    1 "::error::tag"
+run_test \
+    "publish-manifest: a later bad tag → no tag moves" \
+    "test ! -e $stub_dir/docker.log && echo untouched" \
+    0 "untouched"
+
+publish_stubs
+# The stub expands its own arguments.
+# shellcheck disable=SC2016
+stub docker 'echo "docker $*" >> "$STUB_LOG"
+[ "$3" != inspect ] || jq -cn "{manifests: [range(2) | {annotations: {\"vnd.docker.reference.type\": \"attestation-manifest\"}}]}"'
+run_test \
+    "publish-manifest: the gate inspects the first tag" \
+    "$publish 2.2.8-php8.5 latest >/dev/null && grep -F 'inspect' $stub_dir/docker.log" \
+    0 "inspect ghcr.io/o/img:2.2.8-php8.5 --raw"
+
+publish_stubs
+: > "$digest_dir/not-a-digest"
+rm "$digest_dir/$arm"
+run_test \
+    "publish-manifest: a file that is no digest → ::error:: + exit 1" \
+    "$publish 2.2.8-php8.5" \
+    1 "::error::not a digest"
+
+publish_stubs
+run_test \
+    "publish-manifest: a tag with a space → ::error:: + exit 1" \
+    "$publish 'latest --push'" \
+    1 "::error::tag"
+
+publish_stubs
+run_test \
+    "publish-manifest: no tag → exit 1" \
+    "$publish" \
+    1 "usage"
+
+publish_stubs
+run_test \
+    "publish-manifest: dropped attestations → ::error:: + exit 1" \
+    "export RAW_COUNT=1; $publish 2.2.8-php8.5" \
+    1 "carries 1 attestation manifests (expected 2)"
+
+publish_stubs
+run_test \
+    "publish-manifest: a failed inspect → ::error:: + exit 1" \
+    "export INSPECT_RC=1; $publish 2.2.8-php8.5" \
+    1 "::error::could not inspect"
+
+publish_stubs
+run_test \
+    "publish-manifest: a failed create → exit 1 without a gate" \
+    "export CREATE_RC=1; $publish 2.2.8-php8.5 || printf 'failed'" \
+    0 "failed"
+
+publish_stubs
+# shellcheck disable=SC2016
+stub docker '[ "$3" = create ] || echo "not json"'
+run_test \
+    "publish-manifest: an unreadable manifest → ::error:: + exit 1" \
+    "$publish 2.2.8-php8.5" \
+    1 "::error::could not parse"
+
+# scripts/workflow/write-digest.sh names the file that the manifest job reads.
+publish_stubs
+run_test \
+    "write-digest: writes a file named after the digest" \
+    "./scripts/workflow/write-digest.sh sha256:$amd $digest_dir/out && ls $digest_dir/out" \
+    0 "$amd"
+for digest in "" "sha256:abc" "$amd" "sha256:$amd/../x"; do
+    publish_stubs
+    run_test \
+        "write-digest: '$digest' is no digest → ::error:: + exit 1" \
+        "./scripts/workflow/write-digest.sh '$digest' $digest_dir/out" \
+        1 "::error::the build handed over no digest"
+    run_test \
+        "write-digest: '$digest' is no digest → no file" \
+        "test ! -e $digest_dir/out && echo none" \
+        0 "none"
+done
 
 # ──────────────────────────────────────────────────────────────────────
 # scripts/workflow/notify-on-failure.sh
@@ -1281,14 +1514,14 @@ run_test \
 
 # Both wrappers mount the repo root at /app and run their Python bump
 # from there, so the `-v` source MUST be the repo top — the directory
-# that holds installer/webtrees_installer — not the scripts/ subdir the
+# that holds scripts/bump, not the scripts/ subdir the
 # wrapper lives two levels under. Grouping the scripts into scripts/bump/
 # (GH-121) added a directory level; a wrapper still walking a single `..`
 # mounts scripts/, where the container can neither load the .py nor see
-# the installer templates. Stub docker to inspect the -v source and
-# assert it actually contains the installer tree.
+# the compose files. Stub docker to inspect the -v source and assert that
+# it is the repo top.
 # shellcheck disable=SC2016
-_bump_mount_probe='src=""; while [ $# -gt 0 ]; do if [ "$1" = "-v" ]; then src="${2%%:*}"; fi; shift; done; if [ -d "$src/installer/webtrees_installer" ]; then echo MOUNT_OK; else echo "MOUNT_BAD=$src"; fi'
+_bump_mount_probe='src=""; while [ $# -gt 0 ]; do if [ "$1" = "-v" ]; then src="${2%%:*}"; fi; shift; done; if [ -d "$src/scripts/bump" ]; then echo MOUNT_OK; else echo "MOUNT_BAD=$src"; fi'
 
 reset_stubs
 stub docker "$_bump_mount_probe"
@@ -1319,9 +1552,12 @@ install_stub='package=app/vendor/fisharebest/webtrees
 echo "$*" >> "${COMPOSER_LOG:-/dev/null}"
 case "$*" in *--dry-run*) echo "composer checked $(cat "$3/composer.json" "$3/composer.lock")"; exit "${COMPOSER_LOCK_RC:-0}" ;; esac
 [ -n "${COMPOSER_EXIT_ON_PATCH_FAILURE:-}" ] || echo "skips patches" >> "${COMPOSER_LOG:-/dev/null}"
+[ -z "${COMPOSER_MARKER:-}" ] || : >"$COMPOSER_MARKER"
 sleep "${COMPOSER_SLEEP:-0}"
 rm -rf "$package"
+[ "${COMPOSER_BLOCKS:-0}" != 1 ] || { : >"$package"; exit "${COMPOSER_RC:-0}"; }
 [ "${COMPOSER_GONE:-0}" = 1 ] || mkdir -p "$package/data"
+[ -z "${COMPOSER_SHIPS:-}" ] || for file in $COMPOSER_SHIPS; do echo shipped >"$package/data/$file"; done
 exit "${COMPOSER_RC:-0}"'
 reset_stubs
 stub composer "$install_stub"
@@ -1338,8 +1574,8 @@ cat > "$install_sandbox/scripts/configuration" <<'EOF'
 APP_DIR="$PWD/app"
 WEBTREES_VERSION=2.2.6
 USE_EXISTING_DB=0
-LOCAL_USER_ID=$(id -u)
-LOCAL_GROUP_ID=$(id -g)
+LOCAL_USER_ID=${TEST_UID:-$(id -u)}
+LOCAL_GROUP_ID=${TEST_GID:-$(id -g)}
 validate_environment() { :; }
 log_success() { echo "$*"; }
 log_warning() { echo "$*"; }
@@ -1378,23 +1614,49 @@ run_test \
     0
 
 run_test \
-    "install-application.sh: a failing composer run keeps the data directory" \
-    "seed_install_data && cd '$install_sandbox' && ! COMPOSER_RC=1 ./scripts/build/install-application.sh && test -f $install_data/media/kept && test ! -e app/webtrees-data.kept" \
+    "install-application.sh: a failing composer run keeps the data directory and its status" \
+    "seed_install_data && cd '$install_sandbox' && rm -f composer.log && status=0; COMPOSER_LOG=composer.log COMPOSER_RC=7 ./scripts/build/install-application.sh || status=\$?; test \$status -eq 7 && grep -q '^install ' composer.log && test -f $install_data/media/kept && test ! -e app/webtrees-data.kept" \
     0
 
 # A composer run can remove the package and fail before it installs it again.
 run_test \
     "install-application.sh: data comes back when composer removed the package and failed" \
-    "seed_install_data && cd '$install_sandbox' && ! COMPOSER_GONE=1 COMPOSER_RC=1 ./scripts/build/install-application.sh && test -f $install_data/media/kept && test ! -e app/webtrees-data.kept" \
+    "seed_install_data && cd '$install_sandbox' && rm -f composer.log && status=0; COMPOSER_LOG=composer.log COMPOSER_GONE=1 COMPOSER_RC=7 ./scripts/build/install-application.sh || status=\$?; test \$status -eq 7 && grep -q '^install ' composer.log && test -f $install_data/media/kept && test ! -e app/webtrees-data.kept" \
+    0
+
+# The setup wizard of webtrees writes into data/, so its owner and mode are set.
+# Only root may give files away, so a stand-in records the call. It stays out of
+# the stub directory, which later cases search too.
+mkdir "$stub_dir/owner"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho "$*" >>"$CHOWN_LOG"\n' >"$stub_dir/owner/chown"
+chmod +x "$stub_dir/owner/chown"
+run_test \
+    "install-application.sh: data/ gets the user and group of the settings" \
+    "seed_install_data && chmod 0700 '$install_sandbox/$install_data' && cd '$install_sandbox' && rm -f chown.log && PATH=\"$stub_dir/owner:\$PATH\" CHOWN_LOG=\"\$PWD/chown.log\" TEST_UID=4242 TEST_GID=4343 ./scripts/build/install-application.sh && grep -qxF '4242:4343 $install_sandbox/$install_data' chown.log" \
+    0
+run_test \
+    "install-application.sh: the user and the group can write into data/" \
+    "stat -c %a '$install_sandbox/$install_data' | grep -x '77[0-7]'" \
+    0
+
+# A file in the place of the package keeps the directory from going back.
+run_test \
+    "install-application.sh: a restore that fails keeps the status of composer" \
+    "seed_install_data && cd '$install_sandbox' && status=0; COMPOSER_BLOCKS=1 COMPOSER_RC=7 ./scripts/build/install-application.sh 2>composer.err || status=\$?; test \$status -eq 7 && grep -q 'stays in' composer.err && test -f app/webtrees-data.kept/media/kept" \
+    0
+run_test \
+    "install-application.sh: a restore that fails ends a successful composer run with an error" \
+    "seed_install_data && cd '$install_sandbox' && ! COMPOSER_BLOCKS=1 ./scripts/build/install-application.sh && test -f app/webtrees-data.kept/media/kept" \
     0
 
 run_test \
     "install-application.sh: a leftover from an interrupted run stops it before composer" \
-    "seed_install_data && cd '$install_sandbox' && mkdir app/webtrees-data.kept && rm -f composer.log && COMPOSER_LOG=composer.log ./scripts/build/install-application.sh" \
-    1 "left from an interrupted run"
+    "seed_install_data && cd '$install_sandbox' && mkdir app/webtrees-data.kept && ./scripts/build/install-application.sh" \
+    1 "$install_sandbox/app/webtrees-data.kept is left from an interrupted run. Make sure that no Composer runs any more, remove $install_sandbox/$install_data if it exists and move the parked folder to that path."
 run_test \
     "install-application.sh: a leftover from an interrupted run keeps composer from running" \
-    "cd '$install_sandbox' && test ! -e composer.log" \
+    "seed_install_data && cd '$install_sandbox' && mkdir app/webtrees-data.kept && rm -f composer.log && ! COMPOSER_LOG=composer.log ./scripts/build/install-application.sh && test ! -e composer.log && test -f $install_data/media/kept" \
     0
 
 # The patch plugin removes the package before Composer refuses the lock file, so
@@ -1424,6 +1686,17 @@ run_test \
     0
 rm "$install_sandbox/app/composer.lock"
 
+# The media mount of the development setup creates data/ before composer has
+# installed the package, so the parked directory lacks the files of webtrees.
+run_test \
+    "composer-install.sh: the files of the package reach a data directory that lacks them" \
+    "rm -rf '$install_sandbox/app/vendor' '$install_sandbox/app/webtrees-data.kept' && mkdir -p '$install_sandbox/$install_data/media' && cd '$install_sandbox' && APP_DIR=\"\$PWD/app\" COMPOSER_SHIPS='.htaccess index.php' ./scripts/build/composer-install.sh && test -f $install_data/.htaccess && test -f $install_data/index.php && test -d $install_data/media" \
+    0
+run_test \
+    "composer-install.sh: a file of the data directory wins over the one of the package" \
+    "seed_install_data && cd '$install_sandbox' && echo own >$install_data/index.php && APP_DIR=\"\$PWD/app\" COMPOSER_SHIPS=index.php ./scripts/build/composer-install.sh && grep -qx own $install_data/index.php" \
+    0
+
 for composer_script in composer-install.sh composer-update.sh; do
     composer_subcommand=${composer_script#composer-}
     composer_subcommand=${composer_subcommand%.sh}
@@ -1436,6 +1709,12 @@ for composer_script in composer-install.sh composer-update.sh; do
         "cd '$install_sandbox' && ! grep -qxF 'skips patches' composer.log" \
         0
 done
+
+# Composer succeeds here, so only the failed restore can make the script fail.
+run_test \
+    "composer-install.sh: a restore that fails ends it with an error" \
+    "seed_install_data && cd '$install_sandbox' && status=0; COMPOSER_BLOCKS=1 APP_DIR=\"\$PWD/app\" ./scripts/build/composer-install.sh || status=\$?; test \$status -ne 0 && test -f app/webtrees-data.kept/media/kept" \
+    0
 
 # This directory is the whole search path, so the program patch is missing.
 mkdir -p "$stub_dir/without-patch"
@@ -1453,7 +1732,7 @@ run_test \
 # under the running composer, which replaces the package when it finishes.
 run_test \
     "install-application.sh: a stop while composer runs keeps the data parked" \
-    "seed_install_data && cd '$install_sandbox' && { COMPOSER_SLEEP=2 ./scripts/build/install-application.sh >/dev/null 2>&1 & install_pid=\$!; sleep 1; kill -TERM \$install_pid; wait \$install_pid 2>/dev/null; sleep 3; true; } && test -f app/webtrees-data.kept/media/kept" \
+    "seed_install_data && cd '$install_sandbox' && rm -f composer.started && { COMPOSER_MARKER=composer.started COMPOSER_SLEEP=2 ./scripts/build/install-application.sh >/dev/null 2>&1 & install_pid=\$!; for try in \$(seq 100); do test -e composer.started && break; sleep 0.1; done; test -e composer.started; started=\$?; kill -TERM \$install_pid; wait \$install_pid 2>/dev/null; sleep 3; test \$started -eq 0; } && test -f app/webtrees-data.kept/media/kept" \
     0
 
 # ──────────────────────────────────────────────────────────────────────
@@ -1495,115 +1774,59 @@ for git_step in clone checkout; do
 done
 
 # ──────────────────────────────────────────────────────────────────────
-# tests/test-entrypoint.sh: two runs on one Docker host must not share the
-# tag of the php stand-in image, and each run removes only its own.
-# ──────────────────────────────────────────────────────────────────────
-
-reset_stubs
-# shellcheck disable=SC2016  # expansions belong to the generated docker stub
-stub docker 'printf "%s\n" "$*" >> "$DOCKER_LOG"; [ "$*" != "volume create" ] || echo stub-volume'
-
-# Runs the entrypoint tests against the docker stub with a log of their own and
-# prints the tags they built. The stub answers only the volume creation, so
-# cases fail and the clean-up of a failed run is what gets checked.
-stub_image_tags() {
-    local log="$stub_dir/$1.log"
-    : > "$log"
-    PATH="$stub_dir:$PATH" DOCKER_LOG="$log" ./tests/test-entrypoint.sh >/dev/null 2>&1 || true
-    sed -nE 's/^build .*-t ([^ ]+).*/\1/p' "$log" | sort -u
-}
-
-first_built=$(stub_image_tags first)
-second_built=$(stub_image_tags second)
-first_removed=$(sed -n 's/^image rm //p' "$stub_dir/first.log" | sort -u)
-
-run_test \
-    "test-entrypoint.sh: two runs build the stub image under different tags" \
-    "test -n '$first_built' && test -n '$second_built' && test '$first_built' != '$second_built'" \
-    0
-
-run_test \
-    "test-entrypoint.sh: a run removes exactly the stub image it built" \
-    "test -n '$first_built' && test '$first_built' = '$first_removed'" \
-    0
-
-# ──────────────────────────────────────────────────────────────────────
 # scripts/workflow/check-smoke-image.sh
 # ──────────────────────────────────────────────────────────────────────
-
-reset_stubs
-# The image belongs to another line than the 2.1 cell of the first case.
-stub docker 'printf "%s\n" "{\"services\":{\"phpfpm\":{\"image\":\"ghcr.io/magicsunday/webtrees-php:2.2.6-php8.5\"}}}"'
-run_test "smoke: rejects the default image in a 2.1 cell" \
-    "./scripts/workflow/check-smoke-image.sh config core 2.1.27 8.4" \
-    1 "expected ghcr.io/magicsunday/webtrees-php:2.1.27-php8.4"
-run_test "smoke: accepts the exact rendered image" \
-    "./scripts/workflow/check-smoke-image.sh config core 2.2.6 8.5" \
-    0 "Verified config"
-run_test "smoke: does not accept a core image for a full cell" \
-    "./scripts/workflow/check-smoke-image.sh config full 2.2.6 8.5" \
-    1 "expected ghcr.io/magicsunday/webtrees-php-full:2.2.6-php8.5"
-run_test "smoke: rejects an unknown edition" \
-    "./scripts/workflow/check-smoke-image.sh config demo 2.2.6 8.5" \
-    1 "::error::unexpected smoke edition: demo"
-run_test "smoke: rejects an unknown phase" \
-    "./scripts/workflow/check-smoke-image.sh stopped core 2.2.6 8.5" \
-    1 "::error::unexpected smoke phase: stopped"
 
 reset_stubs
 stub docker 'echo "8.5.12 2.2.6 8.5.12"'
 stub curl 'echo "HTTP should not run when the versions differ" >&2; exit 99'
 run_test "smoke: rejects the wrong running PHP minor" \
-    "./scripts/workflow/check-smoke-image.sh running full 2.2.6 8.4 18080" \
+    "./scripts/workflow/check-smoke-image.sh 2.2.6 8.4 18080" \
     1 "running PHP and webtrees versions are 8.5.12 2.2.6"
 run_test "smoke: rejects the wrong running webtrees release" \
-    "./scripts/workflow/check-smoke-image.sh running full 2.2.5 8.5 18080" \
+    "./scripts/workflow/check-smoke-image.sh 2.2.5 8.5 18080" \
     1 "expected 8.5 2.2.5"
 
 stub docker 'echo "8.5.12 2.2.6 8.5.0"'
 run_test "smoke: rejects packages resolved for another PHP release" \
-    "./scripts/workflow/check-smoke-image.sh running full 2.2.6 8.5 18080" \
+    "./scripts/workflow/check-smoke-image.sh 2.2.6 8.5 18080" \
     1 "packages are resolved for PHP 8.5.0, but the image runs 8.5.12"
 
 stub docker 'echo "8.5.12 2.2.6 "'
 run_test "smoke: rejects packages without a recorded PHP release" \
-    "./scripts/workflow/check-smoke-image.sh running full 2.2.6 8.5 18080" \
+    "./scripts/workflow/check-smoke-image.sh 2.2.6 8.5 18080" \
     1 "packages are resolved for PHP (not recorded)"
 
 stub docker 'echo "8.5.12 2.2.6 8.5.12"'
 stub curl 'printf "%s\n" "<meta name=\"generator\" content=\"webtrees 2.2.5\"><h1>Sign in</h1>"'
 run_test "smoke: rejects a sign-in page from a different release" \
-    "./scripts/workflow/check-smoke-image.sh running full 2.2.6 8.5 18080" \
+    "./scripts/workflow/check-smoke-image.sh 2.2.6 8.5 18080" \
     1 "does not contain the webtrees 2.2.6 sign-in page"
 
 stub curl 'printf "%s\n" "<meta name=\"generator\" content=\"webtrees 2.2.60\"><h1>Sign in</h1>"'
 run_test "smoke: rejects a release that only starts with the expected one" \
-    "./scripts/workflow/check-smoke-image.sh running full 2.2.6 8.5 18080" \
+    "./scripts/workflow/check-smoke-image.sh 2.2.6 8.5 18080" \
     1 "does not contain the webtrees 2.2.6 sign-in page"
 
 stub curl 'printf "%s\n" "<meta name=\"generator\" content=\"webtrees 2.2.6\"><h1>Sign in</h1>"'
 run_test "smoke: accepts the expected sign-in page" \
-    "./scripts/workflow/check-smoke-image.sh running full 2.2.6 8.5 18080" \
-    0 "Verified running"
+    "./scripts/workflow/check-smoke-image.sh 2.2.6 8.5 18080" \
+    0 "Verified webtrees 2.2.6 with PHP 8.5"
 
 stub curl 'printf "%s\n" "<meta name=\"generator\" content=\"webtrees 2.2.6\"><h1>Error</h1>"'
 run_test "smoke: rejects a page of the right release without a sign-in form" \
-    "./scripts/workflow/check-smoke-image.sh running full 2.2.6 8.5 18080" \
+    "./scripts/workflow/check-smoke-image.sh 2.2.6 8.5 18080" \
     1 "does not contain the webtrees 2.2.6 sign-in page"
 
 run_test "smoke: shows the page that it rejects" \
-    "./scripts/workflow/check-smoke-image.sh running full 2.2.6 8.5 18080" \
+    "./scripts/workflow/check-smoke-image.sh 2.2.6 8.5 18080" \
     1 "<h1>Error</h1>"
 
 stub docker 'echo "8.4.29 2.1.27 8.4.29"'
-run_test "smoke: rejects a non-wizard response in a 2.1 cell" \
-    "./scripts/workflow/check-smoke-image.sh running core 2.1.27 8.4 18080" \
-    1 "does not contain the webtrees setup wizard"
-
 stub curl 'printf "%s\n" "<title>Setup wizard for webtrees</title>"'
-run_test "smoke: accepts the setup wizard from the verified 2.1 stack" \
-    "./scripts/workflow/check-smoke-image.sh running core 2.1.27 8.4 18080" \
-    0 "Verified running"
+run_test "smoke: rejects the setup page of webtrees" \
+    "./scripts/workflow/check-smoke-image.sh 2.1.27 8.4 18080" \
+    1 "does not contain the webtrees 2.1.27 sign-in page"
 
 # ──────────────────────────────────────────────────────────────────────
 # scripts/workflow/audit-bundled-packages.sh
@@ -1628,7 +1851,7 @@ run_test "audit: audits the lock file of the image that it built" \
 
 : > "$audit_log"
 run_test "audit: builds the full stage for the full edition" \
-    "./scripts/workflow/audit-bundled-packages.sh full 2.1.27 8.3 && cat '$audit_log'" \
+    "./scripts/workflow/audit-bundled-packages.sh full 2.1.27 8.4 && cat '$audit_log'" \
     0 "target webtrees-build-full "
 run_test "audit: fails on an open advisory" \
     "AUDIT_FAIL=run ./scripts/workflow/audit-bundled-packages.sh core 2.2.6 8.4" \

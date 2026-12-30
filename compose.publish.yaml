@@ -1,15 +1,11 @@
-# Publish nginx on a host port so the stack is reachable without a reverse
-# proxy. Include this overlay when running the stack standalone:
-#
-#   COMPOSE_FILE=compose.yaml:compose.publish.yaml docker compose up -d
-#
-# Do NOT combine with compose.traefik.yaml — Traefik should be the only thing
-# binding the host port in that mode. The base compose.yaml deliberately
-# omits `ports:` because Compose's list-merging across multiple overlays
-# makes `ports: []` overrides unreliable.
+# Opens a port of the host, for the home network or a proxy on the host.
+# Not together with compose.traefik.yaml in an installation, there only Traefik
+# is reachable.
 
 services:
     nginx:
+        environment:
+            - ENFORCE_HTTPS=${ENFORCE_HTTPS:-FALSE}
         ports:
-            # 28080 mirrors installer/webtrees_installer/flow.py:_DEFAULT_PORT.
+            # 28080 is the default port of install.
             - "${APP_PORT:-28080}:80"

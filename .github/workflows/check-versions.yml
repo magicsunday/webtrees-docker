@@ -1,21 +1,21 @@
 name: Check for new webtrees versions
 
-# Polls fisharebest/webtrees once a day. When a release is strictly newer
-# than the highest version in dev/versions.json the workflow:
-#   1. pushes a branch that moves the images to the newest release,
+# Polls fisharebest/webtrees once a day. When a line of dev/versions.json has
+# a newer release the workflow:
+#   1. pushes a branch that moves each such line to its newest release,
 #   2. builds and publishes the images from it and waits for the build,
 #   3. opens a PR with auto-merge, whose CI pulls the published images,
 #   4. opens a tracking issue that points at the PR and the build.
 #
-# Older missing entries (e.g. 2.0.x while we ship only 2.2.x) are
-# deliberately ignored.
+# Lines that dev/versions.json does not hold (e.g. 2.0.x) are deliberately
+# ignored. A release of a newer line stops the run with an error.
 on:
     schedule:
         - cron: '0 12 * * *'
     workflow_dispatch:
 
-# Least privilege for the default GITHUB_TOKEN: the only GITHUB_TOKEN step
-# left is the release-probe `gh api` call (contents: read). The catalog
+# Least privilege for the default GITHUB_TOKEN: it only checks out the
+# repository (contents: read). The release probe, the catalog
 # push, PR create/merge, build dispatch and tracking-issue filing all run
 # inside batch-bump under COPILOT_PAT (see the batch step), whose own
 # scopes govern them — so the former contents/issues/pull-requests/actions
@@ -38,7 +38,7 @@ jobs:
     check:
         runs-on: ubuntu-latest
         # The job waits for the image build. The limit is above the wait limit of
-        # batch-bump-webtrees-versions.sh, so that the script can still open the
+        # auto_bump_build, so that batch-bump-webtrees-versions.sh can still open the
         # PR after a build that takes too long.
         timeout-minutes: 60
         steps:
@@ -46,32 +46,7 @@ jobs:
               with:
                   persist-credentials: false
 
-            - name: Find a release newer than the tracked max
-              id: find
-              env:
-                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-              run: |
-                  set -euo pipefail
-                  upstream=$(gh api repos/fisharebest/webtrees/releases --jq '.[].tag_name' | head -50)
-                  # Bail loud if the API returned nothing (auth, rate limit, network):
-                  # otherwise downstream comparisons see an empty stream and the step
-                  # silently reports "no new versions".
-                  [ -n "$upstream" ] || { echo "::error::gh api returned no releases" >&2; exit 1; }
-                  max_known=$(jq -r '.[].webtrees' dev/versions.json | sort -V | tail -1)
-                  [ -n "$max_known" ] || { echo "::error::dev/versions.json carries no entries" >&2; exit 1; }
-                  # Seed max_known into the merged stream so the awk position-scan flips
-                  # even when upstream's 50-tag window cuts max_known off. After `sort -uV`
-                  # max_known appears exactly once at its proper place, and every line
-                  # that follows is — by `sort -V`'s total ordering on dotted versions —
-                  # strictly newer.
-                  new=$(printf '%s\n%s\n' "$upstream" "$max_known" \
-                      | sort -uV \
-                      | awk -v max="$max_known" 'past && $0 != max { print } $0 == max { past = 1 }' \
-                      | tail -1)
-                  echo "new=$new" >> "$GITHUB_OUTPUT"
-
-            - name: Bump the release, build the images, open the PR and the issue
-              if: steps.find.outputs.new != ''
+            - name: Bump the releases, build the images, open the PR and the issue
               env:
                   # A repo-scoped PAT, NOT GITHUB_TOKEN. batch-bump does
                   # `gh pr create` + `gh pr merge --auto`, both of which a
@@ -89,14 +64,6 @@ jobs:
                   # authored by that account, and the DCO check needs a matching
                   # Signed-off-by line.
                   AUTO_BUMP_SIGNOFF: ${{ vars.AUTO_BUMP_SIGNOFF }}
-                  # Route the upstream-derived release tag through an
-                  # env var rather than `${{ … }}` interpolation directly
-                  # into the shell script. A hostile upstream tag
-                  # containing `"`, `$()`, or backticks would otherwise
-                  # break out of the here-string context and execute as
-                  # shell at workflow-launch time. With `env:` the value
-                  # is bound to a runtime variable bash reads verbatim.
-                  NEW_VERSION: ${{ steps.find.outputs.new }}
               run: |
                   set -euo pipefail
                   ./scripts/workflow/batch-bump-webtrees-versions.sh
@@ -113,6 +80,6 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - uses: ./.github/actions/notify-on-failure
+            - uses: $/.github/actions/notify-on-failure
               with:
                   copilot-pat: ${{ secrets.COPILOT_PAT }}

@@ -17,7 +17,7 @@ Behaviour:
      `tag=<base>-r<revision>`. The new minor must be even (nginx's
      stable line); odd minors are mainline and policy-rejected.
      See docs/maintenance.md → Stable-only policy.
-  4. sed-replace every `webtrees-nginx:<OLD_TAG>` literal in the five
+  4. sed-replace every `webtrees-nginx:<OLD_TAG>` literal in the
      mirror sites enforced by `test_nginx_tag_lockstep._TAG_SITES`.
   5. Print a next-steps reminder (review release notes, PR open, image
      build).
@@ -39,11 +39,10 @@ import sys
 _CANONICAL = pathlib.Path("dev/nginx-version.json")
 
 _MIRROR_SITES: tuple[str, ...] = (
-    "Make/ci.mk",
     "tests/test-nginx-config.sh",
     "tests/test-trust-proxy-extra.sh",
-    "templates/portainer/compose.yaml",
-    "README.md",
+    "compose.yaml",
+    "docs/diy.md",
 )
 
 _MINOR_RE = re.compile(r"^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$")
@@ -261,7 +260,7 @@ def main() -> int:
         print(
             f"usage: {sys.argv[0]} [--config-revision N] <new-minor>\n"
             f"  e.g. {sys.argv[0]} 1.32\n"
-            f"       {sys.argv[0]} --config-revision 2 1.30\n"
+            f"       {sys.argv[0]} --config-revision <next-revision> <current-minor>\n"
             f"  flags must precede the positional <new-minor>\n"
             f"  <new-minor> must be even (stable line); see "
             f"docs/maintenance.md",

@@ -27,14 +27,13 @@ permissions:
 
 jobs:
     check:
-        uses: ./.github/workflows/cron-docker-hub-poll.yml
+        uses: $/.github/workflows/cron-docker-hub-poll.yml
         secrets:
             copilot_pat: ${{ secrets.COPILOT_PAT }}
         with:
             image_label: MariaDB
             pin_command: './scripts/lockstep/parse-mariadb-pin.sh'
             repo_name: mariadb
-            name_filter: '11.'
             regex: '^11\.[0-9]+$'
             title_template: 'MariaDB ${VER} available — consider bumping the compose-template pin'
             body_template: |
@@ -43,7 +42,7 @@ jobs:
                 **Action checklist** — see [docs/maintenance.md → Bumping the MariaDB pin](../blob/main/docs/maintenance.md#bumping-the-mariadb-pin) for the full procedure:
 
                   1. Review release notes for MariaDB ${VER} (schema-migration / config-format / upgrade-path notes).
-                  2. Run `./scripts/bump/bump-mariadb.sh ${VER}` — syncs all four shipped compose sites (standalone + traefik templates, dev compose, Portainer compose) enforced by the lockstep test. (`make bump-mariadb VERSION=${VER}` is the equivalent convenience form for trusted-local invocations; see docs/maintenance.md for the trust-model trade-off.)
-                  3. Test the upgrade on a snapshot first; major-minor moves may need `mariadb-upgrade` on existing volumes.
+                  2. Run `./scripts/bump/bump-mariadb.sh ${VER}`, which syncs the shipped compose sites (standalone + traefik templates, compose files) enforced by the lockstep test. (`make bump-mariadb VERSION=${VER}` is the equivalent convenience form for trusted-local invocations, see docs/maintenance.md for the trust-model trade-off.)
+                  3. Test the upgrade on a snapshot first, because major-minor moves may need `mariadb-upgrade` on existing volumes.
                   4. Run `make ci-pytest ci-lockstep-tests` locally.
                   5. Open a PR. The smoke matrix runs with `build.yml` on a `v*` release tag or when it is started by hand.

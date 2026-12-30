@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bump the MariaDB image pin across all four shipped compose sites.
+"""Bump the MariaDB image pin across all shipped compose sites.
 
 Used to action a `check-mariadb.yml` tracking issue (or any operator-
 driven MariaDB minor bump). The lockstep test
@@ -9,7 +9,7 @@ a future site is added but this script is not updated.
 Behaviour:
   1. Read the canonical (standalone template) to learn the current pin.
   2. Refuse if the new minor equals the current minor.
-  3. sed-replace every `mariadb:<OLD>` literal in the four mirror sites
+  3. sed-replace every `mariadb:<OLD>` literal in the mirror sites
      enforced by `test_mariadb_pin_lockstep._PIN_SITES`.
   4. Print a next-steps reminder.
 
@@ -25,15 +25,11 @@ import pathlib
 import re
 import sys
 
-_CANONICAL = pathlib.Path(
-    "installer/webtrees_installer/templates/compose.standalone.j2"
-)
+_CANONICAL = pathlib.Path("compose.mariadb.yaml")
 
 _PIN_SITES: tuple[str, ...] = (
-    "installer/webtrees_installer/templates/compose.standalone.j2",
-    "installer/webtrees_installer/templates/compose.traefik.j2",
-    "compose.yaml",
-    "templates/portainer/compose.yaml",
+    "compose.mariadb.yaml",
+    "compose.external-db.yaml",
 )
 
 _MINOR_RE = re.compile(r"^[0-9]+\.[0-9]+$")

@@ -2,9 +2,8 @@ Add VendorModuleService for composer-installed webtrees modules.
 
 Bridges Composer's InstalledVersions API to webtrees' module registry so
 packages typed as `webtrees-module` are loaded directly from vendor/.
-Without this service, third-party webtrees modules must round-trip
-through a copy step into modules_v4/ via the installer plugin — that
-copy step has no place in an immutable image build.
+The development install uses it. The images load their modules from
+bundled_modules/ instead, see stage-dist.sh.
 
 The patch can be dropped once equivalent functionality lands in webtrees
 core; the Dockerfile's post-apply sentinel grep (`merge($this->vendorModules())`)

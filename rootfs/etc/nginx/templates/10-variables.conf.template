@@ -1,5 +1,5 @@
-# Maps external environment variable $ENFORCE_HTTPS to nginx variable $enforce_https
-map $host $enforce_https {
-    default "$ENFORCE_HTTPS";
+# Only the value TRUE enforces HTTPS, in any spelling.
+map "$ENFORCE_HTTPS" $enforce_https {
+    ~*^true$  TRUE;
+    default   FALSE;
 }
-

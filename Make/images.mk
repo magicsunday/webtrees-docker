@@ -12,9 +12,7 @@
 # Python and Node images are the exceptions, see below. To raise a pin, read
 # the digest with `docker buildx imagetools inspect <image>:<tag>`.
 
-# Python toolchain (pytest, ruff, mypy, vulture, pylint). 3.13-slim is the
-# debian-slim base; a bump of the minor version also updates the FROM
-# pin of the installer Dockerfile by hand. No check compares the two.
+# Python for the tests of tests/python. 3.13-slim is the debian-slim base.
 # It carries no digest, so that patch releases of Python and Debian
 # arrive without a change here.
 CI_IMAGE_PYTHON   := python:3.13-slim
@@ -46,6 +44,9 @@ CI_IMAGE_SHELLCHK := koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f6
 # version as long as macOS ships it.
 CI_IMAGE_BASH_MACOS := bash:3.2.57@sha256:cf0cad9724a4ef6abc3a94e83bb3b7622770ed3063f4a4827339c0ab62d2b643
 
+# The oldest version that install accepts.
+CI_IMAGE_COMPOSE_OLDEST := docker/compose-bin:v2.17.0@sha256:d2a86390139eec236dc06cc0c2488469bcb876167eef031ba03a5e90cd5f86f5
+
 # =============================================================================
 # CI run wrappers — full `docker run` invocations consumers expand verbatim.
 # =============================================================================
@@ -59,24 +60,14 @@ CI_IMAGE_BASH_MACOS := bash:3.2.57@sha256:cf0cad9724a4ef6abc3a94e83bb3b7622770ed
 
 _CI_RUN_BASE := docker run --rm
 
-# Shared Python skeleton: installer/ mounted at /app, pip-cache
-# volume, --entrypoint sh. The two public variants append extra
-# flags + the trailing image pin.
-_CI_RUN_PYTHON_BASE := $(_CI_RUN_BASE) \
-	-v "$(CURDIR)/installer:/app" \
-	-v webtrees-ci-pip-cache:/root/.cache/pip \
-	-w /app \
-	--entrypoint sh
-
-# ci-{ruff,mypy,vulture}: installer-only.
-CI_RUN_PYTHON := $(_CI_RUN_PYTHON_BASE) $(CI_IMAGE_PYTHON)
-
-# ci-pytest: adds repo-root :ro + WT_REPO_ROOT so lockstep tests can
-# walk the actual repo from /repo/ instead of pathlib jumps out of
-# installer/.
-CI_RUN_PYTHON_WITH_REPO := $(_CI_RUN_PYTHON_BASE) \
+# The repository is mounted read-only, so no run leaves caches behind.
+CI_RUN_PYTHON := $(_CI_RUN_BASE) \
 	-v "$(CURDIR):/repo:ro" \
+	-v webtrees-ci-pip-cache:/root/.cache/pip \
+	-w /repo \
 	-e WT_REPO_ROOT=/repo \
+	-e PYTHONDONTWRITEBYTECODE=1 \
+	--entrypoint sh \
 	$(CI_IMAGE_PYTHON)
 
 # jq against dev/versions.json + dev/php-versions.json.

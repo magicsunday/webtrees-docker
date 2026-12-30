@@ -68,8 +68,9 @@ auto_bump_signed_commit() {
     staged=$(git diff --cached --name-only)
     while IFS= read -r path; do
         [ -n "$path" ] || continue
+        # An assignment of its own, so a file that cannot be read stops the run.
         contents=$(base64 -w0 < "$path")
-        additions=$(jq --arg path "$path" --arg contents "$contents" \
+        additions=$(jq --arg path "$path" --rawfile contents <(printf '%s' "$contents") \
             '. + [{path: $path, contents: $contents}]' <<<"$additions")
     done <<<"$staged"
 
@@ -249,4 +250,87 @@ auto_bump_orphan_branch_guard() {
         echo "::error::git ls-remote failed for $branch with exit code $ls_rc (network/auth?), not the expected 2-for-absent" >&2
         exit 1
     fi
+}
+
+# Prints the conclusion of a workflow run once it has one. A failed query
+# counts as a run without a conclusion, so a short outage of the API does not
+# end the wait.
+#
+# Args:
+#   $1  run id
+auto_bump_wait_for_run() {
+    local conclusion attempt
+    for ((attempt = 0; attempt < 90; attempt++)); do
+        conclusion=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$1" --jq '.conclusion // ""') || conclusion=""
+        if [ -n "$conclusion" ]; then
+            printf '%s' "$conclusion"
+            return
+        fi
+        sleep 30
+    done
+    printf 'timeout'
+}
+
+# Builds and publishes the images of the whole catalog from a bump branch and
+# waits for the result, so the rolling tags of every row point at one build.
+# A bump with a moved release or digest merges only after its build succeeded,
+# because the next cron reads the merged state as done and would never build it
+# again. With this API version a dispatch answers with the id of the run.
+#
+# Args:
+#   $1  branch name
+#
+# Sets:
+#   build_result  conclusion of the run, "timeout" or "not started"
+#   build_status  sentence for the pull request and the tracking issue
+# The callers read build_status, shellcheck sees only this file.
+# shellcheck disable=SC2034
+auto_bump_build() {
+    local branch=$1 run_id build_run repair
+    run_id=$(gh api --method POST --header 'X-GitHub-Api-Version: 2026-03-10' \
+        "repos/${GITHUB_REPOSITORY}/actions/workflows/build.yml/dispatches" \
+        --raw-field "ref=${branch}" --jq .workflow_run_id) || run_id=""
+    if [ -n "$run_id" ]; then
+        build_result=$(auto_bump_wait_for_run "$run_id")
+        build_run="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${run_id}"
+    else
+        build_result="not started"
+        build_run="none"
+    fi
+
+    repair="fix the cause on this branch, start \`gh workflow run build.yml --ref ${branch}\`, wait for it, run any failed check of this pull request again and merge it."
+    case "$build_result" in
+        success)
+            build_status="The images are published by this run: ${build_run}."
+            ;;
+        timeout)
+            build_status="The image build ${build_run} had not ended when the wait was over, so auto-merge is off. When it ends with success, run any failed check of this pull request again and merge it. Otherwise ${repair}"
+            ;;
+        *)
+            build_status="The image build did not succeed (result: ${build_result}, run: ${build_run}), so auto-merge is off. To finish this, ${repair}"
+            ;;
+    esac
+}
+
+# Asks GitHub to merge the pull request once the CI is green.
+#
+# Args:
+#   $1  pull request URL
+#
+# Sets:
+#   merge_status  sentence for the tracking issue
+# Returns 1 when the request is refused, after saying so on the pull request.
+# The version bump reads merge_status, shellcheck sees only this file.
+# shellcheck disable=SC2034
+auto_bump_enable_merge() {
+    local pr_url=$1
+    if gh pr merge --auto --squash "$pr_url"; then
+        merge_status="The pull request merges by itself when the CI is green."
+        return 0
+    fi
+    merge_status="Auto-merge could not be enabled, merge the pull request by hand when the CI is green."
+    echo "::error::gh pr merge --auto failed for $pr_url, merge it by hand when the CI is green" >&2
+    gh pr comment "$pr_url" --body "$merge_status" \
+        || echo "::error::could not comment on $pr_url" >&2
+    return 1
 }

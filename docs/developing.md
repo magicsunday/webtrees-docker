@@ -1,6 +1,6 @@
 # webtrees-docker — Developer Guide
 
-This guide is for maintainers of `webtrees-docker` itself: the wizard, the
+This guide is for maintainers of `webtrees-docker` itself: the
 Docker images, and the compose chain. Self-hosters should follow the
 [README](../README.md) instead.
 
@@ -8,18 +8,19 @@ Docker images, and the compose chain. Self-hosters should follow the
 
 | Path | Purpose |
 |---|---|
-| `installer/` | Python wizard (Jinja templates + pytest suite) |
+| `install` | Installs webtrees for users |
+| `webtrees` | Backup, restore and update of an installation |
 | `rootfs/` | Files baked into the images at build time (nginx config, entrypoint scripts) |
-| `app/` | Bind-mounted webtrees source for `--mode dev` |
-| `setup/` | Composer manifests for the `core` and `full` editions plus webtrees patches |
-| `scripts/` | Buildbox helper scripts invoked by the make targets |
-| `Dockerfile` | Multi-stage build of the runtime images, the buildbox and the module tooling image (`grep '^FROM' Dockerfile` lists the stages); the wizard image is built separately from `installer/Dockerfile` |
+| `app/` | webtrees source of the development setup |
+| `setup/` | Composer manifests for the `core` and `full` editions, webtrees patches, `stage-dist.sh` (code tree of the image) and `setup.php` (setup of webtrees at the start) |
+| `scripts/` | Helper scripts of the make targets, those under `scripts/dev/` run on the host |
+| `Dockerfile` | Multi-stage build of the runtime images, the buildbox and the module tooling image (`grep '^FROM' Dockerfile` lists the stages) |
 | `compose.yaml` | Base service definitions (db, phpfpm, nginx) |
-| `compose.*.yaml` | Overlays merged into the chain via `COMPOSE_FILE` (publish, traefik, development, pma, modules, external) |
+| `compose.*.yaml` | Overlays merged into the chain via `COMPOSE_FILE` (selfsigned, https, publish, traefik, development, pma, modules, external) |
 | `Make/*.mk` | Make targets grouped by topic (application, build, docker, test, helpers) |
 | `dev/versions.json` | Manifest of supported webtrees + PHP version pairs driving CI |
-| `.github/workflows/` | `build.yml` (image build + smoke matrix) and `check-versions.yml` |
-| `tests/` | Host-side entrypoint tests (`tests/test-entrypoint.sh`) |
+| `.github/workflows/` | `build.yml` (image build + smoke matrix) and the `check-*.yml` pollers |
+| `tests/` | Host-side tests of the images, the launchers and the scripts, `make test` runs those of the entrypoint |
 
 ## Setup
 
@@ -32,9 +33,9 @@ of `make` targets drive those containers with host-side coreutils:
 | Tool | Used by |
 |---|---|
 | `docker` | Every CI target and the dev stack itself. |
-| Docker Compose plugin (`docker compose`) | `ci-compose-chains-lockstep`, `ci-portainer-templates-lockstep` and the dev stack. |
-| `bash`, `git` | `ci-shellcheck`, `ci-alpine-lockstep`, `ci-lockstep-tests`, the bundled scripts under `tests/` and `scripts/`. |
-| `cat`, `grep`, `sed`, `find`, `xargs`, `sort`, `comm`, `head`, `tail`, `wc`, `tr`, `printf`, `cp`, `mkdir`, `mktemp`, `column` | GNU coreutils as shipped on Linux/macOS/WSL — driven by the same Make recipes, `make help`'s own pipeline, and the bundled shell scripts. |
+| Docker Compose plugin (`docker compose`) | `ci-compose-chains-lockstep` and the dev stack. |
+| `bash`, `git` | `ci-shellcheck`, `ci-lockstep-tests`, the bundled scripts under `tests/` and `scripts/`. |
+| `cat`, `grep`, `sed`, `find`, `xargs`, `sort`, `comm`, `head`, `tail`, `wc`, `tr`, `printf`, `cp`, `mkdir`, `mktemp`, `tar`, `column` | GNU coreutils as shipped on Linux/macOS/WSL — driven by the same Make recipes, `make help`'s own pipeline, and the bundled shell scripts. |
 | `perl` | Lets the stages that run in parallel react to an aborted run. |
 | `awk` | The lockstep checkers that parse workflow / markdown structure (`ci-notify-needs-lockstep`, `ci-cron-poll-perms-lockstep`, and others). POSIX awk; gawk / mawk both work. |
 | `gh` (optional) | Auto-detected by the root Makefile to set `COMPOSER_AUTH`; without it, composer's anonymous rate limit applies. |
@@ -47,47 +48,44 @@ sufficiently equipped.
 
 ### Bootstrap
 
-Clone the repo and run the wizard in dev mode through the bundled
-launcher — it injects `--local-user-id $(id -u)` / `--local-user-name
-$(id -un)` so the rendered `.env` carries the host UID (the wizard runs
-as root inside its container and cannot detect it otherwise):
+On a host with a webtrees installation, read
+[One folder, one mode](upgrade.md#one-folder-one-mode) first. Setups with
+the same project name share their data.
+
+Clone the repository, set the environment up and start it:
 
 ```bash
 git clone https://github.com/magicsunday/webtrees-docker.git
 cd webtrees-docker
-./install --mode dev
+make install
+make up
 ```
 
-The wizard writes `.env` with the dev compose chain — `compose.yaml +
-compose.pma.yaml + compose.development.yaml`, plus
-`compose.publish.yaml` in standalone proxy mode — and bind-mounts
-`./app` into phpfpm. Bring the stack up with `make up`; webtrees lives
-at `http://localhost:50010`, phpMyAdmin at `http://localhost:50011`.
+`make install` asks nothing. It completes `.env`, builds the images, installs webtrees into `./app` and loads the language files. A setting that `.env` has already stays, so write own values there first, for example `APP_PORT`, `PMA_PORT` or `WEBTREES_VERSION`. Then open the address that `make up` prints and complete the setup wizard of webtrees. The database server is `db`, and name, user and password are in `.env` as `MARIADB_DATABASE`, `MARIADB_USER` and `MARIADB_PASSWORD`.
 
-Hostname customisation: pass `--dev-domain webtrees.local` (or any
-Traefik-resolvable host) to land the stack on that domain instead of
-`localhost:50010`. The wizard wires it through to `compose.traefik.yaml`
-and stores it in `.env` as `DEV_DOMAIN`. Re-run the install flow at
-any point with the same value to roll the change without touching the
-DB.
+The address is the one of this computer in the home network with port 50010, or `localhost` when none is found, and is reached with `https`. The certificate is one that nginx makes itself, so the browser warns once. phpMyAdmin is at `http://localhost:50011` and listens on this computer only. `make browser` starts a browser for tests on `localhost:3000`, which has no password and therefore also listens on this computer only.
 
-Use `./switch standalone` to flip back to the self-host stack for
-browser testing without losing your dev DB creds. The switch keeps
-`ENFORCE_HTTPS` from `.env`. With `TRUE`, the value of a fresh dev setup
-behind Traefik, the self-host stack redirects to HTTPS. Set it to `FALSE`
-before the switch to open that stack directly in the browser.
+The development setup is not protected. phpMyAdmin logs in by itself, behind Traefik too, so never run this setup where others can reach it. For a server use the installation of the [README](../README.md).
+
+The project is named after the folder. `make install` stops when Docker has containers, or a database, application or media volume, of that name which belong to another folder.
+
+For another setup write `COMPOSE_FILE` into `.env` before `make install`, the chains are listed in `.env.dist`. Behind Traefik write `DEV_DOMAIN=<your domain>` as well, phpMyAdmin is then reachable at `pma-<your domain>` and logs in by itself. With a database server of your own write `MARIADB_HOST` and `MARIADB_PASSWORD`.
+
+To try the self-host stack, install it in a folder of its own. See [`upgrade.md`](upgrade.md#one-folder-one-mode).
 
 ### Iterating on entrypoint or nginx config
 
-The compose dev overlay bind-mounts `rootfs/etc/nginx/` and
-`rootfs/docker-entrypoint.sh` from the source tree, so edits land live:
+The development setup mounts the nginx configuration under `rootfs/etc/nginx/` into the running container, so a change there applies after a restart:
 
 ```bash
-# nginx config tweak
 docker compose restart nginx
+```
 
-# entrypoint script change
-docker compose down phpfpm && docker compose up -d phpfpm
+The entrypoint scripts are part of the images, so rebuild them after a change:
+
+```bash
+make build
+make up
 ```
 
 PHP application code under `app/` is live by default — restart phpfpm
@@ -96,40 +94,10 @@ only when composer autoloader caches need refreshing
 buildbox; see `make help` for the asset targets in the corresponding
 module's working tree.
 
-## Wizard Development
-
-The Python wizard lives in `installer/` and has its own pytest suite
-(113 tests covering rendering, prompts, prerequisites, port probing,
-secrets, demo-tree generation, dev flow).
-
-```bash
-cd installer
-pip install -e .[test]
-pytest -q
-```
-
-Build the wizard image locally:
-
-```bash
-docker build -f installer/Dockerfile -t webtrees-installer:dev .
-```
-
-Render-only smoke against a throwaway workdir:
-
-```bash
-mkdir -p /tmp/wizard-smoke
-docker run --rm \
-  -v /tmp/wizard-smoke:/work \
-  webtrees-installer:dev \
-  --non-interactive --no-up --no-admin \
-  --edition full --proxy standalone --port 28080
-ls /tmp/wizard-smoke
-```
-
 ## Image Builds
 
 CI publishes these image families on `ghcr.io/magicsunday/`:
-`webtrees-php`, `webtrees-php-full`, `webtrees-nginx`, `webtrees-installer`, and
+`webtrees-php`, `webtrees-php-full`, `webtrees-nginx`, and
 `webtrees-docker-module-base`, the tooling image for the Make targets of the modules
 (tags `node<N>-php<X.Y>` and `node<N>`). It writes into the bind-mounted
 module checkout, so run it as the calling user
@@ -149,12 +117,12 @@ git tag v1.2.3 && git push origin v1.2.3
 ```
 
 `dev/versions.json` is the manifest. The matrix expands to every entry
-× `{php, php-full}` plus a single `nginx` and `installer` build. The
+× `{php, php-full}` plus a single `nginx` build. The
 `module-base` image is built independently of that manifest, with the Node
 major from the `Dockerfile` and the newest PHP minor from
 `dev/php-versions.json`. A follow-up smoke job starts the
 `core` and `full` edition with the freshly built image of each version pair. The
-`demo` and `dev` cells only render their files.
+`dev` cells only render their files.
 
 ## Common Make Targets
 
@@ -163,6 +131,7 @@ Stack lifecycle:
 | Target | Action |
 |---|---|
 | `make up` | Bring the compose chain up (`docker compose up -d`). |
+| `make browser` | Start the browser for tests. |
 | `make down` | Stop and remove containers; named volumes (database, media, app) survive. |
 | `make down-volumes` | Stop containers AND remove named volumes (database, media and app, which holds `data/` and any SQLite database). Irreversible. |
 | `make restart` | Restart all services. |
@@ -177,7 +146,7 @@ Buildbox + application:
 | `make bash` | Shell into the buildbox as the configured user. |
 | `make bash-root` | Same, but as root. |
 | `make build` | Rebuild the local images (dev mode only). |
-| `make install` | Run the application install scripts inside the buildbox. |
+| `make install` | Set up the development setup: `.env`, images, webtrees and language files. |
 | `make composer-install` | Composer install with the locked versions. |
 | `make composer-update` | Composer update against `app/composer.json`. |
 | `make update-languages` | Resync the webtrees language files. |
@@ -200,6 +169,10 @@ the manifest no longer accepts. Follow
 module or added an entry of your own, use `make composer-install`, because
 another `make install` drops them from the manifest.
 
+### Pictures
+
+The pictures of the development setup lie in `persistent/media`, or in the folder that `MEDIA_DIR` in `.env` names. webtrees does not see files that lie in `app/vendor/fisharebest/webtrees/data/media` on the host, because that folder is mounted over them. Move such files into the media folder and keep the ones that are there already.
+
 ### `make ci-test`
 
 `make ci-test` is the local way to run the checks that the `ci-test`
@@ -208,9 +181,8 @@ target and also calls the shared copy-paste detection. Run it green before a
 commit.
 
 The security workflow (`.github/workflows/security.yml`) has a yamllint job,
-which lints the `.github/` directory, the compose files at the repository root
-and the portainer compose template through its `paths` input. No `make` target
-runs that lint.
+which lints the `.github/` directory and the compose files at the repository root
+through its `paths` input. No `make` target runs that lint.
 
 Its `composer-audit` job audits the packages that the images ship, for every row
 of `dev/versions.json` in both editions. `scripts/workflow/audit-bundled-packages.sh`
@@ -221,7 +193,7 @@ published earlier contains. The job runs on the default branch, on its schedule
 and by hand, but not on a pull request. Run one cell locally with:
 
 ```bash
-./scripts/workflow/audit-bundled-packages.sh core 2.2.7 8.5
+./scripts/workflow/audit-bundled-packages.sh core <webtrees version> <PHP version>
 ```
 
 Each manifest of `setup/` ignores the advisories of the packages that webtrees
@@ -230,13 +202,13 @@ fails when a new advisory appears.
 
 Today's bundle:
 
-- `make ci-pytest` — installer Python test suite (137+ cases).
+- `make ci-pytest` — the Python tests of `tests/python`.
 - `make ci-cpd` runs copy-paste detection on the Python and Bash sources in the
   paths of `.jscpd.json`, with the jscpd version pinned in `package.json` and
   locked in `package-lock.json`. CI also runs it as its own `cpd` job through
   the shared workflow of the account's `.github` repository. A scan that
   analyzes no files fails.
-- `make ci-hadolint` lints `Dockerfile` and `installer/Dockerfile` at the
+- `make ci-hadolint` lints `Dockerfile` at the
   `warning` failure threshold, so a warning or an error fails the target.
 - `make ci-*-lockstep` — drift checks across canonical pin sources
   (image pins, port defaults, JSON catalog ↔ `.env.dist`, nginx tag
@@ -350,7 +322,9 @@ files of `setup/`. Repeat them when a patch fails, when `make install` refuses
 because `setup/` can have changed since.
 
 1. Update your checkout. If your `.env` sets `WEBTREES_VERSION`, set it to the
-   release of your webtrees line in `dev/versions.json`. Then run `make build`.
+   release of your webtrees line in `dev/versions.json`. If `COMPOSE_FILE` in
+   your `.env` names neither `compose.external.yaml` nor `compose.mariadb.yaml`,
+   add `compose.mariadb.yaml` after `compose.yaml`. Then run `make build`.
 2. Move everything except `README.md` from
    `app/vendor/fisharebest/webtrees/modules_v4` to a directory outside of
    `app/vendor/`.

@@ -1,86 +1,66 @@
-# Upgrading, switching modes, choosing a line
+# Updating webtrees
 
-User-facing procedures for an existing webtrees-docker install:
-moving to a newer webtrees release, switching between standalone /
-dev mode, picking which webtrees line your install tracks. For
-maintainer-side pin-bumping (Alpine / MariaDB / PHP base images),
-see [`maintenance.md`](maintenance.md) instead.
+## Update
 
-## Updating to a new webtrees release
-
-**Upgrades of existing installations are temporarily disabled.** The
-`upgrade` launcher exits without stopping the stack or changing any volume.
-Do not remove the app volume manually or run a saved copy of the old
-launcher. The app volume contains `data/config.ini.php` and, for SQLite
-installations, the database. A separate media or MariaDB volume does not
-protect those files.
-
-Keep the installation on its current working version. Before any future
-upgrade, make and verify a restorable backup of the app data, media,
-configuration, and any separate database. See [Backup](customizing.md#backup).
-A supported migration is tracked in
-[issue #300](https://github.com/magicsunday/webtrees-docker/issues/300).
-
-## Switching modes
-
-To toggle between standalone (production) and dev (module-maintainer):
+Run this in the folder of the installation:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/magicsunday/webtrees-docker/main/switch | bash -s -- dev
-curl -fsSL https://raw.githubusercontent.com/magicsunday/webtrees-docker/main/switch | bash -s -- standalone
+./webtrees update
 ```
 
-If you cloned the repo you can also run `./switch dev` / `./switch
-standalone` directly from the checkout. The launcher reads the
-existing `.env`, stops the current stack, and re-runs the wizard with
-the target mode — preserving the port, admin settings, and database
-credentials you used before.
+The script does these steps:
 
-When the switch does not finish, for example because an image cannot be
-pulled, the launcher stops the containers of the new mode and puts `.env`,
-`compose.yaml` and `Makefile` of the old mode back. It does not start the old
-stack again. It prints the command for that and the one that repeats the
-switch. Containers that are setting up their data for the first time finish
-that before they stop, which can take a few minutes.
+1. It saves the database to `backup/` and keeps the images in use under a name of their own.
+2. It loads the new images and takes the new compose files out of them. A compose file that you changed is kept as `<name>.bak-<date>`. Put own changes into `compose.override.yaml`, which an update leaves alone.
+3. It stops webtrees, brings the database to the new version and starts webtrees again.
 
-Switching INTO dev mode requires a git clone of this repo in the
-current directory; the wizard refuses otherwise.
+If a step before the stop fails, webtrees runs on as before. If the new version does not start, the script prints the command that brings the old version, its files and the database back:
 
-## Choosing a webtrees line
+```bash
+./webtrees restore backup/<folder>
+```
 
-Two parallel image tracks are published:
+If you had changed the version in `.env` for the update, the command changes it back.
 
-| Tag | Webtrees line | PHP versions built | When to pick |
-|---|---|---|---|
-| `latest`, `2`, `2.2` | 2.2.x (current) | 8.3 / 8.4 / 8.5 | New installs, active feature work. |
-| `2.1` | 2.1.x (LTS-style) | 8.3 / 8.4 | Stay on the older line until you are ready for the 2.1 → 2.2 upgrade. |
+What was entered after the update is lost with it. The backup of an update holds the database only, because an update does not change pictures and modules. For a copy of everything run `./webtrees backup` before.
 
-Pin a specific PHP minor with a fully-qualified tag — e.g.
-`ghcr.io/magicsunday/webtrees-php:2.1.27-php8.4` or
-`ghcr.io/magicsunday/webtrees-php:2.2.7-php8.5`. The line aliases
-(`latest`, `2`, `2.1`, `2.2`) belong to one PHP minor of their line, the row
-that names them in [`dev/versions.json`](../dev/versions.json). It can be
-older than the newest minor in the table. Pin a numeric tag if you need build
-determinism.
+Do not use the upgrade wizard in the control panel of webtrees. The code comes from the image, so the wizard is blocked there.
 
-The 2.1 line is set up in the browser only. The headless bootstrap
-(`WT_ADMIN_USER`) and the SMTP variables (`WT_SMTP_*`) need 2.2 or
-later, because 2.1 has no command line.
+The images of the old version take up space. Remove a folder in `backup/` that you do not need any more, and the next update removes its images.
 
-If an existing 2.1 installation fails to start or needs to move to 2.2,
-do not remove its app volume to re-seed the code. Keep the existing data
-and see the [upgrade warning](#updating-to-a-new-webtrees-release) above.
-The version tags in the table are for choosing a line, not a migration
-procedure.
+Several installations on one computer share the images of a version. After you brought one of them back to an older version, run `./webtrees update` in the others before you start them anew. In an installation that you stopped with `docker compose down`, run `docker compose pull` before you start it.
 
-## Related
+## Which version you get
 
-- [`customizing.md`](customizing.md) — `compose.override.yaml`
-  patterns (PHP limits, custom nginx snippets, third-party modules,
-  backup / restore).
-- [`installer-reference.md`](installer-reference.md) — every
-  installer flag, grouped by scenario.
-- [`maintenance.md`](maintenance.md) — maintainer-side pin bumping
-  (Alpine / MariaDB / PHP).
-- [`byod.md`](byod.md) — bring-your-own-data flags
-  (`--use-external-db`, `--db-data-path`, `--reuse-volumes`).
+The line `WEBTREES_TAG` in `.env` decides it.
+
+| Value | Version |
+|---|---|
+| `2.2` | The newest webtrees 2.2, the default |
+| `2.1` | The newest webtrees 2.1 |
+| `<webtrees version>-php<PHP version>` | Exactly this version of webtrees with this version of PHP. An update then loads only newer images of the web server and the database until you change the line |
+
+[`dev/versions.json`](../dev/versions.json) lists the versions of webtrees and PHP that are built.
+
+An update never moves from webtrees 2.1 to 2.2 by itself. To do so, make a backup, change the line to `WEBTREES_TAG=2.2` and run `./webtrees update`. There is no way from 2.2 back to 2.1 other than a backup from before.
+
+## Installations of an earlier version
+
+A folder whose `compose.yaml` mounts a volume `app` was made with an earlier version of the installer. It cannot be updated to this one. The installer recognizes such a folder, changes nothing and ends with a message. Stop the old installation first with `docker compose down` in its folder, without `-v`. Then install webtrees anew in an empty folder with another name. Keep the old folder and its volumes until you have taken from the old installation what you want to keep. The `app` volume contains `data/config.ini.php` and, with SQLite, the database. The pictures lie in a volume of their own, and so does the database of a MariaDB that came with the installation. An external database server keeps its database itself.
+
+## One folder, one mode
+
+Use a folder for either an installation or a development setup (`make install`), because their files and volumes would mix.
+
+Containers and volumes belong to a project name, and two setups with the same name would share their data. The installer therefore refuses a name that Docker knows already. These commands list the names in use, the second one also those of removed containers:
+
+```bash
+docker compose ls --all
+docker volume ls --filter label=com.docker.compose.project \
+  --format '{{.Label "com.docker.compose.project"}}' | sort -u
+```
+
+- An installation takes the name of its folder, in lower case and without characters such as dots. A line `COMPOSE_PROJECT_NAME` in `.env` wins over the folder.
+- A development setup takes the name of its folder as well, and `webtrees-dev` for a folder named `webtrees`.
+
+Clone this repository into a folder whose project name differs from that of the installation, see [`developing.md`](developing.md).

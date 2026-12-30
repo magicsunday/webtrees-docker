@@ -149,9 +149,18 @@ cat > "$OUT" <<EOF
 # NGINX_TRUSTED_PROXIES. trust-proxy-map.conf's combiner map OR-merges
 # this against the baked \$trusted_proxy_default into the canonical
 # \$trusted_proxy. Do NOT bind-mount — overwritten on every boot.
-geo \$trusted_proxy_extra {
+geo \$realip_remote_addr \$trusted_proxy_extra {
     default 0;
 ${CLEAN}}
+
+# A named proxy also tells the address of the visitor, for the log and for
+# webtrees. The first four are the ones trust-proxy-map.conf trusts by itself.
+real_ip_header X-Forwarded-For;
+set_real_ip_from 127.0.0.0/8;
+set_real_ip_from ::1/128;
+set_real_ip_from 172.16.0.0/12;
+set_real_ip_from fc00::/7;
+$(printf '%s' "$CLEAN" | sed 's/^ *\(.*\) 1;$/set_real_ip_from \1;/')
 EOF
 
 # Catch any remaining issues (duplicate CIDR, IPv6 form that survived the

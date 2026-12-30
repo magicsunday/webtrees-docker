@@ -1,0 +1,36 @@
+Block the upgrade wizard of the control panel.
+
+The code belongs to the image, so an upgrade in place would leave a mixture
+of releases. disable-upgrade-prompt.patch only
+hides the offer, the pages of the wizard do not ask that method.
+
+--- a/app/Http/RequestHandlers/UpgradeWizardConfirm.php
++++ b/app/Http/RequestHandlers/UpgradeWizardConfirm.php
+@@ -31,4 +31,7 @@
+     public function handle(ServerRequestInterface $request): ResponseInterface
+     {
++        // Upgrade-lock: the image brings the code. See setup/patches/block-upgrade-wizard.patch.
++        throw new \Fisharebest\Webtrees\Http\Exceptions\HttpNotFoundException('This installation is updated with its Docker image.');
++
+         return redirect(route(UpgradeWizardPage::class, ['continue' => 1]));
+     }
+--- a/app/Http/RequestHandlers/UpgradeWizardPage.php
++++ b/app/Http/RequestHandlers/UpgradeWizardPage.php
+@@ -56,4 +56,7 @@
+     public function handle(ServerRequestInterface $request): ResponseInterface
+     {
++        // Upgrade-lock: the image brings the code. See setup/patches/block-upgrade-wizard.patch.
++        throw new \Fisharebest\Webtrees\Http\Exceptions\HttpNotFoundException('This installation is updated with its Docker image.');
++
+         $this->layout = 'layouts/administration';
+ 
+--- a/app/Http/RequestHandlers/UpgradeWizardStep.php
++++ b/app/Http/RequestHandlers/UpgradeWizardStep.php
+@@ -90,4 +90,7 @@
+     public function handle(ServerRequestInterface $request): ResponseInterface
+     {
++        // Upgrade-lock: the image brings the code. See setup/patches/block-upgrade-wizard.patch.
++        throw new \Fisharebest\Webtrees\Http\Exceptions\HttpNotFoundException('This installation is updated with its Docker image.');
++
+         $zip_file   = Webtrees::ROOT_DIR . self::ZIP_FILENAME;
+         $zip_folder = Webtrees::ROOT_DIR . self::UPGRADE_FOLDER;

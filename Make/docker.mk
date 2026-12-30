@@ -3,7 +3,7 @@
 # =============================================================================
 
 # Build project URL
-ifeq (${ENFORCE_HTTPS},TRUE)
+ifneq ($(filter TRUE True true,${ENFORCE_HTTPS}),)
 	PROJECT_URL:= "https://${DEV_DOMAIN}"
 else
 	PROJECT_URL:= "http://${DEV_DOMAIN}"
@@ -15,7 +15,7 @@ endif
 
 #### Docker & Environment
 
-.PHONY: up down down-volumes restart status config logs bash bash-root
+.PHONY: up browser down down-volumes restart status config logs bash bash-root
 
 up: .logo ## Starts all defined docker containers.
 	${COMPOSE_BIN} up -d
@@ -23,13 +23,16 @@ up: .logo ## Starts all defined docker containers.
 	@echo -e "\033[0;32m ✔\033[0m Docker containers for ${COMPOSE_PROJECT_NAME} ... successfully STARTED"
 	@echo -e "\033[0;32m ✔\033[0m Project can be reached at ${FYELLOW}${PROJECT_URL}${FRESET}"
 
+browser: .logo ## Starts the browser for tests, which listens on this computer only (development setup).
+	${COMPOSE_BIN} --profile browser up -d browser
+
 down: .logo ## Stops and removes containers. Named volumes (database, media, app) survive — use `make down-volumes` to wipe them.
-	${COMPOSE_BIN} down
+	${COMPOSE_BIN} --profile browser down
 	@echo ""
 	@echo -e "\033[0;32m ✔\033[0m Docker containers for ${COMPOSE_PROJECT_NAME} ... successfully STOPPED"
 
 down-volumes: .logo ## Stops containers AND removes named volumes (database, media and app, which holds data/ and any SQLite database). Irreversible.
-	${COMPOSE_BIN} down -v
+	${COMPOSE_BIN} --profile browser down -v
 	@echo ""
 	@echo -e "\033[0;33m ⚠\033[0m Docker containers AND named volumes for ${COMPOSE_PROJECT_NAME} removed."
 

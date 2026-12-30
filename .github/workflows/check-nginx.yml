@@ -23,7 +23,7 @@ permissions:
 
 jobs:
     check:
-        uses: ./.github/workflows/cron-docker-hub-poll.yml
+        uses: $/.github/workflows/cron-docker-hub-poll.yml
         secrets:
             copilot_pat: ${{ secrets.COPILOT_PAT }}
         with:
@@ -33,7 +33,6 @@ jobs:
             # Dockerfile uses `nginx:<X.Y>-alpine`.
             pin_command: "jq -r .nginx_base dev/nginx-version.json"
             repo_name: nginx
-            name_filter: alpine
             regex: '^1\.[0-9]+-alpine$'
             # nginx-specific variants:
             #   strip_suffix=-alpine     drops the suffix so the result
@@ -53,7 +52,7 @@ jobs:
                 **Action checklist** — see [docs/maintenance.md → Bumping the nginx pin](../blob/main/docs/maintenance.md#bumping-the-nginx-pin) for the full procedure:
 
                   1. Review release notes for nginx ${VER} (config-format / module-set changes).
-                  2. Run `./scripts/bump/bump-nginx.sh ${VER}` — updates `dev/nginx-version.json` and syncs the 5 mirror sites enforced by the lockstep test. (`make bump-nginx VERSION=${VER}` is the equivalent convenience form for trusted-local invocations; see docs/maintenance.md for the trust-model trade-off.)
+                  2. Run `./scripts/bump/bump-nginx.sh ${VER}`, which updates `dev/nginx-version.json` and syncs the mirror sites enforced by the lockstep test. (`make bump-nginx VERSION=${VER}` is the equivalent convenience form for trusted-local invocations, see docs/maintenance.md for the trust-model trade-off.)
                   3. Run `make ci-pytest ci-lockstep-tests ci-nginx-config` locally.
                   4. Open a PR. `build.yml` builds the images on a `v*` release tag or when it is started by hand, not on a push to a branch.
                   5. After the image is built, pull it on the live host: `docker pull ghcr.io/magicsunday/webtrees-nginx:${VER}-r1`.

@@ -10,7 +10,8 @@ source "$(dirname "$0")/../lib/lockstep.sh"
 lockstep_init "$@"
 
 # Compose reads the .env next to the compose files, so the check runs on
-# copies and never sees the .env of the checkout.
+# copies and never sees the .env of the checkout. .env.dist leaves the passwords
+# empty, which the files refuse, so the check supplies them.
 project=$(mktemp -d)
 trap 'rm -rf -- "$project"' EXIT
 cp compose*.yaml "$project/"
@@ -25,7 +26,9 @@ check_chain() {
     fi
 
     if ! (cd "$project" \
-        && COMPOSE_FILE="$chain" MARIADB_HOST="$database_host" docker compose config -q); then
+        && COMPOSE_FILE="$chain" MARIADB_HOST="$database_host" \
+            MARIADB_PASSWORD=made-up MARIADB_ROOT_PASSWORD=made-up \
+            docker compose config -q); then
         echo "::error::Docker Compose rejects the chain documented in .env.dist: $chain" >&2
         exit 1
     fi

@@ -1,4 +1,4 @@
-ARG PHP_VERSION=8.3
+ARG PHP_VERSION=8.5
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
 ARG WEBTREES_VERSION=2.2.8
@@ -43,8 +43,8 @@ RUN php -r 'echo PHP_VERSION;' > /php-release
 ####################
 # Throwaway stage that composer-installs webtrees from the version-scoped
 # setup/composer-core-<major.minor>.json manifest (selected by WEBTREES_VERSION),
-# applies the patches it references via cweagans/composer-patches, and prepares
-# the public/ + html→public layout the entrypoint copies into /var/www.
+# applies the patches it references via cweagans/composer-patches, and builds
+# the code tree with setup/stage-dist.sh.
 #
 # Major-pin: `composer:2` auto-rolls within the 2.x line so patch and
 # minor bumps land without a manual update. A stricter pin would block
@@ -143,11 +143,16 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
  # rejects a release without the check.
  && grep -q "Upgrade-lock: bundled image is immutable" \
         vendor/fisharebest/webtrees/app/Services/UpgradeService.php \
+ && { test "$(cat vendor/fisharebest/webtrees/app/Http/RequestHandlers/UpgradeWizard*.php \
+        | grep -c "Upgrade-lock: the image brings the code")" = 3 \
+        || { echo "block-upgrade-wizard.patch does not cover every handler of the upgrade" >&2; exit 1; }; } \
  && { grep -q "Invalid census" \
         vendor/fisharebest/webtrees/app/Module/CensusAssistantModule.php \
         || { echo "webtrees ${WEBTREES_VERSION} lacks the census check, the 2.2 line needs 2.2.7 or later (WEBTREES_VERSION in .env)" >&2; exit 1; }; } \
  && grep -q "An empty body would become a non-empty stream" \
         vendor/fisharebest/webtrees/app/Http/Middleware/CompressResponse.php \
+ && grep -q 'bundledModules(\$own)' \
+        vendor/fisharebest/webtrees/app/Services/ModuleService.php \
  # The patches add-vendor-module-service.patch and skip-cached-family-members.patch
  # are referenced only from the 2.2 manifests.
  && case "${WEBTREES_VERSION}" in \
@@ -184,28 +189,12 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
  && git -C /tmp/webtrees-lang sparse-checkout set --no-cone /resources/lang \
  && git -C /tmp/webtrees-lang checkout --quiet \
  && cp -Rf /tmp/webtrees-lang/resources/lang/* vendor/fisharebest/webtrees/resources/lang/ \
- && rm -rf /tmp/webtrees-lang \
- # Promote webtrees' data/ directory out of vendor/ and replace it with a
- # relative symlink. Webtrees' Webtrees::DATA_DIR is hardcoded to
- # vendor/fisharebest/webtrees/data/; the symlink redirects that to the
- # top-level /var/www/html/data, which is the path end-users actually mount.
- # Result: no INDEX_DIRECTORY site-setting override needed for the
- # mount to work — webtrees' default resolves to the user's volume.
- && mv vendor/fisharebest/webtrees/data data \
- && ln -s ../../../data vendor/fisharebest/webtrees/data \
- # Stage the final layout under html/. The entrypoint copies /opt/webtrees-dist/.
- # into /var/www/ so the result lands at /var/www/html/{composer.json,vendor,public,data},
- # matching the classic PHP-hosting convention end-users expect. nginx serves
- # /var/www/html/public — no symlink trickery needed there. The patches/ directory
- # is intentionally not carried over; patches were applied at build time and
- # are not needed at runtime.
- && mkdir -p /opt/webtrees-dist/html \
- && mv composer.json composer.lock vendor public data /opt/webtrees-dist/html/ \
- && rm -rf /build/patches \
- && test -f /opt/webtrees-dist/html/public/index.php \
- && test -d /opt/webtrees-dist/html/vendor/fisharebest/webtrees \
- && test -L /opt/webtrees-dist/html/vendor/fisharebest/webtrees/data \
- && test -f /opt/webtrees-dist/html/data/.htaccess
+ && rm -rf /tmp/webtrees-lang
+
+# A layer of its own, so a change of the script does not repeat the install.
+# The entrypoint copies html/ to /var/www/html, and nginx serves its public/.
+COPY setup/stage-dist.sh /usr/local/bin/stage-dist.sh
+RUN stage-dist.sh /build /opt/webtrees-dist
 
 
 ##########################
@@ -271,11 +260,16 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
  # 2.2.x-only).
  && grep -q "Upgrade-lock: bundled image is immutable" \
         vendor/fisharebest/webtrees/app/Services/UpgradeService.php \
+ && { test "$(cat vendor/fisharebest/webtrees/app/Http/RequestHandlers/UpgradeWizard*.php \
+        | grep -c "Upgrade-lock: the image brings the code")" = 3 \
+        || { echo "block-upgrade-wizard.patch does not cover every handler of the upgrade" >&2; exit 1; }; } \
  && { grep -q "Invalid census" \
         vendor/fisharebest/webtrees/app/Module/CensusAssistantModule.php \
         || { echo "webtrees ${WEBTREES_VERSION} lacks the census check, the 2.2 line needs 2.2.7 or later (WEBTREES_VERSION in .env)" >&2; exit 1; }; } \
  && grep -q "An empty body would become a non-empty stream" \
         vendor/fisharebest/webtrees/app/Http/Middleware/CompressResponse.php \
+ && grep -q 'bundledModules(\$own)' \
+        vendor/fisharebest/webtrees/app/Services/ModuleService.php \
  && case "${WEBTREES_VERSION}" in \
         2.2.*) \
             test -f vendor/fisharebest/webtrees/app/Services/Composer/VendorModuleService.php \
@@ -290,27 +284,6 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
  # rationale): `find … | grep -q` lies on the failure path here.
  && stray_files="$(find patches -mindepth 1 -type f ! -name '*.patch')" \
  && { [ -z "${stray_files}" ] || { echo "stray non-patch files in patches/: ${stray_files}" >&2; exit 1; }; } \
- # Verify Magic-Sunday charts landed in the version-appropriate location.
- # The 2.1.x manifest allows `magicsunday/webtrees-module-installer-plugin`
- # (no VendorModuleService patch exists for 2.1 core), so the plugin
- # relocates each chart to `vendor/fisharebest/webtrees/modules_v4/<chart>/`
- # — where webtrees 2.1's native module loader picks them up. The 2.2.x
- # manifest explicitly disables the plugin (`: false`) because the
- # add-vendor-module-service.patch teaches 2.2 core to load modules
- # directly from `vendor/magicsunday/`. Same goal (charts loadable as
- # modules), different layouts driven by what each core release supports.
- && case "${WEBTREES_VERSION}" in \
-        2.1.*) \
-            test -d vendor/fisharebest/webtrees/modules_v4/webtrees-fan-chart \
-            && test -d vendor/fisharebest/webtrees/modules_v4/webtrees-pedigree-chart \
-            && test -d vendor/fisharebest/webtrees/modules_v4/webtrees-descendants-chart \
-            ;; \
-        2.2.*) \
-            test -d vendor/magicsunday/webtrees-fan-chart \
-            && test -d vendor/magicsunday/webtrees-pedigree-chart \
-            && test -d vendor/magicsunday/webtrees-descendants-chart \
-            ;; \
-    esac \
  # composer install --prefer-dist pulls fisharebest/webtrees from packagist,
  # which strips resources/lang/<locale>/messages.po via .gitattributes
  # export-ignore. Without those files webtrees' SetupWizard fatals on the
@@ -328,17 +301,34 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
  && git -C /tmp/webtrees-lang sparse-checkout set --no-cone /resources/lang \
  && git -C /tmp/webtrees-lang checkout --quiet \
  && cp -Rf /tmp/webtrees-lang/resources/lang/* vendor/fisharebest/webtrees/resources/lang/ \
- && rm -rf /tmp/webtrees-lang \
- # Layout promotion (same as core)
- && mv vendor/fisharebest/webtrees/data data \
- && ln -s ../../../data vendor/fisharebest/webtrees/data \
- && mkdir -p /opt/webtrees-dist/html \
- && mv composer.json composer.lock vendor public data /opt/webtrees-dist/html/ \
- && rm -rf /build/patches \
- && test -f /opt/webtrees-dist/html/public/index.php \
- && test -d /opt/webtrees-dist/html/vendor/fisharebest/webtrees \
- && test -L /opt/webtrees-dist/html/vendor/fisharebest/webtrees/data \
- && test -f /opt/webtrees-dist/html/data/.htaccess
+ && rm -rf /tmp/webtrees-lang
+
+COPY setup/stage-dist.sh /usr/local/bin/stage-dist.sh
+RUN stage-dist.sh /build /opt/webtrees-dist \
+ # The charts must have left vendor/ and modules_v4/, or an own copy would lose.
+ && test "$(ls /opt/webtrees-dist/html/bundled_modules)" = "$(printf '%s\n' \
+        webtrees-descendants-chart webtrees-fan-chart webtrees-pedigree-chart)"
+
+
+###############
+# STACK FILES #
+###############
+# The compose files of an installation and the script for backup and update. The image
+# brings them along, so that they always fit its code. A stage of its own lets a test read them without the image.
+FROM scratch AS stack-files
+
+COPY --chmod=0644 \
+     compose.yaml \
+     compose.external-db.yaml \
+    compose.https.yaml \
+     compose.mariadb.yaml \
+     compose.media.yaml \
+     compose.publish.yaml \
+    compose.selfsigned.yaml \
+     compose.sqlite.yaml \
+     compose.traefik.yaml \
+     /
+COPY --chmod=0755 webtrees /
 
 
 ###############
@@ -352,7 +342,7 @@ FROM php-source AS php-base
 # docker-entrypoint.sh dependencies.
 #
 # DL3018 (pin apk versions) intentionally suppressed: this image tracks a
-# rolling Alpine base (see check-alpine.yml), so pinning every package
+# rolling Alpine base, so pinning every package
 # patch version would generate churn on every base bump without
 # reproducibility gain — the next bump rotates all packages anyway.
 # hadolint ignore=DL3018
@@ -392,11 +382,18 @@ COPY rootfs/usr/local/etc/php/conf.d/*.ini $PHP_INI_DIR/conf.d/
 # php-fpm pool overrides — `zz-catch-workers-output.conf` makes the FPM
 # master forward worker stdout/stderr to docker logs so php errors and
 # any sendmail_path-invoked subprocess output stay visible.
+# `zz-environment.conf` hides the environment of the container from PHP pages.
 COPY rootfs/usr/local/etc/php-fpm.d/*.conf /usr/local/etc/php-fpm.d/
 
 # Entrypoint
 COPY rootfs/docker-entrypoint.sh /docker-entrypoint.sh
-RUN chmod +x /docker-entrypoint.sh
+COPY setup/setup.php /opt/webtrees-setup/setup.php
+# The scripts of existing installations read this path, so it has to stay.
+COPY --from=stack-files / /opt/webtrees-stack/
+# www-data runs the setup script, whatever the rights in the checkout are.
+# `COPY --chmod` would also set the mode of the new directory.
+RUN chmod +x /docker-entrypoint.sh \
+ && chmod -R a+rX /opt/webtrees-setup
 
 ENTRYPOINT ["/docker-entrypoint.sh"]
 CMD ["php-fpm"]
@@ -408,7 +405,7 @@ CMD ["php-fpm"]
 FROM php-base AS php-build
 
 # Re-declare ARGs (out of scope across FROM boundaries)
-ARG PHP_VERSION=8.3
+ARG PHP_VERSION=8.5
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
 ARG WEBTREES_VERSION=2.2.8
@@ -428,7 +425,7 @@ LABEL org.opencontainers.image.title="Webtrees PHP-FPM" \
       org.opencontainers.image.ref.name="webtrees-php:${PHP_VERSION}" \
       net.webtrees.upgrade-locked="true"
 
-# Bundle the composer-installed webtrees for first-run initialisation.
+# The code tree that the entrypoint puts in place.
 COPY --from=webtrees-build /opt/webtrees-dist /opt/webtrees-dist
 
 
@@ -437,7 +434,7 @@ COPY --from=webtrees-build /opt/webtrees-dist /opt/webtrees-dist
 ##############################
 FROM php-base AS php-build-full
 
-ARG PHP_VERSION=8.3
+ARG PHP_VERSION=8.5
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
 ARG WEBTREES_VERSION=2.2.8
@@ -478,7 +475,7 @@ RUN rm /usr/local/bin/docker-entrypoint.sh
 FROM php-build AS build-box
 
 # Re-declare ARGs (same reason as in php-build stage).
-ARG PHP_VERSION=8.3
+ARG PHP_VERSION=8.5
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
 ARG WEBTREES_VERSION=2.2.8
@@ -497,7 +494,7 @@ COPY --from=node-source /usr/local/lib/node_modules/ /usr/local/lib/node_modules
 # The Node binary needs libatomic (amd64 only) and libstdc++. The version calls stop the build
 # when Node misses a library, because no later step starts it.
 # DL3018 (pin apk versions) intentionally suppressed: this image tracks a
-# rolling Alpine base (see check-alpine.yml), so pinning every package
+# rolling Alpine base, so pinning every package
 # patch version would generate churn on every base bump without
 # reproducibility gain — the next bump rotates all packages anyway.
 # hadolint ignore=DL3018
@@ -565,7 +562,7 @@ ENTRYPOINT ["/docker-entrypoint.sh", "/opt/user-entrypoint.sh"]
 # depend on the PHP version, so CI publishes the newest minor only.
 FROM php:${PHP_VERSION}-cli-alpine AS module-base
 
-ARG PHP_VERSION=8.3
+ARG PHP_VERSION=8.5
 ARG NODE_VERSION
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
@@ -644,7 +641,7 @@ SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 # Re-declare past the FROM so the rest of this stage can interpolate it
 # into LABEL values and downstream FROM stages.
 ARG NGINX_BASE=1.30
-ARG NGINX_CONFIG_REVISION=1
+ARG NGINX_CONFIG_REVISION=2
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
 
@@ -662,6 +659,9 @@ LABEL org.opencontainers.image.title="Webtrees nginx" \
       org.opencontainers.image.base.name="nginx:${NGINX_BASE}-alpine" \
       org.opencontainers.image.ref.name="webtrees-nginx:${NGINX_BASE}-r${NGINX_CONFIG_REVISION}"
 
+# The template reads this variable, so it needs a value when nobody sets one.
+ENV ENFORCE_HTTPS=FALSE
+
 # Baked configs: conf.d, includes, templates.
 COPY rootfs/etc/nginx/conf.d /etc/nginx/conf.d
 COPY rootfs/etc/nginx/includes /etc/nginx/includes
@@ -676,6 +676,11 @@ RUN chmod +x /docker-entrypoint.d/*.sh
 # Empty override directory — users mount their own snippets in.
 RUN mkdir -p /etc/nginx/conf.d/custom
 
+# /docker-entrypoint.d/40-self-signed.sh makes certificates with it. The version
+# is not pinned, the reason is the same as in the buildbox stage.
+# hadolint ignore=DL3018
+RUN apk add --no-cache openssl
+
 # Validate config at build time so syntax errors fail the build.
 # Two prep steps are needed before `nginx -t` works:
 #   1. Run the upstream image's envsubst script so the templates/ directory
@@ -688,7 +693,7 @@ RUN mkdir -p /etc/nginx/conf.d/custom
 #      RUN sandbox's /etc/hosts without making the file writable. Docker
 #      overrides /etc/hosts at runtime with the real network entry, so the
 #      build-time stub never reaches a running container.
-RUN ENFORCE_HTTPS=FALSE /docker-entrypoint.d/20-envsubst-on-templates.sh \
+RUN /docker-entrypoint.d/20-envsubst-on-templates.sh \
  && nginx -t -c /etc/nginx/nginx.conf 2>&1 | tee /tmp/nginx-t.log \
  && grep -q "syntax is ok" /tmp/nginx-t.log \
  && grep -q "test is successful" /tmp/nginx-t.log \

@@ -9,270 +9,28 @@ set -o errexit -o nounset -o pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/lockstep.sh"
 
 # ──────────────────────────────────────────────────────────────────────
-# ci-alpine-lockstep — stray reference drift
-# ──────────────────────────────────────────────────────────────────────
-# `alpine:9.99` is guaranteed to differ from any real canonical pin so
-# the test stays decoupled from the current ALPINE_BASE_IMAGE value.
-echo "Setting up: stray alpine:9.99 reference in docs/customizing.md"
-printf '\nalpine:9.99\n' >> "$worktree/docs/customizing.md"
-assert_lockstep_fails \
-    "ci-alpine-lockstep: stray alpine:9.99 reference fails the drift scan" \
-    ci-alpine-lockstep \
-    "Alpine pin drift detected"
-restore_worktree
-
-# ──────────────────────────────────────────────────────────────────────
-# ci-alpine-lockstep — malformed pin shape (X.Y.Z patch suffix)
-# ──────────────────────────────────────────────────────────────────────
-echo "Setting up: ALPINE_BASE_IMAGE bumped to a patch-pinned alpine:3.23.4"
-sed -i 's|^ALPINE_BASE_IMAGE.*$|ALPINE_BASE_IMAGE = "alpine:3.23.4"|' \
-    "$worktree/installer/webtrees_installer/_alpine.py"
-assert_lockstep_fails \
-    "ci-alpine-lockstep: ALPINE_BASE_IMAGE='alpine:3.23.4' violates the minor-only pin policy" \
-    ci-alpine-lockstep \
-    "violates the minor-only pin policy"
-restore_worktree
-
-# ──────────────────────────────────────────────────────────────────────
-# ci-healthcheck-lockstep — start_period drift between root + installer template
-# ──────────────────────────────────────────────────────────────────────
-# Helper: rewrite a `start_period:` line that lives AFTER `nginx:` to a
-# specified value (or blank it). The two-step (grep -n + sed range)
-# anchors the substitution to the nginx-or-later region of the file so
-# db/phpfpm start_period lines above it cannot be mutated even if a
-# future canonical value collides with theirs.
-#
-# The pre/post-mutation hash assertion guards against the canonical
-# value ever leaving the `[0-9]+s` shape (e.g. someone bumping to `1m`):
-# the sed pattern would no-op silently and the failure-path test would
-# falsely succeed via assert_lockstep_fails seeing no drift. Fail loud
-# so the helper itself trips before the recipe is even invoked.
-#
-# Issue #141: the installer templates now consume a shared
-# `nginx_healthcheck()` macro from `_compose_macros.j2`. Drift fixtures
-# that previously mutated the template's inline `start_period:` now
-# target the macro file via mutate_nginx_macro_start_period.
-mutate_nginx_start_period() {
-    local file=$1 new_value=$2
-    local nginx_line
-    nginx_line=$(grep -n '^    nginx:' "$file" | head -1 | cut -d: -f1)
-    [ -n "$nginx_line" ] || {
-        echo "FAIL: $file has no '    nginx:' anchor (indent changed?)"
-        return 1
-    }
-    local before_hash after_hash
-    before_hash=$(md5sum "$file" | awk '{print $1}')
-    sed -i "${nginx_line},\$ s|\\(start_period:\\) [0-9]*s|\\1 ${new_value}|" "$file"
-    after_hash=$(md5sum "$file" | awk '{print $1}')
-    if [ "$before_hash" = "$after_hash" ]; then
-        echo "FAIL: mutate_nginx_start_period made no change to $file" \
-             "— canonical start_period value may have left the [0-9]+s shape;" \
-             "update the sed pattern in this helper"
-        return 1
-    fi
-}
-
-# Counterpart for the shared installer-side macro. Walks from the
-# `nginx_healthcheck` macro header to its `endmacro` terminator and
-# replaces the start_period literal — the macro file carries one
-# start_period that BOTH rendered templates inherit.
-mutate_nginx_macro_start_period() {
-    local file=$1 new_value=$2
-    local before_hash after_hash
-    before_hash=$(md5sum "$file" | awk '{print $1}')
-    # Same anchored sed range the production lockstep uses
-    # (`{%- macro nginx_healthcheck(` … `{%- endmacro -%}`) so a
-    # stray comment containing the substring `macro nginx_healthcheck`
-    # cannot shift either surface's range.
-    sed -i "/{%- macro nginx_healthcheck(/,/{%- endmacro -%}/{s|\\(start_period:\\) [0-9]*s|\\1 ${new_value}|;}" "$file"
-    after_hash=$(md5sum "$file" | awk '{print $1}')
-    if [ "$before_hash" = "$after_hash" ]; then
-        echo "FAIL: mutate_nginx_macro_start_period made no change to $file" \
-             "— nginx_healthcheck macro may have moved or the value left the [0-9]+s shape"
-        return 1
-    fi
-}
-
-echo "Setting up: compose.yaml nginx start_period mutated to 99s"
-mutate_nginx_start_period "$worktree/compose.yaml" "99s"
-assert_lockstep_fails \
-    "ci-healthcheck-lockstep: compose.yaml drift surfaces a clear error" \
-    ci-healthcheck-lockstep \
-    "start_period drift"
-restore_worktree
-
-# ──────────────────────────────────────────────────────────────────────
-# ci-healthcheck-lockstep — macro-side drift (both rendered templates
-# inherit the same start_period, so a single mutation covers both)
-# ──────────────────────────────────────────────────────────────────────
-echo "Setting up: _compose_macros.j2 nginx start_period mutated to 99s"
-mutate_nginx_macro_start_period \
-    "$worktree/installer/webtrees_installer/templates/_compose_macros.j2" "99s"
-assert_lockstep_fails \
-    "ci-healthcheck-lockstep: installer macro drift surfaces a clear error" \
-    ci-healthcheck-lockstep \
-    "start_period drift"
-restore_worktree
-
-# ──────────────────────────────────────────────────────────────────────
-# ci-healthcheck-lockstep — start_period missing entirely on one side
-# ──────────────────────────────────────────────────────────────────────
-echo "Setting up: installer macro nginx start_period blanked"
-# Blank the value (keep the key) so the file shape stays parseable and
-# the failure is "not found", not a Jinja syntax error.
-mutate_nginx_macro_start_period \
-    "$worktree/installer/webtrees_installer/templates/_compose_macros.j2" ""
-assert_lockstep_fails \
-    "ci-healthcheck-lockstep: blank start_period in macro fails the lookup" \
-    ci-healthcheck-lockstep \
-    "start_period not found"
-restore_worktree
-
-# ──────────────────────────────────────────────────────────────────────
-# ci-healthcheck-lockstep — entire start_period line deleted from macro
-# ──────────────────────────────────────────────────────────────────────
-echo "Setting up: installer macro nginx start_period line deleted entirely"
-# A future refactor that drops the start_period: key altogether (vs the
-# blanked-value case above) must still surface as `::error::start_period
-# not found`, not a bash-pipefail abort with no annotation.
-sed -i '/{%- macro nginx_healthcheck(/,/{%- endmacro -%}/{/start_period:/d;}' \
-    "$worktree/installer/webtrees_installer/templates/_compose_macros.j2"
-assert_lockstep_fails \
-    "ci-healthcheck-lockstep: deleted start_period line in template fails the lookup" \
-    ci-healthcheck-lockstep \
-    "start_period not found"
-restore_worktree
-
-# ──────────────────────────────────────────────────────────────────────
 # ci-port-default-lockstep — default port drift in a mirror site
 # ──────────────────────────────────────────────────────────────────────
-echo "Setting up: docs/env-vars.md APP_PORT default mutated from 28080 to 80"
+echo "Setting up: install without a default port"
+# shellcheck disable=SC2016  # the variable is literal text of install
+sed -i 's|^readonly PORT_HTTPS=.*|readonly PORT_HTTPS=|' "$worktree/install"
+assert_lockstep_fails \
+    "ci-port-default-lockstep: fails when install names no default port" \
+    ci-port-default-lockstep \
+    "Could not read PORT_HTTPS from install"
+restore_worktree
+
+echo "Setting up: docs/env-vars.md APP_PORT default mutated from 28443 to 80"
 # docs/env-vars.md is the exact site that drifted historically (see the
 # recipe comment) — re-create the regression so the lockstep target
 # proves it catches it now.
 # shellcheck disable=SC2016  # markdown backticks are literal in the sed pattern
-sed -i 's|compose default `28080`|compose default `80`|' \
+sed -i 's|compose default `28443`|compose default `80`|; s|28443|80|g' \
     "$worktree/docs/env-vars.md"
 assert_lockstep_fails \
     "ci-port-default-lockstep: docs/env-vars.md drift surfaces a clear error" \
     ci-port-default-lockstep \
-    "docs/env-vars.md(default)"
-restore_worktree
-
-# ──────────────────────────────────────────────────────────────────────
-# ci-port-default-lockstep — fallback port drift in README
-# ──────────────────────────────────────────────────────────────────────
-echo "Setting up: README.md fallback 28081 mutated"
-# README is the only site that mentions both the default and the
-# fallback port, so it is the canonical fallback mirror.
-sed -i 's|28081|99999|g' "$worktree/README.md"
-assert_lockstep_fails \
-    "ci-port-default-lockstep: README.md fallback drift surfaces a clear error" \
-    ci-port-default-lockstep \
-    "README.md(fallback)"
-restore_worktree
-
-# ──────────────────────────────────────────────────────────────────────
-# ci-port-default-lockstep — parser fails when _DEFAULT_PORT is missing
-# ──────────────────────────────────────────────────────────────────────
-echo "Setting up: flow.py _DEFAULT_PORT line stripped"
-# Bypass the literal so the parser returns empty and trips its own
-# `::error::` annotation rather than silently emitting empty values
-# that would then make every mirror site falsely look drift-free.
-sed -i 's|^_DEFAULT_PORT = 28080$|# _DEFAULT_PORT removed for test|' \
-    "$worktree/installer/webtrees_installer/flow.py"
-assert_lockstep_fails \
-    "ci-port-default-lockstep: parser fails loud when _DEFAULT_PORT is missing" \
-    ci-port-default-lockstep \
-    "Could not parse _DEFAULT_PORT"
-restore_worktree
-
-# ──────────────────────────────────────────────────────────────────────
-# ci-port-default-lockstep — parser fails when _FALLBACK_PORT is missing
-# ──────────────────────────────────────────────────────────────────────
-echo "Setting up: flow.py _FALLBACK_PORT line stripped"
-# Parity with the _DEFAULT_PORT case — both error branches in
-# scripts/lockstep/parse-port-defaults.sh must trip on a missing constant.
-sed -i 's|^_FALLBACK_PORT = 28081$|# _FALLBACK_PORT removed for test|' \
-    "$worktree/installer/webtrees_installer/flow.py"
-assert_lockstep_fails \
-    "ci-port-default-lockstep: parser fails loud when _FALLBACK_PORT is missing" \
-    ci-port-default-lockstep \
-    "Could not parse _FALLBACK_PORT"
-restore_worktree
-
-# ──────────────────────────────────────────────────────────────────────
-# ci-port-default-lockstep — default == fallback collapses semantics
-# ──────────────────────────────────────────────────────────────────────
-echo "Setting up: flow.py _FALLBACK_PORT mutated to equal _DEFAULT_PORT"
-# When the two constants share a value, flow.py:_resolve_port's
-# `if port == _FALLBACK_PORT` branch silently never fires — the
-# wizard would think it has a fallback when it doesn't. The parser
-# now asserts they differ.
-sed -i 's|^_FALLBACK_PORT = 28081$|_FALLBACK_PORT = 28080|' \
-    "$worktree/installer/webtrees_installer/flow.py"
-assert_lockstep_fails \
-    "ci-port-default-lockstep: parser rejects _DEFAULT_PORT == _FALLBACK_PORT" \
-    ci-port-default-lockstep \
-    "_DEFAULT_PORT and _FALLBACK_PORT must differ"
-restore_worktree
-
-# ──────────────────────────────────────────────────────────────────────
-# scripts/lockstep/parse-alpine-pin.sh — happy-path variants
-# ──────────────────────────────────────────────────────────────────────
-echo "Setting up: parser fixture (canonical assignment)"
-assert_parser_outputs \
-    "parse-alpine-pin: canonical 'KEY = \"alpine:3.23\"'" \
-    'ALPINE_BASE_IMAGE = "alpine:3.23"' \
-    "alpine:3.23"
-restore_worktree
-
-echo "Setting up: parser fixture (Final[str] type annotation)"
-assert_parser_outputs \
-    "parse-alpine-pin: 'KEY: Final[str] = \"alpine:3.23\"'" \
-    'ALPINE_BASE_IMAGE: Final[str] = "alpine:3.23"' \
-    "alpine:3.23"
-restore_worktree
-
-echo "Setting up: parser fixture (indented + single quotes)"
-assert_parser_outputs \
-    "parse-alpine-pin: indented + single-quoted" \
-    "    ALPINE_BASE_IMAGE = 'alpine:3.23'" \
-    "alpine:3.23"
-restore_worktree
-
-echo "Setting up: parser fixture (inline comment with another alpine literal)"
-# Verifies the sed extractor anchors on the RHS after `=`, not on any
-# alpine literal that happens to appear later on the line (e.g. in a
-# bump-history comment).
-assert_parser_outputs \
-    "parse-alpine-pin: inline comment with stray alpine literal is ignored" \
-    'ALPINE_BASE_IMAGE = "alpine:3.23"  # was "alpine:9.99" before bump' \
-    "alpine:3.23"
-restore_worktree
-
-# ──────────────────────────────────────────────────────────────────────
-# scripts/lockstep/parse-alpine-pin.sh — parse-failure path
-# ──────────────────────────────────────────────────────────────────────
-echo "Setting up: parser fixture (no ALPINE_BASE_IMAGE assignment)"
-assert_parser_fails \
-    "parse-alpine-pin: empty file fails with parse error" \
-    "# no pin defined here" \
-    "Could not parse ALPINE_BASE_IMAGE"
-restore_worktree
-
-echo "Setting up: parser fixture (unquoted RHS)"
-assert_parser_fails \
-    "parse-alpine-pin: unquoted RHS fails with parse error" \
-    'ALPINE_BASE_IMAGE = alpine:3.23' \
-    "Could not parse ALPINE_BASE_IMAGE"
-restore_worktree
-
-echo "Setting up: parser fixture (non-alpine quoted RHS)"
-assert_parser_fails \
-    "parse-alpine-pin: non-alpine image rejected" \
-    'ALPINE_BASE_IMAGE = "debian:bookworm"' \
-    "Could not parse ALPINE_BASE_IMAGE"
+    "docs/env-vars.md(28443)"
 restore_worktree
 
 # ──────────────────────────────────────────────────────────────────────
@@ -293,7 +51,7 @@ restore_worktree
 # Both go RED if the canonicalising `repo_root=$(pwd)` is dropped from
 # lockstep_init.
 
-# (a) file-read path — parse-mariadb-pin.sh reads `${repo_root}/installer/…`.
+# (a) file-read path — parse-mariadb-pin.sh reads `${repo_root}/…`.
 echo "Setting up: parse-mariadb-pin with a relative repo_root arg from a different CWD"
 mariadb_name="lockstep_init: relative root resolves a \${repo_root}/… file read (parse-mariadb-pin)"
 mariadb_abs=$(cd "$worktree" && ./scripts/lockstep/parse-mariadb-pin.sh 2>/dev/null) || true
@@ -373,7 +131,7 @@ restore_worktree
 # verify=False (Python requests / urllib3 idiom).
 echo "Setting up: inject 'verify=False' into a Python module"
 printf '\n# pretend bypass\n_resp = requests.get("https://example.com", verify=False)\n' \
-    >> "$worktree/installer/webtrees_installer/_progress.py"
+    >> "$worktree/scripts/bump/bump-nginx.py"
 assert_lockstep_fails \
     "ci-tls-verify-lockstep: verify=False flagged" \
     "ci-tls-verify-lockstep" \
@@ -550,8 +308,8 @@ restore_worktree
 # reusable's jobs need, so the run is rejected at startup. The reusable
 # is the single source of truth; removing the caller's grant must surface
 # the missing scope by name.
-echo "Setting up: strip 'actions: write' from check-alpine.yml top-level permissions"
-sed -i '/^    actions: write$/d' "$worktree/.github/workflows/check-alpine.yml"
+echo "Setting up: strip 'actions: write' from check-nginx.yml top-level permissions"
+sed -i '/^    actions: write$/d' "$worktree/.github/workflows/check-nginx.yml"
 assert_lockstep_fails \
     "ci-cron-poll-perms-lockstep: under-granting caller flagged" \
     "ci-cron-poll-perms-lockstep" \
@@ -563,6 +321,17 @@ restore_worktree
 assert_lockstep_passes \
     "ci-cron-poll-perms-lockstep: clean tree passes" \
     "ci-cron-poll-perms-lockstep"
+restore_worktree
+
+# A caller written with the other local reference form is checked as well.
+echo "Setting up: a './' caller in check-nginx.yml without 'actions: write'"
+sed -i 's|uses: \$/.github/workflows/cron-docker-hub-poll.yml|uses: ./.github/workflows/cron-docker-hub-poll.yml|' \
+    "$worktree/.github/workflows/check-nginx.yml"
+sed -i '/^    actions: write$/d' "$worktree/.github/workflows/check-nginx.yml"
+assert_lockstep_fails \
+    "ci-cron-poll-perms-lockstep: under-granting './' caller flagged" \
+    "ci-cron-poll-perms-lockstep" \
+    "actions: write"
 restore_worktree
 
 # Parser tolerates a trailing inline comment on a grant line (a #182
@@ -633,35 +402,30 @@ restore_worktree
 # ci-compose-chains-lockstep
 # ──────────────────────────────────────────────────────────────────────
 
-# The Traefik overlay configures phpMyAdmin and leaves its image to another
-# overlay. The note goes as well, because the error of a variant starts with
-# the text of the chain.
-sed -i \
-    -e '/Add :compose\.modules\.yaml/d' \
-    -e 's/^#COMPOSE_FILE=compose\.yaml:compose\.pma\.yaml:compose\.traefik\.yaml$/#COMPOSE_FILE=compose.yaml:compose.traefik.yaml/' \
-    "$worktree/.env.dist"
+# The development overlay configures phpMyAdmin and leaves its image to another file.
+sed -i '/^# 3\./,/^# 4\./s/:compose\.pma\.yaml//' "$worktree/.env.dist"
 assert_lockstep_fails \
     "ci-compose-chains-lockstep: chain without the phpMyAdmin overlay flagged" \
     "ci-compose-chains-lockstep" \
-    "::error::Docker Compose rejects the chain documented in .env.dist: compose.yaml:compose.traefik.yaml"
+    "::error::Docker Compose rejects the chain documented in .env.dist: compose.yaml:compose.mariadb.yaml:compose.development.yaml:compose.selfsigned.yaml"
 restore_worktree
 
 # The last chain has two notes, each of them is a variant.
-for overlay in publish external; do
-    sed -i "/^# 4\\./,\$s/Add :compose\\.$overlay\\.yaml/Add :compose.absent.yaml/" "$worktree/.env.dist"
+for overlay in selfsigned traefik; do
+    sed -i "/^# 5\\./,\$s/Add :compose\\.$overlay\\.yaml/Add :compose.absent.yaml/" "$worktree/.env.dist"
     assert_lockstep_fails \
         "ci-compose-chains-lockstep: absent overlay in place of the $overlay note flagged" \
         "ci-compose-chains-lockstep" \
-        "compose.traefik.yaml:compose.absent.yaml"
+        "compose.external.yaml:compose.absent.yaml"
     restore_worktree
 done
 
 # shellcheck disable=SC2016  # the variable is for Docker Compose
-printf '\nx-probe: ${MARIADB_HOST:?}\n' >>"$worktree/compose.modules.yaml"
+printf '\nx-probe: ${MARIADB_HOST:?}\n' >>"$worktree/compose.selfsigned.yaml"
 assert_lockstep_fails \
     "ci-compose-chains-lockstep: database host required without the external overlay flagged" \
     "ci-compose-chains-lockstep" \
-    "::error::Docker Compose rejects the chain documented in .env.dist: compose.yaml:compose.publish.yaml:compose.modules.yaml"
+    "::error::Docker Compose rejects the chain documented in .env.dist: compose.yaml:compose.mariadb.yaml:compose.selfsigned.yaml"
 restore_worktree
 
 sed -i '/^#COMPOSE_FILE=/d' "$worktree/.env.dist"
@@ -675,20 +439,18 @@ restore_worktree
 # ci-remote-adds-lockstep
 # ──────────────────────────────────────────────────────────────────────
 
-for dockerfile in Dockerfile installer/Dockerfile; do
-    printf 'ADD \\\n    https://example.org/probe /probe\n' >>"$worktree/$dockerfile"
-    assert_lockstep_fails \
-        "ci-remote-adds-lockstep: remote file without a checksum in $dockerfile flagged" \
-        "ci-remote-adds-lockstep" \
-        "https://example.org/probe"
-    restore_worktree
-done
+printf 'ADD \\\n    https://example.org/probe /probe\n' >>"$worktree/Dockerfile"
+assert_lockstep_fails \
+    "ci-remote-adds-lockstep: remote file without a checksum flagged" \
+    "ci-remote-adds-lockstep" \
+    "https://example.org/probe"
+restore_worktree
 
 sed -i 's/\(--checksum=sha256:[0-9a-f]*\)[0-9a-f] /\1 /' "$worktree/Dockerfile"
 assert_lockstep_fails \
     "ci-remote-adds-lockstep: shortened digest flagged" \
     "ci-remote-adds-lockstep" \
-    "::error::A Dockerfile adds a remote file without a SHA-256 checksum"
+    "::error::The Dockerfile adds a remote file without a SHA-256 checksum"
 restore_worktree
 
 # ──────────────────────────────────────────────────────────────────────
@@ -703,28 +465,3 @@ PATH="$worktree_parent/bin:$PATH" assert_lockstep_fails \
     "ci-prereqs: docker without the Compose plugin flagged" \
     "ci-prereqs" \
     "::error::the Docker Compose plugin is missing"
-
-# ──────────────────────────────────────────────────────────────────────
-# ci-portainer-templates-lockstep
-# ──────────────────────────────────────────────────────────────────────
-#
-# The render-path tests (mutated-drift + clean-pass) are intentionally
-# omitted here. Each case invokes the full renderer (docker run
-# python:3.13-slim + pip install + jinja render, ~60–90 s) and two
-# cases push the overall test-lockstep wall-clock past the harness
-# budget (observed Exit 137 = SIGKILL). The lockstep itself runs every
-# CI invocation via `ci-test`, so actual drift between committed
-# templates/portainer/ files and the Jinja sources fails CI loudly.
-#
-# What IS exercised here: the CHECK_PORTAINER_TEMPLATES=0 offline
-# escape hatch. It short-circuits before any docker invocation
-# (~10 ms), and a regression that renames the env var, flips the
-# default, or moves the guard below the docker block would break
-# offline CI lanes silently. That branch has no production gate, so
-# this cheap test pins the contract in place.
-
-CHECK_PORTAINER_TEMPLATES=0 assert_lockstep_passes \
-    "ci-portainer-templates-lockstep: CHECK_PORTAINER_TEMPLATES=0 short-circuits" \
-    "ci-portainer-templates-lockstep" \
-    "CHECK_PORTAINER_TEMPLATES=0 — skipping portainer-templates lockstep"
-restore_worktree

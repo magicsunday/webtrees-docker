@@ -4,8 +4,8 @@ Operator-facing procedures for routine maintenance work on the
 webtrees-docker stack. Where a polling workflow surfaces a new release,
 the section names it.
 
-For day-to-day development workflows see `AGENTS.md`; for the
-installer's user-facing wizard see `docs/installer-reference.md`.
+For day-to-day development workflows see `AGENTS.md`, for the
+installation see `README.md`.
 
 ## Polling workflow overview
 
@@ -13,44 +13,33 @@ These workflows under [`.github/workflows/`](../.github/workflows/) run
 once a day and look for new upstream releases:
 
   * `check-versions.yml` polls the releases of fisharebest/webtrees. When
-    there is a release that is newer than the highest version in
-    `dev/versions.json`, the workflow replaces the release of this line
-    on a new branch. It changes `dev/versions.json`, `.env.dist`, the
-    `Dockerfile`, the README badges and the Portainer templates. Then it
+    a line of `dev/versions.json` has a newer release, the workflow replaces
+    the release of each such line on one new branch. It changes `dev/versions.json`, `.env.dist`, the
+    `Dockerfile` and the README badges. Then it
     builds the images from the branch, waits for the build, opens a PR
-    with auto-merge and files a tracking issue. The examples in `docs/`
-    keep the release that they name, raise it by hand.
+    with auto-merge and files a tracking issue.
 
     The build publishes the images and moves the rolling tags, for
     example `latest`, before the PR is merged. The CI of the PR needs
     these images. Do not start `build.yml` for another branch or push a
-    release tag while the PR is open, because a build without the new
-    release moves the tags back. If it happened, run
+    release tag from the start of the workflow until the PR is merged,
+    because a build without the new release moves the tags back. If it happened, run
     `gh workflow run build.yml --ref main` after the merge. Run it as
     well when you close the PR without a merge, because the tags name the
-    new release then.
+    new release then. Do not rerun a manifest job of an older run either,
+    because it moves the tags back to its images. Start a new run instead.
 
     When the build fails, the PR is open without auto-merge. Fix the
     cause on its branch, start `gh workflow run build.yml --ref <branch>`,
     wait for it, run the failed checks of the PR again and merge it.
 
-    A new release of an older line, for example 2.1.x, is not reported.
-    Watch that line yourself and open the PR by hand:
-
-    1. In `dev/versions.json` put the new version into the rows of the
-       line and keep their `tags`.
-    2. Run `python3 scripts/rewrite-readme-badges.py`.
-    3. Push the branch and start the image build with
-       `gh workflow run build.yml --ref <branch>`. It publishes all
-       images of `dev/versions.json` again and moves the tags of the
-       line. The CI of the PR pulls the new image, so it can pass only
-       after this build. Publishing starts no CI, so run the checks that
-       failed before again by hand.
-    4. After the merge run `gh workflow run build.yml --ref main` here
-       as well.
+    Closing the PR does not reject a release for good. As soon as another
+    line gets a newer release, the next run proposes both together. To
+    keep a release out, run `gh workflow disable check-versions.yml` until
+    a fixed release exists, then `gh workflow enable check-versions.yml`.
 
     The first release of a new line, for example 2.3.0, stops the
-    workflow with an error, and newer releases of the current line
+    workflow with an error, and newer releases of the other lines
     wait as well. A new line needs its entry in
     `dev/php-versions.json`, its manifests in `setup/`, their selection
     in the `Dockerfile` and a decision about the rolling tags, so plan
@@ -62,7 +51,6 @@ once a day and look for new upstream releases:
     `check-versions.yml` open no PR while the PR of the other one is open,
     and the next daily run continues. See
     [Bumping a PHP minor](#bumping-a-php-minor).
-  * `check-alpine.yml` opens a tracking issue for a newer Alpine minor.
   * `check-nginx.yml` opens a tracking issue for a newer stable nginx
     minor.
 
@@ -78,8 +66,8 @@ those two managers on purpose. The image tags of the `Dockerfile` and the
 compose files and their digest pins are tied to the rows of
 `dev/versions.json`, to the lockstep checks and to the images that this
 repository publishes. They move through the check workflows and the bump
-scripts of this document, or by hand where none exists. The Python tool
-pins in `installer/pyproject.toml` are bounded by hand on purpose. A
+scripts of this document, or by hand where none exists. The pins of
+the Python test tools in `Make/ci.mk` are bounded by hand on purpose. A
 manager for Docker or Python would propose changes that break those ties.
 
 ## Trust model and recommended invocation
@@ -153,17 +141,14 @@ container, which:
 
   * Updates `dev/nginx-version.json` — `nginx_base`, `config_revision`
     (reset to `1` on a minor bump), `.tag` = `<base>-r<revision>`.
-  * sed-replaces the five mirror sites enforced by
-    `installer/tests/test_nginx_tag_lockstep` — Make recipe, two test
-    scripts, the Portainer compose template, and the README operator
-    pull instruction.
+  * Replaces the tag in the files that `tests/python/test_nginx_tag_lockstep.py` checks: the test scripts for the nginx configuration, `compose.yaml` and the stack in `docs/diy.md`.
   * Refuses to overwrite an identical pin and refuses patch-pinned
     minors (`X.Y.Z`) — both fail loudly rather than mutating partially.
 
 For a config-only revision (nginx.conf change without a minor bump):
 
 ```bash
-./scripts/bump/bump-nginx.sh --config-revision 2 <current-minor>
+./scripts/bump/bump-nginx.sh --config-revision <next-revision> <current-minor>
 ```
 
 ### 3. Verify locally
@@ -180,8 +165,9 @@ image. A directive-level regression surfaces here.
   * Open a PR. `build.yml` builds the images when a `v*` release tag is pushed
     or when the workflow is started by hand. A push to a branch does not
     rebuild the nginx image stage.
-  * After the image is built, pull it on the live host:
-    `docker pull ghcr.io/magicsunday/webtrees-nginx:<new-tag>`.
+  * After `build.yml` has published the images, an installation gets the new
+    nginx with `./webtrees update`, because the compose files with the new
+    tag come out of the image of webtrees.
   * Close the tracking issue with a comment linking the merge commit.
 
 ## Bumping the MariaDB pin
@@ -207,10 +193,9 @@ the Make-injection surface described in the trust model above.)
 
 The script invokes `scripts/bump/bump-mariadb.py` inside a python:3.13-slim
 container, which sed-replaces every
-`image: mariadb:X.Y` line in the four shipped compose sites enforced
-by `installer/tests/test_mariadb_pin_lockstep`: the standalone +
-traefik installer templates, the dev-mode `compose.yaml`, and the
-Portainer compose template. A trailing YAML comment on the image line
+`image: mariadb:X.Y` line in the shipped compose sites enforced
+by `tests/python/test_mariadb_pin_lockstep.py`: `compose.mariadb.yaml`
+and `compose.external-db.yaml`. A trailing YAML comment on the image line
 is preserved.
 
 ### 3. Test the upgrade path
@@ -229,97 +214,44 @@ make ci-pytest ci-lockstep-tests
 
 Open a PR, close the tracking issue on merge.
 
-## Bumping the Alpine pin
-
-Triggered by an `alpine X.Y available` issue from `check-alpine.yml`.
-
-The canonical pin is the Python constant `ALPINE_BASE_IMAGE` in
-`installer/webtrees_installer/_alpine.py`. Mirror sites are scanned
-by `make ci-alpine-lockstep`. The `find` call in
-`scripts/lockstep/check-alpine-pin.sh` names the places that it reads. Search
-for a reference in any other place by hand. The list is too large for a
-single sed sweep, so the procedure is manual with the lockstep recipe as
-guide.
-
-### 1. Review release notes
-
-  * https://alpinelinux.org/releases/ — the release announcement.
-  * Focus on busybox version (affects shell behaviour in entrypoint
-    scripts), musl version (libc-level ABI shifts), apk index format,
-    and Python / PHP package availability.
-
-### 2. Update the canonical pin
-
-```bash
-sed -i 's/ALPINE_BASE_IMAGE = "alpine:[0-9.]\+"/ALPINE_BASE_IMAGE = "alpine:<new-minor>"/' \
-    installer/webtrees_installer/_alpine.py
-```
-
-(Or edit the file directly — the constant is a single line.)
-
-### 3. Sync the mirrors via the lockstep
-
-```bash
-make ci-alpine-lockstep
-```
-
-This lists the `alpine:X.Y` versions in those places that differ from the pin.
-Sed-replace each one. Excluded by policy: `docs/superpowers/` (frozen
-historical specs) and Dockerfile variant tags (`php:8.5-fpm-alpine`,
-`nginx:1.30-alpine` — they follow their parent image's cadence).
-
-### 4. Verify locally + ship
-
-```bash
-make ci-test
-```
-
-`ci-test` runs the checks of the `ci-test` workflow, among them pytest, lint,
-lockstep and entrypoint checks. Open a PR.
-
 ## Bumping a PHP minor
 
 `check-php.yml` distinguishes two cases:
 
   * **Patch bump**: the workflow opens a PR when the digest of a tracked
     `php:X.Y-fpm-alpine` tag has changed. The PR updates
-    `dev/php_digests.lock`. The workflow starts the image build for the
-    branch of the PR and enables auto-merge. If the build cannot be
-    started, auto-merge stays off and the PR waits for you.
+    `dev/php_digests.lock`. The workflow builds the images from a new
+    branch, waits for the build and then opens the PR with auto-merge.
 
-    The merge does not wait for the build to finish, so check the result
-    of the build as well. When it fails after the merge, start it again
-    with `gh workflow run build.yml --ref main`. The next poll does not
-    do that, because it finds no changed digest.
+    When the build fails, the PR is open without auto-merge. Fix the
+    cause on its branch, start `gh workflow run build.yml --ref <branch>`,
+    and merge the PR only after that run has succeeded. Its checks can be
+    green without it.
+
+    The build moves the rolling tags before the merge. Do not start a
+    build for another branch or push a release tag from the start of the
+    workflow until the PR is merged. Do not rerun a manifest job of an
+    older run either, because it moves the tags back to its images. Start
+    a new run instead.
 
   * **New minor**: the workflow opens a tracking issue only. Read the PHP
     release notes for ABI changes and check that the extensions are
     available. Then change these files in one PR:
 
-    1. [`dev/php-versions.json`](../dev/php-versions.json): add the minor
-       to each webtrees line that supports it. The lockstep check compares
-       this list with the rows of `dev/versions.json`. The newest minor of
-       the list is also the PHP version of the `module-base` image, see
-       below.
-    2. [`dev/versions.json`](../dev/versions.json): add a row with the
-       minor and `"tags": []` for each webtrees version of these lines.
-       Put it below the existing rows of that version. `make ci-test`
-       pulls the image of the first row of each version and of the row
-       with `latest`, and the image of the new minor does not exist yet.
-    3. [`dev/php_digests.lock`](../dev/php_digests.lock): add the line
-       `<minor>=<digest>`. This command prints the digest:
+    1. [`dev/php-versions.json`](../dev/php-versions.json): put the new minor in the place of the old one for each webtrees line that supports it. The images carry one PHP version for each line. The newest minor of the list is also the PHP version of the `module-base` image, see below.
+    2. [`dev/versions.json`](../dev/versions.json): put the minor into the row of each of these lines. The rows keep their `tags`.
+    3. [`dev/php_digests.lock`](../dev/php_digests.lock): add the line `<minor>=<digest>` and remove the line of a minor that no webtrees line uses any more. This command prints the digest:
 
        ```bash
        docker buildx imagetools inspect php:<minor>-fpm-alpine \
            --format '{{ .Manifest.Digest }}'
        ```
 
-    4. `README.md` and [`upgrade.md`](upgrade.md): run
-       `python3 scripts/rewrite-readme-badges.py` for the badges and add
-       the minor to the table of the webtrees lines by hand.
+    4. [`.env.dist`](../.env.dist) and every `ARG PHP_VERSION` of the [`Dockerfile`](../Dockerfile): set the minor of the row with `latest`.
+    5. `tests/test-dev-env.sh` and `tests/test-shared-scripts.sh` name PHP minors of the matrix. Put the new ones there.
+    6. `README.md` and [`upgrade.md`](upgrade.md): run `python3 scripts/rewrite-readme-badges.py` for the badges. Read whether the text of both files names PHP versions.
 
-    Run `make ci-test` and build the images with the new minor on your
-    machine:
+    Build the images with the new minor on your machine:
 
     ```bash
     docker build --target php-build-full \
@@ -330,23 +262,9 @@ lockstep and entrypoint checks. Open a PR.
         --build-arg PHP_VERSION=<minor> .
     ```
 
-    Do not start `build.yml` for the branch as a test, because every run
-    publishes its images. After the merge, start it with
-    `gh workflow run build.yml --ref main`. The merge itself starts no
-    build. This run also moves the rolling `node<N>` tag of
-    `webtrees-docker-module-base` to the new minor. A webtrees module
-    that uses the tag without a digest gets the new PHP at once.
+    `make ci-test` pulls the published images of the rows in `dev/versions.json`, so it passes only after the new images are published. Start that build from the branch with `gh workflow run build.yml --ref <branch>`. Wait until the run has finished successfully, for example with `gh run watch <run-id> --exit-status` and the id from `gh run list --workflow build.yml --branch <branch>`, then run `make ci-test`.
 
-    The rolling tags, for example `latest`, stay on the rows that hold
-    them in `tags`. To move them to the new minor, open a second PR once
-    the images are published:
-
-    1. Change `tags` in `dev/versions.json`. Each tag may stand in one
-       row only.
-    2. Run `make portainer-templates`, because the templates name the
-       image of the row with `latest`.
-    3. After the merge, start `build.yml` again with the command above.
-       The merge alone does not move the published tags.
+    The build from the branch publishes all images and moves the rolling tags, for example `latest`, before the PR is merged. It also moves the rolling `node<N>` tag of `webtrees-docker-module-base` to the new minor, and a webtrees module that uses the tag without a digest gets the new PHP at once. After the merge run `gh workflow run build.yml --ref main`. Run it as well when you close the PR without a merge.
 
 There is no `make bump-php` target. Patch bumps are workflow-driven,
 and minor bumps need a structural review that does not fit a one-shot
@@ -409,5 +327,5 @@ bump is a manual PR:
 
 ## Related
 
-- [`upgrade.md`](upgrade.md) — operator-facing upgrade / switch / line
+- [`upgrade.md`](upgrade.md), operator-facing upgrade / mode / line
   procedures (this doc covers maintainer-side pin bumping).
