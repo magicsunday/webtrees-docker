@@ -148,7 +148,7 @@ container, which:
 For a config-only revision (nginx.conf change without a minor bump):
 
 ```bash
-./scripts/bump/bump-nginx.sh --config-revision 2 <current-minor>
+./scripts/bump/bump-nginx.sh --config-revision <next-revision> <current-minor>
 ```
 
 ### 3. Verify locally

@@ -260,7 +260,7 @@ def main() -> int:
         print(
             f"usage: {sys.argv[0]} [--config-revision N] <new-minor>\n"
             f"  e.g. {sys.argv[0]} 1.32\n"
-            f"       {sys.argv[0]} --config-revision 2 1.30\n"
+            f"       {sys.argv[0]} --config-revision <next-revision> <current-minor>\n"
             f"  flags must precede the positional <new-minor>\n"
             f"  <new-minor> must be even (stable line); see "
             f"docs/maintenance.md",
