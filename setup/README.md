@@ -2,8 +2,8 @@
 
 Single source of truth for the composer manifests and `fisharebest/webtrees`
 vendor patches applied during image build. One manifest per webtrees
-major.minor line keeps the version-conditional surface (patch set, plugin
-allow-list, chart constraints) directly in version-controlled JSON
+major.minor line keeps the version-conditional surface (patch set, chart
+constraints) directly in version-controlled JSON
 instead of synthesised at build time.
 
 ## Files
@@ -16,7 +16,7 @@ instead of synthesised at build time.
 | `patches/block-upgrade-wizard.patch` | Answers every request of an administrator to the upgrade wizard with "not found". Referenced from every manifest. | `extra.patches` in all composer manifests |
 | `patches/validate-census-class.patch` | Backport of the webtrees check that lets the Census Assistant create only the census classes it offers. Referenced only from `composer-*-2.1.json`, webtrees 2.2.7 and later contain the check. | `extra.patches` in `composer-{core,full}-2.1.json` |
 | `patches/skip-empty-response-compression.patch` | Leaves an empty response uncompressed, because a compressed 204 response is a protocol error over HTTP/2. Referenced from every manifest (applies to every webtrees line). | `extra.patches` in all composer manifests |
-| `patches/add-vendor-module-service.patch` | Adds `app/Services/Composer/VendorModuleService.php` and a `vendorModules()` hook in `ModuleService`. Bridges Composer's `InstalledVersions` API to webtrees' module registry. Referenced only from `composer-*-2.2.json` — webtrees 2.1.x lacks the `ModuleService` shape this patch's context anchors expect. | `extra.patches` in `composer-{core,full}-2.2.json` |
+| `patches/add-vendor-module-service.patch` | Adds `app/Services/Composer/VendorModuleService.php` and a `vendorModules()` hook in `ModuleService`. Bridges Composer's `InstalledVersions` API to webtrees' module registry. Listed before `prefer-own-modules-<line>.patch`, because both add a method at the same place and the other order does not apply with `git apply`. | `extra.patches` in all composer manifests |
 | `patches/skip-cached-family-members.patch` | Backport of the webtrees change that loads only the members of a family that are not in the request cache yet. Referenced only from `composer-*-2.2.json`, the 2.1 line does not get it. | `extra.patches` in `composer-{core,full}-2.2.json` |
 | `patches/prefer-own-modules-<major.minor>.patch` | Lets an own module in `modules_v4` win over the one that the image brings along. The image keeps its modules in `bundled_modules/`, see `stage-dist.sh`. One file per line, because the surrounding code differs. | `extra.patches` in `composer-{core,full}-<major.minor>.json` |
 | `stage-dist.sh` | Turns the finished `composer install` into the code tree of the image. Compiles the translations, moves the bundled modules to `bundled_modules/` and writes the id of the code. | `Dockerfile` (both build stages) |
@@ -42,8 +42,7 @@ these keys:
 * `name`, `description` — core vs full
 * `require["fisharebest/webtrees"]` — `~2.1.0` vs `~2.2.7`, the first 2.2 release that contains the census check
 * `require["magicsunday/webtrees-*"]` — full carries chart deps, core does not
-* `config.allow-plugins["magicsunday/webtrees-module-installer-plugin"]`: 2.1 enables the installer-plugin (legacy module-wiring path), and 2.2 disables it (the development install loads modules through VendorModuleService, the image from `bundled_modules/`)
-* `extra.patches`: only 2.2 carries the VendorModuleService and the family member entries, and only 2.1 carries the census class entry. The entry for own modules names the patch file of its line
+* `extra.patches`: only 2.2 carries the family member entry, and only 2.1 carries the census class entry. The entry for own modules names the patch file of its line
 
 Every other key (authors, license, type, sort-packages, preferred-install, …)
 MUST match byte-identically across all four manifests.
@@ -92,8 +91,7 @@ Each invariant is enforced by a `ci-*-lockstep` Make target.
   `tests/lib/own-modules-check.php`.
 * `add-vendor-module-service.patch` is **transitional**. When webtrees
   core lands an equivalent service, drop the reference from
-  `composer-*-2.2.json` (and any future 2.x manifest that picks it up);
-  the Dockerfile's post-apply sentinel grep
+  every composer manifest. The Dockerfile's post-apply sentinel grep
   (`merge($this->vendorModules())`) will then fail loud and flag the
   patch as redundant.
 

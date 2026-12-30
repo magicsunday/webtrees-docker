@@ -153,14 +153,13 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
         vendor/fisharebest/webtrees/app/Http/Middleware/CompressResponse.php \
  && grep -q 'bundledModules(\$own)' \
         vendor/fisharebest/webtrees/app/Services/ModuleService.php \
- # The patches add-vendor-module-service.patch and skip-cached-family-members.patch
- # are referenced only from the 2.2 manifests.
+ # skip-cached-family-members.patch is referenced only from the 2.2 manifests.
+ && test -f vendor/fisharebest/webtrees/app/Services/Composer/VendorModuleService.php \
+ && grep -q 'merge($this->vendorModules())' \
+        vendor/fisharebest/webtrees/app/Services/ModuleService.php \
  && case "${WEBTREES_VERSION}" in \
         2.2.*) \
-            test -f vendor/fisharebest/webtrees/app/Services/Composer/VendorModuleService.php \
-            && grep -q 'merge($this->vendorModules())' \
-                vendor/fisharebest/webtrees/app/Services/ModuleService.php \
-            && grep -q 'if ($xrefs !== \[\])' \
+            grep -q 'if ($xrefs !== \[\])' \
                 vendor/fisharebest/webtrees/app/Factories/FamilyFactory.php \
             ;; \
     esac \
@@ -256,8 +255,7 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
  # Report every advisory in the bundled dependency set (non-fatal); see the
  # webtrees-build stage. Never hides a CVE, never breaks the faithful build.
  && { composer audit --no-dev --format=plain || true; } \
- # Patch-applied guards (same sentinels as core; VendorModuleService is
- # 2.2.x-only).
+ # Patch-applied guards, the same sentinels as for core.
  && grep -q "Upgrade-lock: bundled image is immutable" \
         vendor/fisharebest/webtrees/app/Services/UpgradeService.php \
  && { test "$(cat vendor/fisharebest/webtrees/app/Http/RequestHandlers/UpgradeWizard*.php \
@@ -270,12 +268,12 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
         vendor/fisharebest/webtrees/app/Http/Middleware/CompressResponse.php \
  && grep -q 'bundledModules(\$own)' \
         vendor/fisharebest/webtrees/app/Services/ModuleService.php \
+ && test -f vendor/fisharebest/webtrees/app/Services/Composer/VendorModuleService.php \
+ && grep -q 'merge($this->vendorModules())' \
+        vendor/fisharebest/webtrees/app/Services/ModuleService.php \
  && case "${WEBTREES_VERSION}" in \
         2.2.*) \
-            test -f vendor/fisharebest/webtrees/app/Services/Composer/VendorModuleService.php \
-            && grep -q 'merge($this->vendorModules())' \
-                vendor/fisharebest/webtrees/app/Services/ModuleService.php \
-            && grep -q 'if ($xrefs !== \[\])' \
+            grep -q 'if ($xrefs !== \[\])' \
                 vendor/fisharebest/webtrees/app/Factories/FamilyFactory.php \
             ;; \
     esac \
