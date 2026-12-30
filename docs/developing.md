@@ -16,7 +16,7 @@ Docker images, and the compose chain. Self-hosters should follow the
 | `scripts/` | Helper scripts of the make targets, those under `scripts/dev/` run on the host |
 | `Dockerfile` | Multi-stage build of the runtime images, the buildbox and the module tooling image (`grep '^FROM' Dockerfile` lists the stages) |
 | `compose.yaml` | Base service definitions (db, phpfpm, nginx) |
-| `compose.*.yaml` | Overlays merged into the chain via `COMPOSE_FILE` (publish, traefik, development, pma, modules, external) |
+| `compose.*.yaml` | Overlays merged into the chain via `COMPOSE_FILE` (selfsigned, https, publish, traefik, development, pma, modules, external) |
 | `Make/*.mk` | Make targets grouped by topic (application, build, docker, test, helpers) |
 | `dev/versions.json` | Manifest of supported webtrees + PHP version pairs driving CI |
 | `.github/workflows/` | `build.yml` (image build + smoke matrix) and the `check-*.yml` pollers |
@@ -63,7 +63,7 @@ make up
 
 `make install` asks nothing. It completes `.env`, builds the images, installs webtrees into `./app` and loads the language files. A setting that `.env` has already stays, so write own values there first, for example `APP_PORT`, `PMA_PORT` or `WEBTREES_VERSION`. Then open the address that `make up` prints and complete the setup wizard of webtrees. The database server is `db`, and name, user and password are in `.env` as `MARIADB_DATABASE`, `MARIADB_USER` and `MARIADB_PASSWORD`.
 
-The address is the one of this computer in the home network with port 50010, or `localhost` when none is found. phpMyAdmin is at `http://localhost:50011` and listens on this computer only. `make browser` starts a browser for tests on `localhost:3000`, which has no password and therefore also listens on this computer only.
+The address is the one of this computer in the home network with port 50010, or `localhost` when none is found, and is reached with `https`. The certificate is one that nginx makes itself, so the browser warns once. phpMyAdmin is at `http://localhost:50011` and listens on this computer only. `make browser` starts a browser for tests on `localhost:3000`, which has no password and therefore also listens on this computer only.
 
 The development setup is not protected. phpMyAdmin logs in by itself, behind Traefik too, so never run this setup where others can reach it. For a server use the installation of the [README](../README.md).
 

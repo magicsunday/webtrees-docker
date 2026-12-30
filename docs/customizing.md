@@ -86,7 +86,7 @@ On a NAS use its task scheduler for the same command.
 
 ## HTTPS
 
-`ENFORCE_HTTPS=TRUE` in `.env` lets nginx send visitors from `http` to `https`. It is on with a line `DOMAIN` and off otherwise. nginx has no certificate of its own, so turn it on only when a reverse proxy in front of webtrees does the encryption, see [`https-certs.md`](https-certs.md). Only `TRUE` turns it on, in capital or small letters.
+webtrees is served over HTTPS only, see [`https-certs.md`](https-certs.md) for the ways. `ENFORCE_HTTPS=TRUE` in `.env` lets nginx send visitors from `http` to `https`, which matters behind a proxy. It is on with `compose.https.yaml` and `compose.traefik.yaml` and off otherwise. Only `TRUE` turns it on, in capital or small letters.
 
 ## HTTPS trust gate
 
@@ -121,6 +121,8 @@ NGINX_TRUSTED_PROXIES=10.42.0.0/16
 # multiple CIDRs:
 NGINX_TRUSTED_PROXIES=10.42.0.0/16,192.168.10.0/24
 ```
+
+With this line nginx also takes the address of the visitor from the `X-Forwarded-For` header of a trusted proxy, so the log and webtrees see the visitor and not the proxy. webtrees needs that address to let the robots of search engines in. A line `DOMAIN` sets the value, behind an own proxy set it yourself.
 
 The entrypoint rewrites
 `/etc/nginx/includes/trust-proxy-extra.conf` on every container start

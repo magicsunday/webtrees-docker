@@ -214,7 +214,7 @@ final class Setup
             ($config['rewrite_urls'] === '1')
             && ($config['base_url'] === '')
         ) {
-            throw new SetupException('WEBTREES_REWRITE_URLS=1 needs the address of the site in WEBTREES_BASE_URL, for example http://192.168.1.10:28080. WEBTREES_REWRITE_URLS=0 turns it off.');
+            throw new SetupException('WEBTREES_REWRITE_URLS=1 needs the address of the site in WEBTREES_BASE_URL, for example https://192.168.1.10:28443. WEBTREES_REWRITE_URLS=0 turns it off.');
         }
 
         if ($config === $stored) {

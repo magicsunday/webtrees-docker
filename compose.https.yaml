@@ -1,0 +1,31 @@
+# A public site with its own domain. Caddy gets the certificate and renews it, and
+# sends plain requests to https. It needs ports 80 and 443 of the host.
+
+volumes:
+    # Certificates and the account at their authority
+    caddy:
+
+services:
+    phpfpm:
+        environment:
+            - WEBTREES_BASE_URL=${WEBTREES_BASE_URL:-https://${DOMAIN}}
+
+    nginx:
+        environment:
+            - ENFORCE_HTTPS=${ENFORCE_HTTPS:-TRUE}
+            # Docker also gives its networks addresses from this range. Without the
+            # trust in Caddy every request would be redirected to itself.
+            - NGINX_TRUSTED_PROXIES=${NGINX_TRUSTED_PROXIES:-192.168.0.0/16}
+
+    https:
+        image: caddy:2.11-alpine
+        restart: unless-stopped
+        command: ["caddy", "reverse-proxy", "--from", "${DOMAIN:?Set DOMAIN in .env}", "--to", "nginx:80"]
+        depends_on:
+            - nginx
+        ports:
+            - "80:80"
+            - "443:443"
+            - "443:443/udp"
+        volumes:
+            - caddy:/data

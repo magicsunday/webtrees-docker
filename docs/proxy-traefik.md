@@ -23,7 +23,7 @@ echo 'TRAEFIK_CERTRESOLVER=letsencrypt' >> .env
 curl -fsSL https://raw.githubusercontent.com/magicsunday/webtrees-docker/main/install | bash
 ```
 
-Without the line `TRAEFIK_CERTRESOLVER` Traefik takes a certificate from its files, or shows its own one, of which browsers warn. It does not fall back to a default resolver of the entry point.
+Without the line `TRAEFIK_CERTRESOLVER` Traefik takes a certificate from its files, or shows its own one, of which browsers warn. Then `.env` needs a line `TRAEFIK_NETWORK=traefik` with the name of the network, because `DOMAIN` alone selects the proxy that comes along. It does not fall back to a default resolver of the entry point.
 
 If the network of your Traefik has another name, add it before:
 
@@ -31,7 +31,7 @@ If the network of your Traefik has another name, add it before:
 TRAEFIK_NETWORK=proxy
 ```
 
-The installer then takes `compose.traefik.yaml` in place of `compose.publish.yaml`. webtrees opens no port of its own. It answers at the `websecure` entry point of Traefik, so `http` leads to `https` only when your Traefik redirects it.
+With `TRAEFIK_CERTRESOLVER` or `TRAEFIK_NETWORK` the installer takes `compose.traefik.yaml`. A line `DOMAIN` alone selects the proxy that comes along, see [`https-certs.md`](https-certs.md#own-domain). webtrees opens no port of its own. It answers at the `websecure` entry point of Traefik, so `http` leads to `https` only when your Traefik redirects it.
 
 ## An installation that has a port already
 
@@ -42,7 +42,7 @@ DOMAIN=tree.example.org
 TRAEFIK_CERTRESOLVER=letsencrypt
 ```
 
-Then change one name in the line `COMPOSE_FILE`: `compose.publish.yaml` becomes `compose.traefik.yaml`. Leave all other names as they are. They stand for your database and your own folder for pictures.
+Then change one name in the line `COMPOSE_FILE`: `compose.selfsigned.yaml` becomes `compose.traefik.yaml`. Leave all other names as they are. They stand for your database and your own folder for pictures.
 
 Remove a line `WEBTREES_BASE_URL` with the former address, because webtrees would go on using it for its links. Then run `docker compose up -d --wait`.
 

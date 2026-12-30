@@ -118,11 +118,11 @@ ci-nginx-config: .logo ## Runs the nginx config syntax + trust-gate regression t
 	# nginx image, plus regression guards on the X-Forwarded-Proto trust
 	# gate (default.conf reads $$xfp_https, trust-proxy-map.conf carries
 	# the expected CIDR set with LAN ranges out of default trust).
-	NGINX_IMAGE="ghcr.io/magicsunday/webtrees-nginx:1.30-r1"; \
-		./scripts/lib/pull-or-fail.sh "$$NGINX_IMAGE" && \
-		TEST_NGINX_IMAGE="$$NGINX_IMAGE" ./tests/test-nginx-config.sh && \
+	# Built from the tree, because the pinned tag changes only when images are published.
+	docker build --quiet --target nginx-build --add-host phpfpm:127.0.0.1 -t webtrees-nginx:ci-test . && \
+		TEST_NGINX_IMAGE=webtrees-nginx:ci-test ./tests/test-nginx-config.sh && \
 		echo -e "${FBLUE}▶ trust-proxy-extra entrypoint tests${FRESET}" && \
-		TEST_NGINX_IMAGE="$$NGINX_IMAGE" ./tests/test-trust-proxy-extra.sh
+		TEST_NGINX_IMAGE=webtrees-nginx:ci-test ./tests/test-trust-proxy-extra.sh
 
 # $(call lockstep,<label>,<script>) — the recipe every ci-*-lockstep
 # target shares: a blue banner line then the checker invocation against

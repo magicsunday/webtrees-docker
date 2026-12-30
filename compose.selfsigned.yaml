@@ -1,0 +1,17 @@
+# HTTPS in the home network with a certificate that nginx makes itself. A browser
+# warns about it once. No port for plain HTTP is open.
+
+volumes:
+    # The key and the certificate, so that the browser keeps its exception
+    tls:
+
+services:
+    nginx:
+        environment:
+            # The address or name under which the computer is reached
+            - SELF_SIGNED_HOST=${SELF_SIGNED_HOST:-localhost}
+        ports:
+            # 28443 is the default port of install.
+            - "${APP_PORT:-28443}:443"
+        volumes:
+            - tls:/etc/nginx/tls

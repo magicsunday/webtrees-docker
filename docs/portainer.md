@@ -13,11 +13,11 @@ Portainer can run webtrees as a stack straight from this Git repository. In Port
 | Repository URL | `https://github.com/magicsunday/webtrees-docker` |
 | Repository reference | `refs/heads/main` |
 | Compose path | `compose.yaml` |
-| Additional paths | `compose.mariadb.yaml` and `compose.publish.yaml` |
+| Additional paths | `compose.mariadb.yaml` and `compose.selfsigned.yaml` |
 
 4. Add the environment variables from the next section.
 5. Deploy the stack. The first start takes a few minutes.
-6. Open `http://<your server>:28080/` in your browser and sign in with the administrator account that you set.
+6. Open `https://<your server>:28443/` in your browser, confirm the warning about the certificate that webtrees made itself and sign in with the administrator account that you set.
 
 ## Use a database server that you have already
 
@@ -25,8 +25,8 @@ The stack can use your own MariaDB or MySQL server in place of the `db` containe
 
 | Where the server is | Additional paths | `MARIADB_HOST` |
 |---|---|---|
-| In another stack on the same machine, in a Docker network with the same name as its container | `compose.external.yaml` and `compose.publish.yaml` | That name |
-| Anywhere else, reached by its address | `compose.external-db.yaml` and `compose.publish.yaml` | The address |
+| In another stack on the same machine, in a Docker network with the same name as its container | `compose.external.yaml` and `compose.selfsigned.yaml` | That name |
+| Anywhere else, reached by its address | `compose.external-db.yaml` and `compose.selfsigned.yaml` | The address |
 
 With `compose.external.yaml` every container in the Docker network of the database can reach the PHP service of webtrees directly. Use this way only when you trust all of them, otherwise connect by the address of the server.
 
@@ -47,6 +47,7 @@ Set these before the first deploy:
 | `WT_ADMIN_USER` | The user name of the administrator |
 | `WT_ADMIN_PASSWORD` | The password of the administrator |
 | `WT_ADMIN_EMAIL` | The email address of the administrator |
+| `SELF_SIGNED_HOST` | The address or name under which you open the server, for example `192.168.1.50`, for the certificate |
 
 Use only letters and digits in the passwords. Portainer reads a `$` in a value as the start of a variable, so the password would arrive changed.
 
@@ -59,7 +60,7 @@ These variables are optional:
 | Variable | What it does |
 |---|---|
 | `WT_ADMIN_REAL_NAME` | The full name of the administrator. Without it the user name is used. |
-| `APP_PORT` | The port in the address of webtrees. Without it the port is `28080`. |
+| `APP_PORT` | The port in the address of webtrees. Without it the port is `28443`. |
 | `WEBTREES_TAG` | Set it to `2.1` at the first deploy if you need webtrees 2.1. Without it you get webtrees 2.2. There is no way back from 2.2 to 2.1. |
 | `WEBTREES_BASE_URL` | The public address of webtrees, for example `https://tree.example.org`, when a reverse proxy is in front. |
 
@@ -67,11 +68,9 @@ The `WT_ADMIN` variables only create the first administrator. Changing them late
 
 After you signed in for the first time, delete `WT_ADMIN_PASSWORD` from the environment variables of the stack and redeploy the stack. The account stays, and webtrees starts without the password. The other `WT_ADMIN` variables can stay.
 
-## A reverse proxy with HTTPS
+## A reverse proxy in front
 
-webtrees itself speaks plain HTTP on the port above. For HTTPS you need a reverse proxy in front of it. When the proxy does HTTPS, make sure that the plain port cannot be reached from outside. Set `WEBTREES_BASE_URL` to the public address.
-
-The redirect from HTTP to HTTPS is off in this stack. You can turn it on with `ENFORCE_HTTPS` set to `TRUE`, but only when such a proxy is in front. If the browser then reports too many redirects, set `NGINX_TRUSTED_PROXIES` to the network of your proxy, for example `10.42.0.0/16`. See [HTTPS trust gate](customizing.md#https-trust-gate).
+When a proxy of your own does the encryption, use `compose.publish.yaml` in place of `compose.selfsigned.yaml`. webtrees then speaks plain HTTP on port `28080`, so make sure that this port cannot be reached from outside. A variable `APP_PORT` stays in effect there, so remove it or point your proxy at that port. Set `WEBTREES_BASE_URL` to the public address and `ENFORCE_HTTPS` to `TRUE`. If the browser then reports too many redirects, set `NGINX_TRUSTED_PROXIES` to the network of your proxy, for example `10.42.0.0/16`. See [HTTPS trust gate](customizing.md#https-trust-gate).
 
 ## Update
 
