@@ -169,6 +169,10 @@ the manifest no longer accepts. Follow
 module or added an entry of your own, use `make composer-install`, because
 another `make install` drops them from the manifest.
 
+### Pictures
+
+The pictures of the development setup lie in `persistent/media`, or in the folder that `MEDIA_DIR` in `.env` names. webtrees does not see files that lie in `app/vendor/fisharebest/webtrees/data/media` on the host, because that folder is mounted over them. Move such files into the media folder and keep the ones that are there already.
+
 ### `make ci-test`
 
 `make ci-test` is the local way to run the checks that the `ci-test`

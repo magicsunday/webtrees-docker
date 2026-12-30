@@ -110,6 +110,9 @@ services:
         volumes:
             - /etc/localtime:/etc/localtime:ro
             - app:/var/www/html
+            # webtrees stores pictures in the data folder of its package. The
+            # second mount serves a setup whose data folder is /var/www/html/data.
+            - media:/var/www/html/vendor/fisharebest/webtrees/data/media
             - media:/var/www/html/data/media
             # Both lie in ./app here. The empty mounts keep Docker from creating the
             # folders of an installation in the checkout.
