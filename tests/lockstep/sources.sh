@@ -323,6 +323,17 @@ assert_lockstep_passes \
     "ci-cron-poll-perms-lockstep"
 restore_worktree
 
+# A caller written with the other local reference form is checked as well.
+echo "Setting up: a './' caller in check-nginx.yml without 'actions: write'"
+sed -i 's|uses: \$/.github/workflows/cron-docker-hub-poll.yml|uses: ./.github/workflows/cron-docker-hub-poll.yml|' \
+    "$worktree/.github/workflows/check-nginx.yml"
+sed -i '/^    actions: write$/d' "$worktree/.github/workflows/check-nginx.yml"
+assert_lockstep_fails \
+    "ci-cron-poll-perms-lockstep: under-granting './' caller flagged" \
+    "ci-cron-poll-perms-lockstep" \
+    "actions: write"
+restore_worktree
+
 # Parser tolerates a trailing inline comment on a grant line (a #182
 # review finding): `actions: write  # note` is valid YAML and must still
 # register the scope, else the check would false-fail the caller. Without
