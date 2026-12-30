@@ -1,12 +1,13 @@
 <?php
 
 /**
- * Checks which modules webtrees loads when an own module and a bundled one are the same package.
+ * Checks which modules webtrees loads: own modules, bundled ones and Composer packages in vendor/.
  * tests/test-webtrees-patches.sh mounts the code under test over the one in the image.
  */
 
 declare(strict_types=1);
 
+use Composer\InstalledVersions;
 use Fisharebest\Webtrees\DB;
 use Fisharebest\Webtrees\Factories\CacheFactory;
 use Fisharebest\Webtrees\I18N;
@@ -145,6 +146,25 @@ $check('a disabled own copy', ['fan.disable' => 'example/fan'], [
 $check('an image without bundled modules', ['my-fan' => 'example/fan'], [
     '_my-fan_' => 'modules_v4/my-fan',
 ], false);
+
+// Composer lists a module of the image in its installed packages, the check adds one there.
+$add(DIST . '/vendor/example/composer-module', 'example/composer-module');
+InstalledVersions::reload([
+    'root'     => InstalledVersions::getRootPackage(),
+    'versions' => [
+        'example/composer-module' => [
+            'type'            => 'webtrees-module',
+            'install_path'    => DIST . '/vendor/example/composer-module',
+            'dev_requirement' => false,
+        ],
+    ],
+]);
+
+$check('a module installed by composer', [], [
+    '_composer-module_' => 'example/composer-module',
+    '_fan_'             => 'bundled_modules/fan',
+    '_tree_'            => 'bundled_modules/tree',
+]);
 
 foreach ($failures as $failure) {
     fwrite(STDERR, $failure . "\n");

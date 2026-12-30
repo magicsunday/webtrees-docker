@@ -59,7 +59,7 @@ for tag in "$@"; do
     run_check "$tag" "$source_dir" upgrade-wizard-check.php \
         "no request reaches the upgrade wizard"
     run_check "$tag" "$source_dir" own-modules-check.php \
-        "an own module wins over the bundled one"
+        "own, bundled and Composer modules are loaded"
 
     # The 2.1 line does not get this patch.
     if [[ "$version" != 2.1.* ]]; then
