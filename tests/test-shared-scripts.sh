@@ -822,61 +822,69 @@ run_test \
     "cd $land_dir && GH_TOKEN=stub GITHUB_REPOSITORY=o/r ./scripts/workflow/land-php-digest-bump.sh" \
     1 "::error::git ls-remote failed"
 
-# Happy path, HAS_CHANGES=true: opens a PR, dispatches the full-matrix
-# build against the branch, enables auto-merge. The regression guard —
-# it must NOT push straight to main.
-reset_stubs
-land_setup
-stub git "$git_happy_stub"
-# shellcheck disable=SC2016
-stub gh 'case "$1 $2" in
-  "pr list") echo "" ;;
-  "pr create") echo "https://github.com/o/r/pull/7" ;;
-  "workflow run") echo "DISPATCHED $*" ;;
-  "pr merge") echo "MERGED $*" ;;
-  "api graphql") cat > "${STUB_PAYLOAD:-/dev/null}" ;;
-  *) ;;
+# The answers of gh for a lander run. The run of the build ends with
+# RUN_RESULT, null is a run that never ends.
+land_stubs() {
+    reset_stubs
+    land_setup
+    stub git "$git_happy_stub"
+    # shellcheck disable=SC2016
+    stub sleep ':'
+    # shellcheck disable=SC2016
+    stub gh 'echo "gh $*" >> "${STUB_LOG:-/dev/null}"
+case "$*" in
+  "api graphql"*) [ "${COMMIT_RC:-0}" = 0 ] || { cat >/dev/null; exit 1; }; cat > "${STUB_PAYLOAD:-/dev/null}" ;;
+  "api --method POST --header X-GitHub-Api-Version: 2026-03-10 repos/o/r/actions/workflows/build.yml/dispatches "*)
+      [ "${DISPATCH_RC:-0}" = 0 ] || exit 1
+      jq -rn "{workflow_run_id: 77} | ${@: -1}" ;;
+  "api repos/o/r/actions/runs/77 "*) jq -rn "{conclusion: ${RUN_RESULT-\"success\"}} | ${@: -1}" ;;
+  "pr create"*) echo https://github.com/o/r/pull/7 ;;
+  "pr merge"*) echo "MERGED $*" ;;
+  "pr list"*) echo "" ;;
 esac'
-run_test \
-    "land-php-digest-bump: HAS_CHANGES=true → PR + dispatch + auto-merge" \
-    "cd $land_dir && GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=true ./scripts/workflow/land-php-digest-bump.sh" \
-    0 "Auto-merge (squash) enabled"
+}
 
-# Happy path never pushes to main directly — assert the tokenised
-# HEAD:main push of the old design is gone.
-reset_stubs
-land_setup
-stub git "$git_happy_stub"
-# shellcheck disable=SC2016
-stub gh 'case "$1 $2" in
-  "pr list") echo "" ;;
-  "pr create") echo "https://github.com/o/r/pull/7" ;;
-  "workflow run") echo "DISPATCHED $*" ;;
-  "pr merge") echo "MERGED $*" ;;
-  "api graphql") cat > "${STUB_PAYLOAD:-/dev/null}" ;;
-  *) ;;
-esac'
+land_run="cd $land_dir && GH_TOKEN=stub GITHUB_REPOSITORY=o/r ./scripts/workflow/land-php-digest-bump.sh"
+# Names the calls that change something on GitHub, in their order.
+land_calls="sed -n -E 's/^gh api graphql.*/commit/p; s/^gh api .*dispatches --raw-field ref=auto-bump\/php-digests-.*/build/p; s/^gh (pr create|pr merge).*/\1/p' $stub_dir/gh.log | tr '\n' '|'"
+
+# The bump reaches main only with published images, so the build comes first.
+land_stubs
 run_test \
-    "land-php-digest-bump: never pushes HEAD:main (regression guard)" \
-    "cd $land_dir && GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=true ./scripts/workflow/land-php-digest-bump.sh 2>&1 | { ! grep -q 'HEAD:main'; }" \
-    0 ""
+    "land-php-digest-bump: build, then pull request and auto-merge" \
+    "export HAS_CHANGES=true STUB_LOG=$stub_dir/gh.log; ($land_run) >/dev/null && printf 'calls:' && $land_calls" \
+    0 "calls:commit|build|pr create|pr merge|"
+run_test \
+    "land-php-digest-bump: the pull request names the run that published the images" \
+    "grep -cF 'published by this run: https://github.com/o/r/actions/runs/77.' $stub_dir/gh.log" \
+    0 "1"
+
+# A failed build keeps the digest out of main.
+for failure in 'RUN_RESULT=\"failure\"|failure' "RUN_RESULT=null|timeout" "DISPATCH_RC=1|not started"; do
+    land_stubs
+    run_test \
+        "land-php-digest-bump: build result '${failure#*|}' → ::error:: + exit 1" \
+        "export ${failure%|*} HAS_CHANGES=true STUB_LOG=$stub_dir/gh.log; $land_run" \
+        1 "ended with '${failure#*|}'"
+    run_test \
+        "land-php-digest-bump: build result '${failure#*|}' → pull request without auto-merge" \
+        "printf 'calls:' && $land_calls" \
+        0 "|pr create|"
+    run_test \
+        "land-php-digest-bump: build result '${failure#*|}' → no auto-merge" \
+        "grep -c '^gh pr merge' $stub_dir/gh.log || true" \
+        0 "0"
+    run_test \
+        "land-php-digest-bump: build result '${failure#*|}' → the pull request names the build command" \
+        "grep -cE 'gh workflow run build.yml --ref auto-bump/php-digests-[0-9a-f]+' $stub_dir/gh.log" \
+        0 "1"
+done
 
 # The bump commit is created through the GraphQL API so that GitHub signs
 # it. A local `git commit` would be unsigned and `main` requires signatures,
 # so the pull request could never merge. The payload carries the branch, the
 # base commit and the base64 content of the staged lockfile.
-reset_stubs
-land_setup
-stub git "$git_happy_stub"
-# shellcheck disable=SC2016
-stub gh 'case "$1 $2" in
-  "pr list") echo "" ;;
-  "pr create") echo "https://github.com/o/r/pull/7" ;;
-  "workflow run") echo "DISPATCHED $*" ;;
-  "pr merge") echo "MERGED $*" ;;
-  "api graphql") cat > "${STUB_PAYLOAD:-/dev/null}" ;;
-  *) ;;
-esac'
+land_stubs
 run_test \
     "land-php-digest-bump: bump commit is created through createCommitOnBranch with the staged lockfile" \
     "cd $land_dir && STUB_PAYLOAD=$stub_dir/payload.json STUB_LOG=$stub_dir/git.log GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=true ./scripts/workflow/land-php-digest-bump.sh >/dev/null && jq -e '.variables.input as \$in | \$in.branch.repositoryNameWithOwner == \"o/r\" and (\$in.branch.branchName | startswith(\"auto-bump/php-digests-\")) and \$in.expectedHeadOid == \"abc123\" and (\$in.fileChanges.additions | length) == 1 and \$in.fileChanges.additions[0].path == \"dev/php_digests.lock\" and (\$in.fileChanges.additions[0].contents | @base64d) == \"8.4=sha256:aaa\\n8.5=sha256:bbb\\n\"' $stub_dir/payload.json >/dev/null && jq -e '.variables.input.message | .headline == \"Update dev/php_digests.lock for PHP patch-level rebuild\" and .body == \"Signed-off-by: Test User <test@example.invalid>\"' $stub_dir/payload.json >/dev/null && echo payload-ok" \
@@ -884,77 +892,156 @@ run_test \
 
 # No local commit and no push of a commit. The branch is pushed at the base
 # commit only, and the mutation adds the commit on top.
-reset_stubs
-land_setup
-stub git "$git_happy_stub"
-# shellcheck disable=SC2016
-stub gh 'case "$1 $2" in
-  "pr list") echo "" ;;
-  "pr create") echo "https://github.com/o/r/pull/7" ;;
-  "workflow run") echo "DISPATCHED $*" ;;
-  "pr merge") echo "MERGED $*" ;;
-  "api graphql") cat > /dev/null ;;
-  *) ;;
-esac'
+land_stubs
 run_test \
     "land-php-digest-bump: never runs a local git commit and pushes the branch at the base commit" \
     "cd $land_dir && STUB_LOG=$stub_dir/git.log GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=true ./scripts/workflow/land-php-digest-bump.sh >/dev/null && ! grep -q '^git commit' $stub_dir/git.log && grep -q '^git push .* HEAD:refs/heads/auto-bump/php-digests-' $stub_dir/git.log && echo no-local-commit" \
     0 "no-local-commit"
 
 # A rejected mutation fails the run loudly, so notify-on-failure fires.
-reset_stubs
-land_setup
-stub git "$git_happy_stub"
-# shellcheck disable=SC2016
-stub gh 'case "$1 $2" in
-  "pr list") echo "" ;;
-  "api graphql") cat > /dev/null; exit 1 ;;
-  *) ;;
-esac'
+land_stubs
 run_test \
     "land-php-digest-bump: rejected createCommitOnBranch → ::error:: + exit 1" \
-    "cd $land_dir && GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=true ./scripts/workflow/land-php-digest-bump.sh" \
+    "export COMMIT_RC=1 HAS_CHANGES=true; $land_run" \
     1 "createCommitOnBranch failed"
 
 # Seed path, HAS_CHANGES=false: lands the new-minor seed via PR +
 # auto-merge but does NOT dispatch a rebuild (the minor-bump issue
 # gates the human review).
-reset_stubs
-land_setup
-stub git "$git_happy_stub"
-# shellcheck disable=SC2016
-stub gh 'case "$1 $2" in
-  "pr list") echo "" ;;
-  "pr create") echo "https://github.com/o/r/pull/8" ;;
-  "workflow run") echo "SHOULD-NOT-DISPATCH $*"; exit 1 ;;
-  "pr merge") echo "MERGED $*" ;;
-  "api graphql") cat > "${STUB_PAYLOAD:-/dev/null}" ;;
-  *) ;;
-esac'
+land_stubs
 run_test \
     "land-php-digest-bump: HAS_CHANGES=false → seed via PR, no dispatch" \
     "cd $land_dir && GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=false ./scripts/workflow/land-php-digest-bump.sh" \
     0 "Seed mode: skipping build dispatch"
 
-# Dispatch failure must leave auto-merge OFF and exit non-zero so
-# notify-on-failure fires (a merged-but-unbuilt lockfile is a
-# permanent registry hole).
+land_stubs
+run_test \
+    "land-php-digest-bump: HAS_CHANGES=false → no build, auto-merge" \
+    "export HAS_CHANGES=false STUB_LOG=$stub_dir/gh.log; ($land_run) >/dev/null && printf 'calls:' && $land_calls" \
+    0 "calls:commit|pr create|pr merge|"
+
+# An open pull request of a version bump blocks the digest bump as well, so
+# its images and rolling tags stay. The answer goes through the filter of the
+# call.
 reset_stubs
 land_setup
 stub git "$git_happy_stub"
 # shellcheck disable=SC2016
 stub gh 'case "$1 $2" in
-  "pr list") echo "" ;;
-  "pr create") echo "https://github.com/o/r/pull/9" ;;
-  "workflow run") exit 1 ;;
-  "pr merge") echo "MERGED $*" ;;
-  "api graphql") cat > "${STUB_PAYLOAD:-/dev/null}" ;;
-  *) ;;
+  "pr list") jq -r "${@: -1}" <<<"[{\"number\":42,\"headRefName\":\"auto-bump/webtrees-2.2.9\",\"title\":\"t\",\"createdAt\":\"2999-01-01T00:00:00Z\",\"isCrossRepository\":false}]" ;;
+  *) echo "SHOULD-NOT-CALL $*" ;;
 esac'
 run_test \
-    "land-php-digest-bump: build dispatch failure → exit 1, no auto-merge" \
-    "cd $land_dir && GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=true ./scripts/workflow/land-php-digest-bump.sh" \
-    1 "::error::build.yml dispatch failed"
+    "land-php-digest-bump: open version bump PR → skip" \
+    "export HAS_CHANGES=true; $land_run" \
+    0 "auto-bump/webtrees-2.2.9"
+
+# ──────────────────────────────────────────────────────────────────────
+# scripts/workflow/publish-manifest.sh
+#
+# Joins the images of the platforms by the digests that the build jobs of
+# the same run handed over, so a partial rerun cannot take the image of
+# another run.
+# ──────────────────────────────────────────────────────────────────────
+
+digest_dir=$(mktemp -d /tmp/wt-digests.XXXXXX)
+trap 'rm -rf "$stub_dir" "$probe_dir" "$batch_dir" "$land_dir" "$digest_dir"' EXIT
+amd=$(printf 'a%.0s' {1..64})
+arm=$(printf 'b%.0s' {1..64})
+
+# docker answers the inspect call with RAW_COUNT attestation manifests.
+publish_stubs() {
+    reset_stubs
+    rm -rf "${digest_dir:?}"/*
+    : > "$digest_dir/$amd"
+    : > "$digest_dir/$arm"
+    # shellcheck disable=SC2016
+    stub docker 'case "$3" in
+  create) echo "docker $*" >> "$STUB_LOG"; exit "${CREATE_RC:-0}" ;;
+  inspect)
+      [ "${INSPECT_RC:-0}" = 0 ] || exit 1
+      jq -cn --argjson n "${RAW_COUNT:-2}" "{manifests: ([range(\$n) | {annotations: {\"vnd.docker.reference.type\": \"attestation-manifest\"}}] + [{}])}" ;;
+esac'
+}
+
+publish="STUB_LOG=$stub_dir/docker.log ./scripts/workflow/publish-manifest.sh ghcr.io/o/img $digest_dir 2"
+
+publish_stubs
+run_test \
+    "publish-manifest: joins the digests under every tag" \
+    "$publish 2.2.8-php8.5 latest >/dev/null && cat $stub_dir/docker.log" \
+    0 "docker buildx imagetools create -t ghcr.io/o/img:2.2.8-php8.5 -t ghcr.io/o/img:latest ghcr.io/o/img@sha256:$amd ghcr.io/o/img@sha256:$arm"
+
+publish_stubs
+rm "$digest_dir/$arm"
+run_test \
+    "publish-manifest: a missing digest → ::error:: + exit 1" \
+    "$publish 2.2.8-php8.5" \
+    1 "::error::expected 2 digests"
+run_test \
+    "publish-manifest: a missing digest → no tag moves" \
+    "test ! -e $stub_dir/docker.log && echo untouched" \
+    0 "untouched"
+
+publish_stubs
+: > "$digest_dir/not-a-digest"
+rm "$digest_dir/$arm"
+run_test \
+    "publish-manifest: a file that is no digest → ::error:: + exit 1" \
+    "$publish 2.2.8-php8.5" \
+    1 "::error::not a digest"
+
+publish_stubs
+run_test \
+    "publish-manifest: a tag with a space → ::error:: + exit 1" \
+    "$publish 'latest --push'" \
+    1 "::error::tag"
+
+publish_stubs
+run_test \
+    "publish-manifest: no tag → exit 1" \
+    "$publish" \
+    1 "usage"
+
+publish_stubs
+run_test \
+    "publish-manifest: dropped attestations → ::error:: + exit 1" \
+    "export RAW_COUNT=1; $publish 2.2.8-php8.5" \
+    1 "carries 1 attestation manifests (expected 2)"
+
+publish_stubs
+run_test \
+    "publish-manifest: a failed inspect → ::error:: + exit 1" \
+    "export INSPECT_RC=1; $publish 2.2.8-php8.5" \
+    1 "::error::could not inspect"
+
+publish_stubs
+run_test \
+    "publish-manifest: a failed create → exit 1 without a gate" \
+    "export CREATE_RC=1; $publish 2.2.8-php8.5 || printf 'failed'" \
+    0 "failed"
+
+publish_stubs
+# shellcheck disable=SC2016
+stub docker '[ "$3" = create ] || echo "not json"'
+run_test \
+    "publish-manifest: an unreadable manifest → ::error:: + exit 1" \
+    "$publish 2.2.8-php8.5" \
+    1 "::error::could not parse"
+
+# scripts/workflow/write-digest.sh names the file that the manifest job reads.
+publish_stubs
+run_test \
+    "write-digest: writes a file named after the digest" \
+    "./scripts/workflow/write-digest.sh sha256:$amd $digest_dir/out && ls $digest_dir/out" \
+    0 "$amd"
+for digest in "" "sha256:abc" "$amd" "sha256:$amd/../x"; do
+    publish_stubs
+    run_test \
+        "write-digest: '$digest' is no digest → ::error:: + exit 1" \
+        "./scripts/workflow/write-digest.sh '$digest' $digest_dir/out" \
+        1 "::error::the build handed over no digest"
+done
 
 # ──────────────────────────────────────────────────────────────────────
 # scripts/workflow/notify-on-failure.sh

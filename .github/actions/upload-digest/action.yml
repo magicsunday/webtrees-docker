@@ -1,0 +1,31 @@
+name: 'Hand over an image digest'
+description: >
+    Stores the digest of a platform image as an artifact of the run, from which
+    the manifest job joins the platforms.
+
+inputs:
+    digest:
+        description: 'Digest of the pushed image (sha256:…).'
+        required: true
+    name:
+        description: 'Name of the artifact, one for each image and platform.'
+        required: true
+
+runs:
+    using: composite
+    steps:
+        - name: Write the digest file
+          shell: bash
+          env:
+              DIGEST: ${{ inputs.digest }}
+          run: ./scripts/workflow/write-digest.sh "$DIGEST" "$RUNNER_TEMP/digest"
+
+        # A job that is started again replaces its artifact. The retention
+        # covers the time in which failed jobs of a run can be started again.
+        - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          with:
+              name: ${{ inputs.name }}
+              path: ${{ runner.temp }}/digest/*
+              if-no-files-found: error
+              overwrite: true
+              retention-days: 30

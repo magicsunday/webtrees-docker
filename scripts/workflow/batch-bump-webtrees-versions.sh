@@ -111,47 +111,8 @@ git checkout -b "$branch"
 git add dev/versions.json .env.dist Dockerfile README.md
 auto_bump_signed_commit "$branch" "$push_remote" "$title"
 
-# Prints the conclusion of a workflow run once it has one. A failed query
-# counts as a run without a conclusion, so a short outage of the API does not
-# end the wait.
-wait_for_run() {
-    local conclusion attempt
-    for ((attempt = 0; attempt < 90; attempt++)); do
-        conclusion=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$1" --jq '.conclusion // ""') || conclusion=""
-        if [ -n "$conclusion" ]; then
-            printf '%s' "$conclusion"
-            return
-        fi
-        sleep 30
-    done
-    printf 'timeout'
-}
+auto_bump_build "$branch"
 
-# The run builds the whole catalog, so the rolling tags of every row point at
-# one build. With this API version a dispatch answers with the id of the run.
-run_id=$(gh api --method POST --header 'X-GitHub-Api-Version: 2026-03-10' \
-    "repos/${GITHUB_REPOSITORY}/actions/workflows/build.yml/dispatches" \
-    --raw-field "ref=${branch}" --jq .workflow_run_id) || run_id=""
-if [ -n "$run_id" ]; then
-    build_result=$(wait_for_run "$run_id")
-    build_run="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${run_id}"
-else
-    build_result="not started"
-    build_run="none"
-fi
-
-repair="fix the cause on this branch, start \`gh workflow run build.yml --ref ${branch}\`, wait for it, run the failed checks of this pull request again and merge it."
-case "$build_result" in
-    success)
-        build_status="The images are published by this run: ${build_run}. The pull request merges by itself when the CI is green."
-        ;;
-    timeout)
-        build_status="The image build ${build_run} had not ended when the wait was over, so auto-merge is off. When it ends with success, run the failed checks of this pull request again and merge it. Otherwise ${repair}"
-        ;;
-    *)
-        build_status="The image build did not succeed (result: ${build_result}, run: ${build_run}), so auto-merge is off. To finish this, ${repair}"
-        ;;
-esac
 released="Upstream released webtrees $(name_releases "${new[@]}")."
 pr_body="${released} The files that the lockstep checks tie to a release move from $(name_releases "${old[@]}").
 

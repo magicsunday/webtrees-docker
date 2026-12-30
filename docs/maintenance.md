@@ -214,14 +214,15 @@ Open a PR, close the tracking issue on merge.
 
   * **Patch bump**: the workflow opens a PR when the digest of a tracked
     `php:X.Y-fpm-alpine` tag has changed. The PR updates
-    `dev/php_digests.lock`. The workflow starts the image build for the
-    branch of the PR and enables auto-merge. If the build cannot be
-    started, auto-merge stays off and the PR waits for you.
+    `dev/php_digests.lock`. The workflow builds the images from a new
+    branch, waits for the build and then opens the PR with auto-merge.
 
-    The merge does not wait for the build to finish, so check the result
-    of the build as well. When it fails after the merge, start it again
-    with `gh workflow run build.yml --ref main`. The next poll does not
-    do that, because it finds no changed digest.
+    When the build fails, the PR is open without auto-merge. Fix the
+    cause on its branch, start `gh workflow run build.yml --ref <branch>`,
+    wait for it, run the failed checks of the PR again and merge it.
+
+    The build moves the rolling tags before the merge, so do not start a
+    build for another branch while the PR is open.
 
   * **New minor**: the workflow opens a tracking issue only. Read the PHP
     release notes for ABI changes and check that the extensions are
