@@ -23,6 +23,11 @@ directory=$2
 platforms=$3
 shift 3
 
+if [[ ! "$platforms" =~ ^[1-9][0-9]*$ ]]; then
+    echo "::error::platform count is no number: '$platforms'" >&2
+    exit 1
+fi
+
 tag_args=()
 for tag in "$@"; do
     if [[ ! "$tag" =~ ^[A-Za-z0-9._-]+$ ]]; then
@@ -54,15 +59,15 @@ docker buildx imagetools create "${tag_args[@]}" "${sources[@]}"
 # of the registry does not read as a broken image.
 raw=$(docker buildx imagetools inspect "$first" --raw) || raw=""
 if [ -z "$raw" ]; then
-    echo "::error::could not inspect ${first}; cannot verify SBOM/provenance attestations" >&2
+    echo "::error::could not inspect ${first}, so the SBOM and provenance attestations are unverified" >&2
     exit 1
 fi
 count=$(jq '[.manifests[]? | select(.annotations["vnd.docker.reference.type"] == "attestation-manifest")] | length' <<<"$raw") || {
-    echo "::error::could not parse the manifest of ${first}; cannot verify SBOM/provenance attestations" >&2
+    echo "::error::could not parse the manifest of ${first}, so the SBOM and provenance attestations are unverified" >&2
     exit 1
 }
 if [ "$count" -lt "$platforms" ]; then
-    echo "::error::merged tag ${first} carries ${count} attestation manifests (expected ${platforms}); imagetools create dropped them" >&2
+    echo "::error::merged tag ${first} carries ${count} attestation manifests (expected ${platforms}), imagetools create dropped them" >&2
     exit 1
 fi
 echo "attestation gate: ${first} carries ${count} attestation manifests"

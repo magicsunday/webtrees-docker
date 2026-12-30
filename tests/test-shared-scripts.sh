@@ -915,6 +915,10 @@ run_test \
     "land-php-digest-bump: never runs a local git commit and pushes the branch at the base commit" \
     "cd $land_dir && STUB_LOG=$stub_dir/git.log GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=true ./scripts/workflow/land-php-digest-bump.sh >/dev/null && ! grep -q '^git commit' $stub_dir/git.log && grep -q '^git push .* HEAD:refs/heads/auto-bump/php-digests-' $stub_dir/git.log && echo no-local-commit" \
     0 "no-local-commit"
+run_test \
+    "land-php-digest-bump: never pushes to main" \
+    "! grep -qE '^git push .*(refs/heads/|HEAD:|:)main( |$)' $stub_dir/git.log && echo branch-only" \
+    0 "branch-only"
 
 # A rejected mutation fails the run loudly, so notify-on-failure fires.
 land_stubs
@@ -1002,6 +1006,39 @@ run_test \
     0 "untouched"
 
 publish_stubs
+: > "$digest_dir/$(printf 'c%.0s' {1..64})"
+run_test \
+    "publish-manifest: more digests than platforms → ::error:: + exit 1" \
+    "$publish 2.2.8-php8.5" \
+    1 "::error::expected 2 digests"
+
+publish_stubs
+run_test \
+    "publish-manifest: a platform count that is no number → ::error:: + exit 1" \
+    "STUB_LOG=$stub_dir/docker.log ./scripts/workflow/publish-manifest.sh ghcr.io/o/img $digest_dir two 2.2.8-php8.5" \
+    1 "::error::platform count"
+
+publish_stubs
+run_test \
+    "publish-manifest: a later bad tag → ::error:: + exit 1" \
+    "$publish 2.2.8-php8.5 'bad tag'" \
+    1 "::error::tag"
+run_test \
+    "publish-manifest: a later bad tag → no tag moves" \
+    "test ! -e $stub_dir/docker.log && echo untouched" \
+    0 "untouched"
+
+publish_stubs
+# The stub expands its own arguments.
+# shellcheck disable=SC2016
+stub docker 'echo "docker $*" >> "$STUB_LOG"
+[ "$3" != inspect ] || jq -cn "{manifests: [range(2) | {annotations: {\"vnd.docker.reference.type\": \"attestation-manifest\"}}]}"'
+run_test \
+    "publish-manifest: the gate inspects the first tag" \
+    "$publish 2.2.8-php8.5 latest >/dev/null && grep -F 'inspect' $stub_dir/docker.log" \
+    0 "inspect ghcr.io/o/img:2.2.8-php8.5 --raw"
+
+publish_stubs
 : > "$digest_dir/not-a-digest"
 rm "$digest_dir/$arm"
 run_test \
@@ -1059,6 +1096,10 @@ for digest in "" "sha256:abc" "$amd" "sha256:$amd/../x"; do
         "write-digest: '$digest' is no digest → ::error:: + exit 1" \
         "./scripts/workflow/write-digest.sh '$digest' $digest_dir/out" \
         1 "::error::the build handed over no digest"
+    run_test \
+        "write-digest: '$digest' is no digest → no file" \
+        "test ! -e $digest_dir/out && echo none" \
+        0 "none"
 done
 
 # ──────────────────────────────────────────────────────────────────────
