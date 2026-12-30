@@ -60,7 +60,7 @@
 #   $3  commit headline
 auto_bump_signed_commit() {
     local branch=$1 push_remote=$2 headline=$3
-    local base_oid staged path contents additions="[]"
+    local base_oid staged path additions="[]"
 
     base_oid=$(git rev-parse HEAD)
     git push "$push_remote" "HEAD:refs/heads/${branch}"
@@ -68,8 +68,7 @@ auto_bump_signed_commit() {
     staged=$(git diff --cached --name-only)
     while IFS= read -r path; do
         [ -n "$path" ] || continue
-        contents=$(base64 -w0 < "$path")
-        additions=$(jq --arg path "$path" --arg contents "$contents" \
+        additions=$(jq --arg path "$path" --rawfile contents <(base64 -w0 < "$path") \
             '. + [{path: $path, contents: $contents}]' <<<"$additions")
     done <<<"$staged"
 

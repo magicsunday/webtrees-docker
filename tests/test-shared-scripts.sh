@@ -467,6 +467,19 @@ run_test \
 
 # Without the images the change must not reach main. The pull request is open
 # for the repair, and the texts name the command that starts the build.
+# A bump payload is larger than one command argument can be.
+reset_stubs
+stub git "$git_happy_stub"
+# shellcheck disable=SC2016
+stub gh 'cat > "$STUB_PAYLOAD"'
+payload_dir=$(mktemp -d /tmp/wt-payload.XXXXXX)
+head -c 200000 /dev/zero | tr '\0' 'x' > "$payload_dir/large"
+run_test \
+    "auto-bump-lib: a file above the argument limit reaches the commit" \
+    "cd $payload_dir && STUB_STAGED=large STUB_PAYLOAD=$payload_dir/payload.json GITHUB_REPOSITORY=o/r AUTO_BUMP_SIGNOFF=x bash -c 'source $repo_root/scripts/lib/auto-bump-lib.sh; auto_bump_signed_commit b remote title' >/dev/null && jq -r '.variables.input.fileChanges.additions[0].contents | @base64d | length' $payload_dir/payload.json" \
+    0 "200000"
+rm -rf "$payload_dir"
+
 for failure in 'RUN_RESULT=\"failure\"|failure' "RUN_RESULT=null|timeout" "DISPATCH_RC=1|not started"; do
     batch_setup
     run_test \
