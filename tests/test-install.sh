@@ -109,6 +109,7 @@ check "a second run ends well" run --yes
 check "it keeps own changes to the services" grep -q nginx compose.override.yaml
 check "it changes no setting" test "$(cat .env)" = "$first"
 check "it loads no newer image" never "pull"
+check "it shows the address again" says "https://192.168.1.50:28443"
 check "it creates no other administrator" never WT_ADMIN_USER
 check "it shows no password" bash -c "! grep -q Password: /tmp/out"
 check "a run after a break creates the administrator" run "FAIL_ON=-T phpfpm true" --yes --admin-user eva
@@ -235,6 +236,10 @@ check "the port is written" test "$(value APP_PORT)" = 28080
 check "no certificate is asked for it" test -z "$(value SELF_SIGNED_HOST)"
 check "a domain for an own proxy is refused" refused --domain tree.example.org --yes
 check "no domain is written for it" test -z "$(value DOMAIN)"
+folder "COMPOSE_FILE=compose.yaml:compose.mariadb.yaml:compose.publish.yaml" APP_PORT=8080
+check "a prepared port for an own proxy ends well" run --yes
+check "it keeps that port" test "$(value APP_PORT)" = 8080
+check "it shows that port" says "http://192.168.1.50:8080"
 folder
 run --yes
 check "a domain for an installation in the home network is refused" refused --domain tree.example.org --yes
