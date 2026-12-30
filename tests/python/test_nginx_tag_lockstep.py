@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 
 
-# Symmetric with the Dockerfile / Make/ci.mk consumers: tag shape is
+# Tag shape is
 # `X.Y-rN` (semver-style major.minor + nginx-config revision suffix).
 _TAG_RE = re.compile(
     r"webtrees-nginx:([0-9]+\.[0-9]+-r[0-9]+)"

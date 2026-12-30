@@ -80,11 +80,6 @@ def _seed_repo(root: Path, tag: str = "1.30-r1") -> None:
         + "\n",
         encoding="utf-8",
     )
-    (root / "Make").mkdir(parents=True, exist_ok=True)
-    (root / "Make" / "ci.mk").write_text(
-        f'NGINX_IMAGE="ghcr.io/magicsunday/webtrees-nginx:{tag}"\n',
-        encoding="utf-8",
-    )
     (root / "tests").mkdir(parents=True, exist_ok=True)
     (root / "tests" / "test-nginx-config.sh").write_text(
         f'NGINX_IMAGE="${{TEST_NGINX_IMAGE:-ghcr.io/magicsunday/webtrees-nginx:{tag}}}"\n',
@@ -114,7 +109,6 @@ def test_bump_writes_canonical_and_syncs_all_mirrors(
     )
     assert canonical == {"nginx_base": "1.32", "config_revision": 1, "tag": "1.32-r1"}
     for relative in (
-        "Make/ci.mk",
         "tests/test-nginx-config.sh",
         "tests/test-trust-proxy-extra.sh",
         "compose.yaml",
@@ -122,6 +116,21 @@ def test_bump_writes_canonical_and_syncs_all_mirrors(
         body = (tmp_path / relative).read_text(encoding="utf-8")
         assert "webtrees-nginx:1.32-r1" in body
         assert "webtrees-nginx:1.30-r1" not in body
+
+
+def test_bump_succeeds_on_the_files_of_this_repository(
+    bumper: ModuleType, validated_repo_root: Path, tmp_path: Path
+) -> None:
+    """The seeded tree above can drift from the repository. Every file that
+    pins the image must take the new tag in the real tree as well."""
+    for relative in ("dev/nginx-version.json", "tests/test-nginx-config.sh",
+                     "tests/test-trust-proxy-extra.sh", "compose.yaml"):
+        target = tmp_path / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((validated_repo_root / relative).read_bytes())
+    pinned = json.loads((tmp_path / "dev" / "nginx-version.json").read_text(encoding="utf-8"))
+    revision = pinned["config_revision"] + 1
+    assert bumper.bump(tmp_path, pinned["nginx_base"], config_revision=revision) == 0
 
 
 def test_bump_rejects_same_minor_with_same_revision(
@@ -153,7 +162,7 @@ def test_bump_allows_revision_only_increment(
     )
     assert canonical == {"nginx_base": "1.30", "config_revision": 2, "tag": "1.30-r2"}
     assert "webtrees-nginx:1.30-r2" in (
-        tmp_path / "Make" / "ci.mk"
+        tmp_path / "compose.yaml"
     ).read_text(encoding="utf-8")
 
 
@@ -394,12 +403,12 @@ def test_bump_fails_loud_when_mirror_lacks_pin_literal(
     The bumper must surface it; canonical is still written so the
     operator can choose to revert or restructure."""
     _seed_repo(tmp_path)
-    (tmp_path / "Make" / "ci.mk").write_text("NGINX_IMAGE=\"some-other-form\"\n", encoding="utf-8")
+    (tmp_path / "compose.yaml").write_text("NGINX_IMAGE=\"some-other-form\"\n", encoding="utf-8")
     rc = bumper.bump(tmp_path, "1.32")
     assert rc == 1
     err = capsys.readouterr().err
     assert "mirror sync failed" in err
-    assert "Make/ci.mk" in err
+    assert "compose.yaml" in err
 
 
 def test_main_rejects_wrong_argv_count(
@@ -438,14 +447,14 @@ def test_bump_does_not_corrupt_suffixed_tag_lookalike(
     that would silently corrupt such a tag (hyphen is a word
     boundary for `\\b`)."""
     _seed_repo(tmp_path)
-    (tmp_path / "Make" / "ci.mk").write_text(
+    (tmp_path / "compose.yaml").write_text(
         'NGINX_IMAGE="ghcr.io/magicsunday/webtrees-nginx:1.30-r1"\n'
         'NGINX_DEBUG_IMAGE="ghcr.io/magicsunday/webtrees-nginx:1.30-r1-debug"\n',
         encoding="utf-8",
     )
     rc = bumper.bump(tmp_path, "1.32")
     assert rc == 0
-    body = (tmp_path / "Make" / "ci.mk").read_text(encoding="utf-8")
+    body = (tmp_path / "compose.yaml").read_text(encoding="utf-8")
     assert "webtrees-nginx:1.32-r1" in body
     # The suffixed tag is left untouched.
     assert "webtrees-nginx:1.30-r1-debug" in body

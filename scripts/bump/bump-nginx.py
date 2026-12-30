@@ -39,7 +39,6 @@ import sys
 _CANONICAL = pathlib.Path("dev/nginx-version.json")
 
 _MIRROR_SITES: tuple[str, ...] = (
-    "Make/ci.mk",
     "tests/test-nginx-config.sh",
     "tests/test-trust-proxy-extra.sh",
     "compose.yaml",
