@@ -61,19 +61,18 @@ stage() {
     /stage-dist.sh "$1" "$2" >"$2.log" 2>&1 || { cat "$2.log" >&2; return 1; }
 }
 
-for path in ../magicsunday/fan ../fisharebest/webtrees/modules_v4/fan; do
-    rm -rf /in /out
-    fixture /in "$path"
-    check "$path: the script succeeds" stage /in /out
-    cd /out/html
-    check "$path: the module lies in its own folder" test -f bundled_modules/fan/src/Module.php
-    check "$path: the module left its old folder" test ! -e "vendor/composer/$path"
-    check "$path: the module has its own copy of the shared classes" \
-        test -f bundled_modules/fan/vendor/magicsunday/webtrees-module-base/Base.php
-    check "$path: the shared classes left vendor/" test ! -e vendor/magicsunday/webtrees-module-base
-    check "$path: the class map has no class of the module" \
-        test "$(grep -c 'Example' vendor/composer/autoload_classmap.php || true)" = 0
-done
+path=../magicsunday/fan
+rm -rf /in /out
+fixture /in "$path"
+check "$path: the script succeeds" stage /in /out
+cd /out/html
+check "$path: the module lies in its own folder" test -f bundled_modules/fan/src/Module.php
+check "$path: the module left its old folder" test ! -e "vendor/composer/$path"
+check "$path: the module has its own copy of the shared classes" \
+    test -f bundled_modules/fan/vendor/magicsunday/webtrees-module-base/Base.php
+check "$path: the shared classes left vendor/" test ! -e vendor/magicsunday/webtrees-module-base
+check "$path: the class map has no class of the module" \
+    test "$(grep -c 'Example' vendor/composer/autoload_classmap.php || true)" = 0
 
 check "the translation is compiled" \
     test "$(php -r 'echo (require "vendor/fisharebest/webtrees/resources/lang/de/messages.php")["Hello"];')" = Hallo

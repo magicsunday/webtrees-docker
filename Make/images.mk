@@ -82,6 +82,6 @@ CI_RUN_HADOLINT := $(_CI_RUN_BASE) -i $(CI_IMAGE_HADOLINT)
 # Shellcheck: invoked as `xargs … $(CI_RUN_SHELLCHK) -x` with the
 # file list piped in, so repo is bind-mounted at /work.
 CI_RUN_SHELLCHK := $(_CI_RUN_BASE) \
-	-v "$(CURDIR):/work" \
+	-v "$(CURDIR):/work:ro" \
 	-w /work \
 	$(CI_IMAGE_SHELLCHK)

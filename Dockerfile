@@ -68,7 +68,7 @@ WORKDIR /build
 # Copy the version-scoped composer manifests, the shared patches dir, and
 # the front-controller wrapper. The RUN block below picks the manifest
 # matching WEBTREES_VERSION's major.minor — keeping per-version-line config
-# (patch sets, plugin allow-lists, chart constraints) directly in version-
+# (webtrees constraint, patch set) directly in version-
 # controlled JSON instead of synthesising it at build time.
 COPY setup/composer-core-2.1.json /build/composer-core-2.1.json
 COPY setup/composer-core-2.2.json /build/composer-core-2.2.json
@@ -153,10 +153,10 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
         vendor/fisharebest/webtrees/app/Http/Middleware/CompressResponse.php \
  && grep -q 'bundledModules(\$own)' \
         vendor/fisharebest/webtrees/app/Services/ModuleService.php \
- # skip-cached-family-members.patch is referenced only from the 2.2 manifests.
  && test -f vendor/fisharebest/webtrees/app/Services/Composer/VendorModuleService.php \
  && grep -q 'merge($this->vendorModules())' \
         vendor/fisharebest/webtrees/app/Services/ModuleService.php \
+ # skip-cached-family-members.patch is referenced only from the 2.2 manifests.
  && case "${WEBTREES_VERSION}" in \
         2.2.*) \
             grep -q 'if ($xrefs !== \[\])' \
@@ -223,8 +223,8 @@ COPY setup/public /build/public
 # hadolint ignore=SC2016
 RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >&2; exit 1; } \
  # Select the per-version manifest. See webtrees-build for the rationale
- # (version-scoped patch sets + chart constraints + plugin allow-lists
- # carried directly in JSON instead of synthesised at build time).
+ # (webtrees constraint and patch set per line, carried directly in JSON
+ # instead of synthesised at build time).
  && case "${WEBTREES_VERSION}" in \
         2.1.*) cp composer-full-2.1.json composer.json ;; \
         2.2.*) cp composer-full-2.2.json composer.json ;; \
@@ -520,6 +520,7 @@ COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
 # Clean up
 # SC2114 (deletes a system directory) fires on /usr/include/*. The header
 # files are not needed in the development image and are removed on purpose.
+# A hadolint ignore always covers the whole instruction, not a single path of it.
 # hadolint ignore=SC2114
 RUN rm -rf /tmp/* /var/tmp/* && \
     rm -rf /usr/src/* /usr/include/* /usr/lib/*.a && \

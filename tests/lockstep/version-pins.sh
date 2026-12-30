@@ -275,8 +275,9 @@ restore_worktree
 # ──────────────────────────────────────────────────────────────────────
 
 echo "Setting up: php_digests.lock without the line of a supported minor"
-sed 1d "$worktree/dev/php_digests.lock" > "$worktree/dev/php_digests.lock.new"
-mv "$worktree/dev/php_digests.lock.new" "$worktree/dev/php_digests.lock"
+# A second supported minor, so that the lock keeps a line.
+sed -i 's/"2\.1": \["8\.5"\]/"2.1": ["8.4"]/' "$worktree/dev/php-versions.json"
+grep -qF '["8.4"]' "$worktree/dev/php-versions.json"
 assert_lockstep_fails \
     "ci-php-digests-lockstep: missing supported minor flagged" \
     "ci-php-digests-lockstep" \
