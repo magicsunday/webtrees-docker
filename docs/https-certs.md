@@ -30,7 +30,7 @@ To switch an installation in the home network to a domain, write `DOMAIN=tree.ex
 
 ## Traefik
 
-With a line `DOMAIN` and one of the lines `TRAEFIK_CERTRESOLVER` or `TRAEFIK_NETWORK` in `.env` the installation joins the network of your Traefik and gets a router for that domain on the entry point `websecure`, see [`proxy-traefik.md`](proxy-traefik.md). The certificate is the job of Traefik. Traefik renews it, and backups of webtrees do not need to include it.
+With a line `DOMAIN` and one of the lines `TRAEFIK_CERTRESOLVER` or `TRAEFIK_NETWORK` in `.env` the installation joins the network of your Traefik and gets a router for that domain on the entry point `websecure`, see [`proxy-traefik.md`](proxy-traefik.md). The certificate is the job of Traefik. With `TRAEFIK_CERTRESOLVER` Traefik gets the certificate and renews it, and backups of webtrees do not need to include it. Without that line Traefik takes a certificate from its files, which you renew and back up yourself.
 
 ### Prerequisites
 
