@@ -113,6 +113,13 @@ test_multi_cidr_with_whitespace() {
     assert_contains "multi CIDR → v4 first" "10.42.0.0/16 1;" "$file"
     assert_contains "multi CIDR → v4 second" "192.168.10.0/24 1;" "$file"
     assert_contains "multi CIDR → v6" "fd00::/64 1;" "$file"
+    # The visitor address comes from the default networks as well, because a
+    # proxy of the stack has an address of a Docker network.
+    local expected sources
+    expected=$(printf 'set_real_ip_from %s;\n' 127.0.0.0/8 ::1/128 172.16.0.0/12 fc00::/7 \
+        10.42.0.0/16 192.168.10.0/24 fd00::/64)
+    sources=$(grep '^set_real_ip_from ' <<<"$file")
+    assert_rc "multi CIDR → every source of the visitor address" "$expected" "$sources"
 }
 
 test_wildcard_refused() {
