@@ -122,6 +122,8 @@ NGINX_TRUSTED_PROXIES=10.42.0.0/16
 NGINX_TRUSTED_PROXIES=10.42.0.0/16,192.168.10.0/24
 ```
 
+With this line nginx also takes the address of the visitor from the `X-Forwarded-For` header of a trusted proxy, so the log and webtrees see the visitor and not the proxy. webtrees needs that address to let the robots of search engines in. A line `DOMAIN` sets the value, behind an own proxy set it yourself.
+
 The entrypoint rewrites
 `/etc/nginx/includes/trust-proxy-extra.conf` on every container start
 into a second `geo` block whose CIDRs are OR-merged with the baked

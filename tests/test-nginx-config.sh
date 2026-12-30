@@ -269,6 +269,37 @@ test_enforce_https_values() {
     done
 }
 
+# Behind a trusted proxy the log and webtrees get the address of the visitor, and
+# the decision on X-Forwarded-Proto still looks at the address of the proxy.
+test_visitor_address() {
+    local trusted container status log name
+    for trusted in 192.168.0.0/16 ""; do
+        container=$(docker run -d --network none \
+            --add-host=phpfpm:127.0.0.1 \
+            -e ENFORCE_HTTPS=TRUE \
+            -e NGINX_TRUSTED_PROXIES="$trusted" \
+            -v "$ROOTFS_NGINX/templates:/etc/nginx/templates:ro" \
+            "$NGINX_IMAGE")
+        for _ in {1..20}; do
+            ! docker exec "$container" curl -s -o /dev/null http://127.0.0.1/ || break
+            sleep 0.5
+        done
+        status=$(docker exec "$container" curl -s -o /dev/null -w '%{http_code}' \
+            -H 'X-Forwarded-For: 203.0.113.7' -H 'X-Forwarded-Proto: https' http://127.0.0.1/ || true)
+        log=$(docker logs "$container" 2>/dev/null)
+        docker rm -f "$container" >/dev/null
+        expect "trusted='$trusted': X-Forwarded-Proto of the proxy counts" 404 "$status"
+        name="trusted='$trusted': the log names the visitor only behind a named proxy"
+        if [[ -n "$trusted" && "$log" == *"203.0.113.7 - "* ]] || [[ -z "$trusted" && "$log" != *"203.0.113.7 - "* ]]; then
+            results+=("PASS  $name")
+            pass=$((pass + 1))
+        else
+            results+=("FAIL  $name")
+            fail=$((fail + 1))
+        fi
+    done
+}
+
 # Runs a container of the image with a certificate volume and waits for nginx.
 start_tls() {
     local volume=$1 host=$2 container
@@ -365,6 +396,7 @@ main() {
     test_default_conf_reads_xfp_https_not_raw_header
     test_trust_proxy_map_invariants
     test_enforce_https_values
+    test_visitor_address
     test_self_signed
 
     for line in "${results[@]}"; do

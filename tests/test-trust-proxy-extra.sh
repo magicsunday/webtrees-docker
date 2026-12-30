@@ -102,7 +102,8 @@ test_unset_renders_placeholder() {
 test_single_cidr() {
     split_run "$(run_script "10.42.0.0/16")"
     assert_rc "single CIDR → rc 0" 0 "$rc"
-    assert_contains "single CIDR → geo block" "geo \$trusted_proxy_extra" "$file"
+    assert_contains "single CIDR → geo block" "geo \$realip_remote_addr \$trusted_proxy_extra" "$file"
+    assert_contains "single CIDR → visitor address from it" "set_real_ip_from 10.42.0.0/16;" "$file"
     assert_contains "single CIDR → entry rendered as '<cidr> 1;'" "10.42.0.0/16 1;" "$file"
 }
 
