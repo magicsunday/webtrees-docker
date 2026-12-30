@@ -112,11 +112,13 @@ git add dev/versions.json .env.dist Dockerfile README.md
 auto_bump_signed_commit "$branch" "$push_remote" "$title"
 
 auto_bump_build "$branch"
+merge_note=""
+[ "$build_result" != "success" ] || merge_note=" Auto-merge (squash) is requested, so the pull request merges when the CI is green."
 
 released="Upstream released webtrees $(name_releases "${new[@]}")."
 pr_body="${released} The files that the lockstep checks tie to a release move from $(name_releases "${old[@]}").
 
-${build_status}
+${build_status}${merge_note}
 
 The build moves the rolling tags, for example \`latest\`, before the merge. Do not start a build for another branch while this pull request is open, because it moves them back."
 
@@ -124,16 +126,16 @@ pr_url=$(auto_bump_create_pr "$branch" "$push_remote" "$title" "$pr_body")
 
 # Collect the failures, so that one failed step does not swallow the next.
 status=0
+merge_status=""
 if [ "$build_result" != "success" ]; then
     echo "::error::build.yml for $branch ended with '${build_result}', auto-merge stays off for $pr_url" >&2
     status=1
-elif ! gh pr merge --auto --squash "$pr_url"; then
-    echo "::error::gh pr merge --auto failed for $pr_url, merge it by hand when the CI is green" >&2
+elif ! auto_bump_enable_merge "$pr_url"; then
     status=1
 fi
 
 TITLE="$title" \
-    BODY="${released} Pull request: ${pr_url}. ${build_status}" \
+    BODY="${released} Pull request: ${pr_url}. ${build_status}${merge_status:+ $merge_status}" \
     "$(dirname "$0")/file-bump-issue.sh" || status=1
 
 exit "$status"

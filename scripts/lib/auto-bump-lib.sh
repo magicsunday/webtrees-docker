@@ -272,9 +272,9 @@ auto_bump_wait_for_run() {
 
 # Builds and publishes the images of the whole catalog from a bump branch and
 # waits for the result, so the rolling tags of every row point at one build.
-# A bump merges only with published images, because the next cron reads the
-# merged state as done and would never build it again. With this API version a
-# dispatch answers with the id of the run.
+# A bump with a moved release or digest merges only after its build succeeded,
+# because the next cron reads the merged state as done and would never build it
+# again. With this API version a dispatch answers with the id of the run.
 #
 # Args:
 #   $1  branch name
@@ -300,7 +300,7 @@ auto_bump_build() {
     repair="fix the cause on this branch, start \`gh workflow run build.yml --ref ${branch}\`, wait for it, run the failed checks of this pull request again and merge it."
     case "$build_result" in
         success)
-            build_status="The images are published by this run: ${build_run}. The pull request merges by itself when the CI is green."
+            build_status="The images are published by this run: ${build_run}."
             ;;
         timeout)
             build_status="The image build ${build_run} had not ended when the wait was over, so auto-merge is off. When it ends with success, run the failed checks of this pull request again and merge it. Otherwise ${repair}"
@@ -309,4 +309,26 @@ auto_bump_build() {
             build_status="The image build did not succeed (result: ${build_result}, run: ${build_run}), so auto-merge is off. To finish this, ${repair}"
             ;;
     esac
+}
+
+# Asks GitHub to merge the pull request once the CI is green.
+#
+# Args:
+#   $1  pull request URL
+#
+# Sets:
+#   merge_status  sentence for the tracking issue
+# Returns 1 when the request is refused, after saying so on the pull request.
+# shellcheck disable=SC2034
+auto_bump_enable_merge() {
+    local pr_url=$1
+    if gh pr merge --auto --squash "$pr_url"; then
+        merge_status="The pull request merges by itself when the CI is green."
+        return 0
+    fi
+    merge_status="Auto-merge could not be enabled, merge the pull request by hand when the CI is green."
+    echo "::error::gh pr merge --auto failed for $pr_url, merge it by hand when the CI is green" >&2
+    gh pr comment "$pr_url" --body "$merge_status" \
+        || echo "::error::could not comment on $pr_url" >&2
+    return 1
 }

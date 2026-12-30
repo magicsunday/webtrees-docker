@@ -490,6 +490,14 @@ run_test \
     "$batch_calls" \
     0 "|issue create|"
 
+run_test \
+    "batch-bump-webtrees-versions: failed auto-merge → comment on the pull request" \
+    "grep -cF 'gh pr comment https://example.invalid/pr/1 ' $batch_dir/gh.log" \
+    0 "1"
+run_test \
+    "batch-bump-webtrees-versions: failed auto-merge → the issue does not announce a merge" \
+    "grep -cF 'Auto-merge could not be enabled' $batch_dir/gh.log && ! grep -F 'merges by itself' $batch_dir/gh.log | grep -qF 'Pull request: '" \
+    0 "2"
 batch_setup
 run_test \
     "batch-bump-webtrees-versions: failed gh pr create → ::error:: + exit 1" \
@@ -839,7 +847,7 @@ case "$*" in
       jq -rn "{workflow_run_id: 77} | ${@: -1}" ;;
   "api repos/o/r/actions/runs/77 "*) jq -rn "{conclusion: ${RUN_RESULT-\"success\"}} | ${@: -1}" ;;
   "pr create"*) echo https://github.com/o/r/pull/7 ;;
-  "pr merge"*) echo "MERGED $*" ;;
+  "pr merge"*) [ "${MERGE_RC:-0}" = 0 ] || exit 1; echo "MERGED $*" ;;
   "pr list"*) echo "" ;;
 esac'
 }
@@ -879,6 +887,16 @@ for failure in 'RUN_RESULT=\"failure\"|failure' "RUN_RESULT=null|timeout" "DISPA
         "grep -cE 'gh workflow run build.yml --ref auto-bump/php-digests-[0-9a-f]+' $stub_dir/gh.log" \
         0 "1"
 done
+
+land_stubs
+run_test \
+    "land-php-digest-bump: failed auto-merge → ::error:: + exit 1" \
+    "export MERGE_RC=1 HAS_CHANGES=true STUB_LOG=$stub_dir/gh.log; $land_run" \
+    1 "gh pr merge --auto failed"
+run_test \
+    "land-php-digest-bump: failed auto-merge → comment on the pull request" \
+    "grep -cF 'gh pr comment https://github.com/o/r/pull/7 ' $stub_dir/gh.log" \
+    0 "1"
 
 # The bump commit is created through the GraphQL API so that GitHub signs
 # it. A local `git commit` would be unsigned and `main` requires signatures,

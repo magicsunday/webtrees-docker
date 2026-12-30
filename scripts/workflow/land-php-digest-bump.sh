@@ -117,6 +117,7 @@ pr_body="Automated PHP-digest lockfile bump opened by \`check-php.yml\`. "
 if [ "$HAS_CHANGES" = "true" ]; then
     auto_bump_build "$branch"
     pr_body="${pr_body}A tracked \`php:X.Y-fpm-alpine\` tag moved to a new digest. ${build_status}"
+    [ "$build_result" != "success" ] || pr_body="${pr_body} Auto-merge (squash) is requested, so the pull request merges when the CI is green."
 else
     echo "Seed mode: skipping build dispatch (the new-minor seed is gated by its bump issue)"
     pr_body="${pr_body}A freshly-tracked PHP minor needed a baseline digest seed. No rebuild is dispatched, the minor-bump issue gates the human review. Auto-merge (squash) is enabled so the seed lands once CI is green."
@@ -130,8 +131,5 @@ if [ "$build_result" != "success" ]; then
     exit 1
 fi
 
-if ! gh pr merge --auto --squash "$pr_url"; then
-    echo "::error::gh pr merge --auto could not be enabled on ${pr_url}; merge manually after CI is green"
-    exit 1
-fi
+auto_bump_enable_merge "$pr_url" || exit 1
 echo "Auto-merge (squash) enabled on ${pr_url}; a green CI will flip the lockfile bump into main."
