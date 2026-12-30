@@ -161,7 +161,7 @@ jobs:
               with:
                   persist-credentials: false
             - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-            - uses: ./.github/actions/ghcr-login
+            - uses: $/.github/actions/ghcr-login
               with:
                   username: ${{ github.actor }}
                   token: ${{ secrets.GITHUB_TOKEN }}
@@ -243,7 +243,7 @@ jobs:
                   # every `cache-to: type=gha` below must carry this flag.
                   cache-to: type=gha,mode=max,scope=php-${{ matrix.entry.php }}-${{ matrix.platform.arch }},ignore-error=true
 
-            - uses: ./.github/actions/upload-digest
+            - uses: $/.github/actions/upload-digest
               with:
                   digest: ${{ steps.build.outputs.digest }}
                   name: digest-php-${{ matrix.entry.webtrees }}-${{ matrix.entry.php }}-${{ matrix.platform.arch }}
@@ -269,7 +269,7 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - uses: ./.github/actions/ghcr-login
+            - uses: $/.github/actions/ghcr-login
               with:
                   username: ${{ github.actor }}
                   token: ${{ secrets.GITHUB_TOKEN }}
@@ -325,7 +325,7 @@ jobs:
               with:
                   persist-credentials: false
             - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-            - uses: ./.github/actions/ghcr-login
+            - uses: $/.github/actions/ghcr-login
               with:
                   username: ${{ github.actor }}
                   token: ${{ secrets.GITHUB_TOKEN }}
@@ -376,7 +376,7 @@ jobs:
                   # ignore-error=true — best-effort cache export, see build-php.
                   cache-to: type=gha,mode=max,scope=php-full-${{ matrix.entry.php }}-${{ matrix.platform.arch }},ignore-error=true
 
-            - uses: ./.github/actions/upload-digest
+            - uses: $/.github/actions/upload-digest
               with:
                   digest: ${{ steps.build.outputs.digest }}
                   name: digest-php-full-${{ matrix.entry.webtrees }}-${{ matrix.entry.php }}-${{ matrix.platform.arch }}
@@ -397,7 +397,7 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - uses: ./.github/actions/ghcr-login
+            - uses: $/.github/actions/ghcr-login
               with:
                   username: ${{ github.actor }}
                   token: ${{ secrets.GITHUB_TOKEN }}
@@ -453,7 +453,7 @@ jobs:
               with:
                   persist-credentials: false
             - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-            - uses: ./.github/actions/ghcr-login
+            - uses: $/.github/actions/ghcr-login
               with:
                   username: ${{ github.actor }}
                   token: ${{ secrets.GITHUB_TOKEN }}
@@ -484,7 +484,7 @@ jobs:
                   # ignore-error=true — best-effort cache export, see build-php.
                   cache-to: type=gha,mode=max,scope=nginx-${{ matrix.platform.arch }},ignore-error=true
 
-            - uses: ./.github/actions/upload-digest
+            - uses: $/.github/actions/upload-digest
               with:
                   digest: ${{ steps.build.outputs.digest }}
                   name: digest-nginx-${{ matrix.platform.arch }}
@@ -501,7 +501,7 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - uses: ./.github/actions/ghcr-login
+            - uses: $/.github/actions/ghcr-login
               with:
                   username: ${{ github.actor }}
                   token: ${{ secrets.GITHUB_TOKEN }}
@@ -547,7 +547,7 @@ jobs:
               with:
                   persist-credentials: false
             - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-            - uses: ./.github/actions/ghcr-login
+            - uses: $/.github/actions/ghcr-login
               with:
                   username: ${{ github.actor }}
                   token: ${{ secrets.GITHUB_TOKEN }}
@@ -578,7 +578,7 @@ jobs:
                   # ignore-error=true: best-effort cache export, see build-php.
                   cache-to: type=gha,mode=max,scope=module-base-${{ matrix.platform.arch }},ignore-error=true
 
-            - uses: ./.github/actions/upload-digest
+            - uses: $/.github/actions/upload-digest
               with:
                   digest: ${{ steps.build.outputs.digest }}
                   name: digest-module-base-${{ matrix.platform.arch }}
@@ -595,7 +595,7 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - uses: ./.github/actions/ghcr-login
+            - uses: $/.github/actions/ghcr-login
               with:
                   username: ${{ github.actor }}
                   token: ${{ secrets.GITHUB_TOKEN }}
@@ -727,7 +727,7 @@ jobs:
                   persist-credentials: false
             # docker login → the scanner reads the registry credentials from
             # the docker config to pull the (possibly private) GHCR image.
-            - uses: ./.github/actions/ghcr-login
+            - uses: $/.github/actions/ghcr-login
               with:
                   username: ${{ github.actor }}
                   token: ${{ secrets.GITHUB_TOKEN }}
@@ -813,7 +813,7 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - uses: ./.github/actions/ghcr-login
+            - uses: $/.github/actions/ghcr-login
               with:
                   username: ${{ github.actor }}
                   token: ${{ secrets.GITHUB_TOKEN }}
@@ -874,6 +874,6 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - uses: ./.github/actions/notify-on-failure
+            - uses: $/.github/actions/notify-on-failure
               with:
                   copilot-pat: ${{ secrets.COPILOT_PAT }}

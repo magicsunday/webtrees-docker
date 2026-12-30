@@ -27,7 +27,7 @@ permissions:
 
 jobs:
     check:
-        uses: ./.github/workflows/cron-docker-hub-poll.yml
+        uses: $/.github/workflows/cron-docker-hub-poll.yml
         secrets:
             copilot_pat: ${{ secrets.COPILOT_PAT }}
         with:

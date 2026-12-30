@@ -1,0 +1,10 @@
+# Messages for syntax that GitHub supports and the released actionlint does
+# not know yet. Remove an entry once actionlint accepts the syntax.
+paths:
+    .github/workflows/**/*.yml:
+        ignore:
+            # Self-repository references, https://github.com/rhysd/actionlint/issues/711
+            - 'specifying action "\$/'
+            - 'reusable workflow call "\$/'
+            # The queue key of concurrency
+            - 'unexpected key "queue"'
