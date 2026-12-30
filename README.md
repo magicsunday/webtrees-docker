@@ -3,7 +3,7 @@
 [![Build](https://img.shields.io/github/actions/workflow/status/magicsunday/webtrees-docker/build.yml?branch=main&label=build)](https://github.com/magicsunday/webtrees-docker/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/magicsunday/webtrees-docker?label=release)](https://github.com/magicsunday/webtrees-docker/releases/latest)
 [![License](https://img.shields.io/github/license/magicsunday/webtrees-docker)](LICENSE)
-[![webtrees](https://img.shields.io/badge/webtrees-2.1.27%7C2.2.8-blue)](https://www.webtrees.net/)
+[![webtrees](https://img.shields.io/badge/webtrees-2.1.28%7C2.2.8-blue)](https://www.webtrees.net/)
 [![PHP](https://img.shields.io/badge/PHP-8.4%7C8.5-787CB5)](dev/versions.json)
 
 Run [webtrees](https://www.webtrees.net/), the web application for family trees, on your own NAS, server or computer. One command installs it, one command updates it, and your pictures and documents lie in a normal folder.
