@@ -14,6 +14,7 @@ next="${current%.*}.$((${current##*.} + 1))"
 # A release for each line of the catalog, so that the checks see a move of all.
 releases=$(jq -r '.[].webtrees | split(".") | .[2] = (.[2] | tonumber + 1 | tostring) | join(".")' \
     "$worktree/dev/versions.json" | tr '\n' ' ')
+replaced=$(jq -r '.[].webtrees' "$worktree/dev/versions.json")
 
 # The stand-ins keep every call to GitHub away. The checkout has the live
 # repository as its remote, so the git calls to a remote are cut off as well.
@@ -54,6 +55,11 @@ bump() (
     git diff --exit-code
     [ -z "$(git ls-files --others --exclude-standard)" ]
     grep -qxF "# Default: $next" .env.dist
+    for release in $replaced; do
+        if grep -qF "\"webtrees\": \"$release\"" dev/versions.json; then
+            exit 1
+        fi
+    done
 )
 
 echo "Setting up: the bump to $releases"

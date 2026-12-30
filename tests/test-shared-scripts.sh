@@ -400,6 +400,10 @@ run_test \
     "($batch_run) >/dev/null && printf 'calls:' && $batch_calls" \
     0 "calls:commit|build ref=auto-bump/webtrees-2.2.8|pr create|pr merge|issue create|"
 run_test \
+    "batch-bump-webtrees-versions: the merge is requested with --auto and --squash" \
+    "grep -cF 'gh pr merge --auto --squash ' $batch_dir/gh.log" \
+    0 "1"
+run_test \
     "batch-bump-webtrees-versions: asks again until the run has a conclusion" \
     "grep -cE '^(gh api repos/o/r/actions/runs/77 |sleep )' $batch_dir/gh.log" \
     0 "3"
@@ -444,7 +448,7 @@ run_test \
     0 "1"
 
 # A tag of another shape is no release of the catalog.
-for releases in "2.2.6 2.1.27 2.1.26" "v2.2.7 2.2.7-beta.1 2.3.0-alpha 2.2.6"; do
+for releases in "2.2.6 2.1.27 2.1.26" "v2.2.7 2.2.7-beta.1 2.2.8-rc1 2.3.0-alpha 2.2.6"; do
     batch_setup
     run_test \
         "batch-bump-webtrees-versions: releases $releases → nothing to do" \
@@ -467,6 +471,12 @@ run_test \
 
 # Without the images the change must not reach main. The pull request is open
 # for the repair, and the texts name the command that starts the build.
+batch_setup
+run_test \
+    "batch-bump-webtrees-versions: a run that never ends is asked for up to the limit" \
+    "export RUN_RESULT=null; ($batch_run) >/dev/null 2>&1; grep -c '^sleep 30$' $batch_dir/gh.log" \
+    0 "90"
+
 # A bump payload is larger than one command argument can be.
 reset_stubs
 stub git "$git_happy_stub"
