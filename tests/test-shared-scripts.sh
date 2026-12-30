@@ -1716,6 +1716,12 @@ run_test \
     "seed_install_data && cd '$install_sandbox' && status=0; COMPOSER_BLOCKS=1 APP_DIR=\"\$PWD/app\" ./scripts/build/composer-install.sh || status=\$?; test \$status -ne 0 && test -f app/webtrees-data.kept/media/kept" \
     0
 
+# A link to a folder that does not exist stands for a copy that fails.
+run_test \
+    "composer-install.sh: a file of the package that cannot be copied ends it with an error" \
+    "seed_install_data && cd '$install_sandbox' && ln -s /nonexistent/index.php $install_data/index.php; status=0; APP_DIR=\"\$PWD/app\" COMPOSER_SHIPS=index.php ./scripts/build/composer-install.sh || status=\$?; test \$status -ne 0 && test -f app/webtrees-data.kept/media/kept" \
+    0
+
 # This directory is the whole search path, so the program patch is missing.
 mkdir -p "$stub_dir/without-patch"
 ln -s "$(command -v bash)" "$stub_dir/composer" "$stub_dir/without-patch/"

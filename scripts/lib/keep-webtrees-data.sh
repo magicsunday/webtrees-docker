@@ -19,7 +19,12 @@ restore_webtrees_data() {
     local shipped
     for shipped in "${package}/data/"* "${package}/data/".[!.]*; do
         if [[ -f "${shipped}" && ! -e "${parked}/${shipped##*/}" ]]; then
-            cp "${shipped}" "${parked}/"
+            if ! cp "${shipped}" "${parked}/"; then
+                # A part of a file would count as present in the next run.
+                [[ -L "${parked}/${shipped##*/}" ]] || rm -f "${parked}/${shipped##*/}"
+                printf 'data/ could not be put back, it stays in %s\n' "${parked}" >&2
+                return 1
+            fi
         fi
     done
 
