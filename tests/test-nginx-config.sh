@@ -335,6 +335,12 @@ certificate() {
     docker exec "$1" openssl x509 -in /etc/nginx/tls/cert.pem -noout "${@:2}" 2>&1 || true
 }
 
+# listener <volume> prints whether nginx is told to listen on 443.
+listener() {
+    docker run --rm --network none -v "$1:/etc/nginx/tls" --entrypoint sh "$NGINX_IMAGE" \
+        -c 'test -e /etc/nginx/tls/listen.conf && echo kept || echo gone' 2>&1
+}
+
 test_self_signed() {
     local volume container first
     volume=$(docker volume create)
@@ -369,12 +375,17 @@ test_self_signed() {
     expect "TLS: a certificate that ends soon is replaced" "DNS:nas.lan" "$(certificate "$container" -ext subjectAltName)"
     docker rm -f "$container" >/dev/null
 
-    # A port in the value makes the replacement fail.
-    docker run --rm --network none -v "$volume:/etc/nginx/tls" -e SELF_SIGNED_HOST=nas.lan:443 \
+    expect "TLS: a listener is there before a failed replacement" kept "$(listener "$volume")"
+    # An address that openssl refuses makes the replacement fail.
+    docker run --rm --network none -v "$volume:/etc/nginx/tls" -e SELF_SIGNED_HOST=999.1 \
         --entrypoint /docker-entrypoint.d/40-self-signed.sh "$NGINX_IMAGE" >/dev/null 2>&1 || true
-    expect "TLS: a failed replacement leaves no listener" gone "$(docker run --rm --network none \
-        -v "$volume:/etc/nginx/tls" --entrypoint sh "$NGINX_IMAGE" \
-        -c 'test -e /etc/nginx/tls/listen.conf && echo kept || echo gone' 2>&1)"
+    expect "TLS: a failed replacement leaves no listener" gone "$(listener "$volume")"
+
+    local ported ported_status=0
+    ported=$(docker run --rm --network none --add-host=phpfpm:127.0.0.1 -e SELF_SIGNED_HOST=nas.lan:443 \
+        -v "$ROOTFS_NGINX/templates:/etc/nginx/templates:ro" "$NGINX_IMAGE" nginx -t 2>&1) || ported_status=$?
+    expect "TLS: a port in the value is named" "without a port" "$ported"
+    expect "TLS: and it stops the start as well" "status 1" "status $ported_status"
 
     local refusal status=0
     refusal=$(docker run --rm --network none --add-host=phpfpm:127.0.0.1 -e 'SELF_SIGNED_HOST=a;b' \
@@ -384,6 +395,7 @@ test_self_signed() {
 
     # A listener of an earlier start, which the empty value has to take away.
     docker rm -f "$(start_tls "$volume" nas.lan)" >/dev/null
+    expect "TLS: a listener is there before the empty value" kept "$(listener "$volume")"
     container=$(start_tls "$volume" "")
     expect "TLS: without a host nothing listens on 443" 000 "$(ask_tls "$container")"
     docker rm -f "$container" >/dev/null

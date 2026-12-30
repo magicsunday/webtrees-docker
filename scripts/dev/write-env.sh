@@ -156,6 +156,6 @@ if [[ -n "${SUDO_UID:-}" ]]; then
     chown "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" .env ${created[@]+"${created[@]}"}
 fi
 
-if [[ ":$chain:" == *:compose.publish.yaml:* && "$(setting ENFORCE_HTTPS)" == [Tt][Rr][Uu][Ee] ]]; then
+if [[ -z "$traefik" && ":$chain:" == *:compose.publish.yaml:* && "$(setting ENFORCE_HTTPS)" == [Tt][Rr][Uu][Ee] ]]; then
     echo "ENFORCE_HTTPS=TRUE is set in .env, so the pages are only reachable over HTTPS. Set it to FALSE for a setup without a reverse proxy."
 fi

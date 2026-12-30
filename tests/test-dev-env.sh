@@ -332,6 +332,15 @@ check "HTTPS is enforced" is ENFORCE_HTTPS TRUE
 check "the domain stays" is DEV_DOMAIN tree.example.org
 check "no hint about HTTPS is given" test -z "$(grep -F ENFORCE_HTTPS "$OUT")"
 
+# There Traefik alone reaches the site, so the setting is right.
+LAYOUT="Traefik with a published port"
+folder proxy-traefik
+printf 'COMPOSE_FILE=compose.yaml:compose.mariadb.yaml:compose.development.yaml:compose.traefik.yaml:compose.publish.yaml\nDEV_DOMAIN=tree.example.org\n' >"$dir/.env"
+write
+check "the run ends well" test "$status" -eq 0
+check "HTTPS is enforced" is ENFORCE_HTTPS TRUE
+check "no hint about HTTPS is given" test -z "$(grep -F 'Set it to FALSE' "$OUT")"
+
 LAYOUT="an IPv6 address"
 folder ipv6
 printf 'DEV_DOMAIN=[::1]:50010\n' >"$dir/.env"

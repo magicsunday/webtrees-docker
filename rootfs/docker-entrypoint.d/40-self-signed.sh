@@ -22,7 +22,11 @@ case $HOST in
         echo "SELF_SIGNED_HOST takes the name or the address of this computer only." >&2
         exit 1
         ;;
-    *:*) kind=IP ;;
+    *:*:*) kind=IP ;;
+    *:*)
+        echo "SELF_SIGNED_HOST takes the name or the address without a port. Set the port with APP_PORT." >&2
+        exit 1
+        ;;
     *[!0-9.]*) kind=DNS ;;
     *) kind=IP ;;
 esac
