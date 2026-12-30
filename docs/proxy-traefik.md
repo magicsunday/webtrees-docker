@@ -23,7 +23,7 @@ echo 'TRAEFIK_CERTRESOLVER=letsencrypt' >> .env
 curl -fsSL https://raw.githubusercontent.com/magicsunday/webtrees-docker/main/install | bash
 ```
 
-Without the line `TRAEFIK_CERTRESOLVER` Traefik takes a certificate from its files, or shows its own one, of which browsers warn. Then `.env` needs a line `TRAEFIK_NETWORK=traefik` with the name of the network, because `DOMAIN` alone selects the proxy that comes along. It does not fall back to a default resolver of the entry point.
+Without the line `TRAEFIK_CERTRESOLVER` Traefik takes a certificate from its files, or shows its own one, of which browsers warn. Then `.env` needs a line `TRAEFIK_NETWORK=traefik` with the name of the network, because `DOMAIN` alone selects the proxy that comes along. The router of webtrees does not take a default resolver that your Traefik sets on the entry point.
 
 If the network of your Traefik has another name, add it before:
 

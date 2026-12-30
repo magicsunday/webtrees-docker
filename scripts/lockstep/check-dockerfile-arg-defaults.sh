@@ -5,7 +5,7 @@
 #
 # Why: the build pipeline always passes `--build-arg KEY=…` so the
 # defaults are dead in CI. But anyone running `docker build .` locally
-# (or `make build` without the wizard) silently bakes in whatever
+# (or `make build` with an incomplete .env) silently bakes in whatever
 # Dockerfile defaults still carry, regardless of what dev/*.json /
 # .env.dist say. This guard pins both surfaces in lockstep.
 #

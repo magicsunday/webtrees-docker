@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Prints the currently-pinned MariaDB X.Y minor from the canonical
 # site (`compose.mariadb.yaml`).
-# Counterpart to `parse-alpine-pin.sh` and `parse-port-defaults.sh` —
-# every drift-prone pin gets a named, shellcheck-covered extraction
+# Every drift-prone pin gets a named, shellcheck-covered extraction
 # script so callers (cron workflows, lockstep tests) read the same
 # source.
 #

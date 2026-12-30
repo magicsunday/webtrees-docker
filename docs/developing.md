@@ -299,7 +299,7 @@ command. This option can update webtrees itself within its line.
 
 webtrees requires some packages in a version with a security advisory, and
 Composer refuses such a package unless `app/composer.json` lists the
-advisory under `policy`. The manifests in `setup/` carry this list.
+advisory under `config.policy`. The manifests in `setup/` carry this list.
 `composer audit` reports the packages as ignored, and they stay affected
 until a webtrees release requires a fixed version. If Composer refuses a
 package that webtrees does not hold back, update that package and add no
@@ -313,7 +313,8 @@ files of `setup/`. Repeat them when a patch fails, when `make install` refuses
 because `setup/` can have changed since.
 
 1. Update your checkout. If your `.env` sets `WEBTREES_VERSION`, set it to the
-   release of your webtrees line in `dev/versions.json`. If `COMPOSE_FILE` in
+   release of your webtrees line in `dev/versions.json`, and if it sets
+   `PHP_VERSION`, to the PHP version of that row. If `COMPOSE_FILE` in
    your `.env` names neither `compose.external.yaml` nor `compose.mariadb.yaml`,
    add `compose.mariadb.yaml` after `compose.yaml`. Then run `make build`.
 2. Move everything except `README.md` from
