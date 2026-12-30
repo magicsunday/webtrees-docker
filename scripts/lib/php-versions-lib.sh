@@ -6,9 +6,8 @@
 #
 #   {"supported": {"2.1": ["8.3","8.4"], "2.2": ["8.3","8.4","8.5"]}}
 #
-# Branches that drop PHP support (e.g. webtrees 2.1.x not supporting
-# PHP 8.5) keep an honest catalog. Several lockstep checks walk this map
-# through the helpers below.
+# A line that drops a PHP version keeps an honest catalog. Several lockstep
+# checks walk this map through the helpers below.
 #
 # DEPENDENCY: the helpers call ci_run_jq from images.env, so consumers
 # MUST source images.env first.

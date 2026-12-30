@@ -5,8 +5,7 @@
 # The single source of truth for supported PHP minors is
 # dev/php-versions.json `.supported`, modelled as a per-webtrees-minor
 # map (`{"2.1": ["8.3","8.4"], "2.2": ["8.3","8.4","8.5"]}`) because
-# upstream webtrees branches drop or add PHP support independently —
-# 2.1.x lost 8.5 support that 2.2.x carries forward. A single flat
+# webtrees lines drop or add PHP support independently. A single flat
 # `.supported` list would force the catalog to ship rows that upstream
 # composer cannot resolve (transitive plugin pins block the build).
 #
