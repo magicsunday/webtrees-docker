@@ -528,6 +528,10 @@ run_test \
     "batch-bump-webtrees-versions: failed auto-merge → the issue does not announce a merge" \
     "grep -cF 'Auto-merge could not be enabled' $batch_dir/gh.log && ! grep -F 'merges by itself' $batch_dir/gh.log | grep -qF 'Pull request: '" \
     0 "2"
+run_test \
+    "batch-bump-webtrees-versions: failed auto-merge → the issue says to merge by hand" \
+    "grep -F 'Pull request: ' $batch_dir/gh.log | grep -cF 'merge the pull request by hand'" \
+    0 "1"
 batch_setup
 run_test \
     "batch-bump-webtrees-versions: failed gh pr create → ::error:: + exit 1" \
@@ -1048,6 +1052,16 @@ publish_stubs
 run_test \
     "publish-manifest: a platform count that is no number → ::error:: + exit 1" \
     "STUB_LOG=$stub_dir/docker.log ./scripts/workflow/publish-manifest.sh ghcr.io/o/img $digest_dir two 2.2.8-php8.5" \
+    1 "::error::platform count"
+run_test \
+    "publish-manifest: a platform count that is no number → no tag moves" \
+    "test ! -e $stub_dir/docker.log && echo untouched" \
+    0 "untouched"
+
+publish_stubs
+run_test \
+    "publish-manifest: a platform count of zero → ::error:: + exit 1" \
+    "STUB_LOG=$stub_dir/docker.log ./scripts/workflow/publish-manifest.sh ghcr.io/o/img $digest_dir 0 2.2.8-php8.5" \
     1 "::error::platform count"
 
 publish_stubs
