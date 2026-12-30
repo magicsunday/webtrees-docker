@@ -5,7 +5,7 @@
 # detects that `dev/php_digests.lock` is stale (a `php:X.Y-fpm-alpine`
 # tag moved to a new digest, or a freshly-tracked minor needs a
 # baseline seed). The probe writes the new lockfile to
-# `/tmp/new_digests`. This script commits it on a content-addressed
+# `$NEW_DIGESTS`, by default /tmp/new_digests. This script commits it on a content-addressed
 # branch through the GraphQL API so that GitHub signs the commit. For a
 # moved digest it builds and publishes the images from that branch. Then it
 # opens a PR against `main` and enables auto-merge (squash), after a failed
@@ -64,11 +64,12 @@ source "$(dirname "$0")/../lib/auto-bump-lib.sh"
 
 HAS_CHANGES="${HAS_CHANGES:-false}"
 
-# The probe step is the sole producer of /tmp/new_digests; without it
+# The probe step is the sole producer of the digest file. Without it
 # there is nothing to land. Fail loud rather than committing a stale
 # or empty lockfile.
-[ -f /tmp/new_digests ] || {
-    echo "::error::/tmp/new_digests not found — the probe step must run before this script"
+new_digests=${NEW_DIGESTS:-/tmp/new_digests}
+[ -f "$new_digests" ] || {
+    echo "::error::$new_digests not found — the probe step must run before this script"
     exit 1
 }
 
@@ -81,7 +82,7 @@ auto_bump_current_main_guard
 # same pending digests reuses the same branch (idempotent), while a
 # newer digest set opens a distinct branch and a previously-merged
 # branch never blocks it.
-digest_hash=$(sha256sum /tmp/new_digests | cut -c1-12)
+digest_hash=$(sha256sum "$new_digests" | cut -c1-12)
 branch="auto-bump/php-digests-${digest_hash}"
 
 # Preserve any branch that already carries PR history; only a true
@@ -92,7 +93,7 @@ branch="auto-bump/php-digests-${digest_hash}"
 auto_bump_orphan_branch_guard "$branch" "$push_remote"
 
 git checkout -b "$branch"
-mv /tmp/new_digests dev/php_digests.lock
+mv "$new_digests" dev/php_digests.lock
 git add dev/php_digests.lock
 
 # Defensive: lockfile_dirty gated this script, but if main drifted to

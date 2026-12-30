@@ -239,6 +239,9 @@ probe_dir=$(mktemp -d /tmp/wt-probe-php.XXXXXX)
 trap 'rm -rf "$stub_dir" "$probe_dir"' EXIT
 mkdir -p "$probe_dir/dev" "$probe_dir/scripts/workflow"
 cp "$repo_root/scripts/workflow/probe-php-digests.sh" "$probe_dir/scripts/workflow/"
+# The scripts keep the digests here, so that two runs on one host do not
+# disturb each other.
+export NEW_DIGESTS="$probe_dir/new_digests"
 
 probe_setup() {
     local versions_json=$1 digests_lock=$2
@@ -728,7 +731,7 @@ run_test \
 # ──────────────────────────────────────────────────────────────────────
 # scripts/workflow/land-php-digest-bump.sh
 #
-# Lands the probe step's `/tmp/new_digests` on `main` via a PR +
+# Lands the probe step's digest file on `main` via a PR +
 # auto-merge (squash) instead of a direct `git push HEAD:main`, which
 # branch protection's required `ci-test aggregate` check rejects
 # (GH-166/167). Tests cover the env `:?` guards, the open-PR /
@@ -736,7 +739,7 @@ run_test \
 # The orphan-delete recreate path is tested on scripts/lib/auto-bump-lib.sh.
 #
 # Happy-path tests run in a tmp working dir holding `dev/` so the
-# lockfile `mv` lands on a throwaway, and seed a `/tmp/new_digests`
+# lockfile `mv` lands on a throwaway, and seed a `new_digests`
 # the script hashes for its content-addressed branch name.
 # ──────────────────────────────────────────────────────────────────────
 
@@ -748,8 +751,10 @@ cp "$repo_root/scripts/workflow/land-php-digest-bump.sh" "$land_dir/scripts/work
 # script resolves it relative to its own dir, so the lib must travel too.
 cp "$repo_root/scripts/lib/auto-bump-lib.sh" "$land_dir/scripts/lib/" 2>/dev/null || true
 
+export NEW_DIGESTS="$land_dir/new_digests"
+
 land_setup() {
-    printf '8.4=sha256:aaa\n8.5=sha256:bbb\n' > /tmp/new_digests
+    printf '8.4=sha256:aaa\n8.5=sha256:bbb\n' > "$NEW_DIGESTS"
     printf '8.4=sha256:old\n8.5=sha256:old\n' > "$land_dir/dev/php_digests.lock"
 }
 
