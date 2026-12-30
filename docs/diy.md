@@ -70,6 +70,7 @@ before the browser wizard has finished.
 
 | Variable | Required | Purpose |
 |---|---|---|
+| `SELF_SIGNED_HOST` | no | Address or name under which the site is opened. nginx then makes a certificate of its own for it and listens on port 443. It keeps it in `/etc/nginx/tls`, so mount a volume there. |
 | `ENFORCE_HTTPS` | no (default `FALSE`) | nginx redirects http → https when `TRUE` and the request did not arrive with `X-Forwarded-Proto: https`. |
 | `NGINX_TRUSTED_PROXIES` | conditional | CIDR list of upstream proxies whose `X-Forwarded-Proto` header may be trusted. Required if the stack sits behind a reverse proxy / load balancer; leave unset for direct-publish stacks. See [`https-certs.md`](https-certs.md) for the trust-gate behaviour. |
 
@@ -94,13 +95,14 @@ mariadb / mysql tag works. An installation uses `mariadb:11.8`.
 
 ## Volumes
 
-The `phpfpm` and `nginx` containers expect three logical volumes; the
-nginx side only mounts the read-only views.
+The `phpfpm` and `nginx` containers use these volumes. The nginx side
+mounts the code and the pictures read-only.
 
 | Volume | Mounted at (phpfpm) | Mounted at (nginx) | Purpose |
 |---|---|---|---|
 | `app` | `/var/www/html` (rw) | `/var/www/html` (ro) | Webtrees code + `data/config.ini.php` + tree cache. Seeded on first boot from the image; preserve across upgrades. |
 | `media` | `/var/www/html/data/media` (rw) | `/var/www/html/data/media` (ro) | User-uploaded images / GEDCOM media. Persistent across the entire install lifetime. |
+| `tls` | — | `/etc/nginx/tls` | The certificate that nginx makes with `SELF_SIGNED_HOST`. |
 | `secrets` | `/secrets` (ro) | — | Files holding DB password, admin password, etc. The stack provides them (one file per secret, mode 0444 recommended). |
 
 The `app:` volume is internal-state-only — never bind-mount a host
@@ -208,6 +210,7 @@ volumes:
     app:
     media:
     database:
+    tls:
 
 services:
     db:
@@ -261,11 +264,14 @@ services:
             phpfpm:
                 condition: service_healthy
         restart: unless-stopped
+        environment:
+            SELF_SIGNED_HOST: "<address of the server>"
         ports:
-            - "8080:80"
+            - "8443:443"
         volumes:
             - app:/var/www/html:ro
             - media:/var/www/html/data/media:ro
+            - tls:/etc/nginx/tls
         healthcheck:
             test: ["CMD-SHELL", "curl -sf -H 'X-Forwarded-Proto: https' 'http://localhost/index.php?route=/login' -o /dev/null || exit 1"]
             interval: 10s
@@ -296,7 +302,7 @@ points at that path. No password ever lives in an environment
 variable or in the YAML.
 
 After the stack is healthy, webtrees is reachable at
-`http://<host>:8080/`. Pretty-URLs (`WEBTREES_REWRITE_URLS=1`),
+`https://<address of the server>:8443/`. The browser warns once, because nginx made the certificate itself. Pretty-URLs (`WEBTREES_REWRITE_URLS=1`),
 HTTPS termination, admin bootstrap, SMTP, BYOD external-db etc. all
 map to the variables in [`env-vars.md`](env-vars.md).
 

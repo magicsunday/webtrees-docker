@@ -28,7 +28,7 @@ cat > /stand-in/docker <<'DOCKER'
 # The input belongs to the installer, so a call that reads it breaks the test.
 cat > /dev/null
 echo "$*" >> /tmp/calls
-[[ -z "${COMPOSE_FILE:-}${APP_PORT:-}${MARIADB_HOST:-}${WEBTREES_TAG:-}" || "$1" != compose || "$2" == version ]] \
+[[ -z "${COMPOSE_FILE:-}${APP_PORT:-}${MARIADB_HOST:-}${WEBTREES_TAG:-}${SELF_SIGNED_HOST:-}" || "$1" != compose || "$2" == version ]] \
     || { echo "made-up other installation" >&2; exit 1; }
 [[ -z "${QUERY_FAILS:-}" || "$*" != "$QUERY_FAILS"* ]] || exit 1
 echo "$* ${WT_ADMIN_USER:-} ${WT_ADMIN_EMAIL:-} ${WT_ADMIN_PASSWORD-unset}" >> /tmp/passed
@@ -69,7 +69,7 @@ run() {
     done
     : > /tmp/calls
     : > /tmp/passed
-    env COMPOSE_FILE=other.yaml APP_PORT=1 MARIADB_HOST=other WEBTREES_TAG=other ${settings[@]+"${settings[@]}"} bash -s -- "$@" < /repo/install > /tmp/out 2>&1
+    env COMPOSE_FILE=other.yaml APP_PORT=1 MARIADB_HOST=other WEBTREES_TAG=other SELF_SIGNED_HOST=other ${settings[@]+"${settings[@]}"} bash -s -- "$@" < /repo/install > /tmp/out 2>&1
 }
 refused() { ! run "$@"; }
 says() { grep -qF -- "$1" /tmp/out; }
@@ -80,13 +80,15 @@ nothing_there() { [[ -z "$(ls -A)" ]]; }
 
 folder
 check "an installation ends well" run --yes
-check "the address is shown" says "http://192.168.1.50:28080"
+check "the address is shown" says "https://192.168.1.50:28443"
+check "the certificate names it" test "$(value SELF_SIGNED_HOST)" = 192.168.1.50
+check "the warning of the browser is announced" says "warns"
 check "only the user can read .env" test "$(stat -c %a .env)" = 600
-check "the variant is MariaDB with a port" test "$(value COMPOSE_FILE)" \
-    = compose.yaml:compose.mariadb.yaml:compose.publish.yaml:compose.override.yaml
+check "the variant is MariaDB with an own certificate" test "$(value COMPOSE_FILE)" \
+    = compose.yaml:compose.mariadb.yaml:compose.selfsigned.yaml:compose.override.yaml
 check "the project has the name of the folder" test "$(value COMPOSE_PROJECT_NAME)" = tree
 check "the line is written down" test "$(value WEBTREES_TAG)" = 2.2
-check "every file of the chain is there" test -f compose.yaml -a -f compose.mariadb.yaml -a -f compose.publish.yaml -a -f compose.override.yaml
+check "every file of the chain is there" test -f compose.yaml -a -f compose.mariadb.yaml -a -f compose.selfsigned.yaml -a -f compose.override.yaml
 check "the folders are there" test -d data -a -d modules -a -d backup
 check "the script for updates runs" test -x webtrees
 check "no temporary folder stays" test -z "$(ls -d .webtrees-new.* 2>/dev/null)"
@@ -98,7 +100,7 @@ check "the setup gets it with the defaults" grep -q "phpfpm true admin admin@exa
 check "it is in no argument" never "$password"
 check "the containers that stay do not get it" grep -qx "compose up --detach --wait   unset" /tmp/passed
 check "it is not stored" bash -c "! grep -rq '$password' /home/tree"
-check "the image is loaded before the port is checked" test "$(grep -oE '^pull|-p 28080:80' /tmp/calls | tr '\n' ' ')" = "pull -p 28080:80 "
+check "the image is loaded before the port is checked" test "$(grep -oE '^pull|-p 28443:80' /tmp/calls | tr '\n' ' ')" = "pull -p 28443:80 "
 check "webtrees starts" called "compose up --detach --wait"
 first=$(cat .env)
 
@@ -107,6 +109,7 @@ check "a second run ends well" run --yes
 check "it keeps own changes to the services" grep -q nginx compose.override.yaml
 check "it changes no setting" test "$(cat .env)" = "$first"
 check "it loads no newer image" never "pull"
+check "it shows the address again" says "https://192.168.1.50:28443"
 check "it creates no other administrator" never WT_ADMIN_USER
 check "it shows no password" bash -c "! grep -q Password: /tmp/out"
 check "a run after a break creates the administrator" run "FAIL_ON=-T phpfpm true" --yes --admin-user eva
@@ -116,7 +119,7 @@ check "it counts" test "$(value APP_PORT)" = 8080
 
 folder
 check "a known address goes first" run HOST_LAN_IP=192.168.9.9 --yes
-check "it is shown" says "http://192.168.9.9:28080"
+check "it is shown" says "https://192.168.9.9:28443"
 
 # The setup can fail after it created the account, at a wrong mail setting for example.
 folder
@@ -191,17 +194,57 @@ chain() {
     check "$1: the installation ends well" run --yes
     check "$1: the variant" test "$(value COMPOSE_FILE)" = "compose.yaml:$2:compose.override.yaml"
 }
-chain "a database server" compose.external-db.yaml:compose.publish.yaml MARIADB_HOST=192.168.1.9 MARIADB_PASSWORD=x
+chain "a database server" compose.external-db.yaml:compose.selfsigned.yaml MARIADB_HOST=192.168.1.9 MARIADB_PASSWORD=x
 check "it gets no other password" test "$(value MARIADB_PASSWORD)" = x
-chain "SQLite" compose.sqlite.yaml:compose.publish.yaml SQLITE_DBNAME=webtrees
+chain "SQLite" compose.sqlite.yaml:compose.selfsigned.yaml SQLITE_DBNAME=webtrees
 check "SQLite: no password for a server" test -z "$(value MARIADB_ROOT_PASSWORD)"
-chain "a folder for pictures" compose.mariadb.yaml:compose.publish.yaml:compose.media.yaml WEBTREES_MEDIA_DIR=/photos
-chain "a domain" compose.mariadb.yaml:compose.traefik.yaml DOMAIN=tree.example.org
+chain "a folder for pictures" compose.mariadb.yaml:compose.selfsigned.yaml:compose.media.yaml WEBTREES_MEDIA_DIR=/photos
+chain "a domain" compose.mariadb.yaml:compose.https.yaml DOMAIN=tree.example.org
 check "the domain is the address" says "https://tree.example.org"
-check "no port is opened" never "-p 28080:80"
+check "http and https are checked" called "-p 80:80"
+check "and https" called "-p 443:80"
 check "no port is written down" test -z "$(value APP_PORT)"
-chain "a domain in quotes" compose.mariadb.yaml:compose.traefik.yaml 'DOMAIN="tree.example.org" # mine'
+check "no own certificate is asked for" test -z "$(value SELF_SIGNED_HOST)"
+check "the user is told what the certificate needs" says "docker compose logs https"
+chain "a domain in quotes" compose.mariadb.yaml:compose.https.yaml 'DOMAIN="tree.example.org" # mine'
 check "the address has no quotes" says "https://tree.example.org"
+for setting in TRAEFIK_NETWORK=proxy TRAEFIK_CERTRESOLVER=made-up; do
+    chain "a domain with $setting" compose.mariadb.yaml:compose.traefik.yaml DOMAIN=tree.example.org "$setting"
+    check "$setting: Traefik holds the ports" never "-p 443:80"
+done
+
+folder
+check "the domain can be an option" run --domain tree.example.org --yes
+check "it is written down" test "$(value DOMAIN)" = tree.example.org
+check "it takes the proxy of its own" grep -q "^COMPOSE_FILE=.*compose.https.yaml" .env
+folder
+check "an address in place of a domain is taken apart" run --domain https://tree.example.org/ --yes
+check "only the name is written" test "$(value DOMAIN)" = tree.example.org
+for wrong in "tree.example.org/path" "tree example.org" "a;b"; do
+    folder
+    check "the domain '$wrong' is refused" refused --domain "$wrong" --yes
+    check "nothing is written for '$wrong'" nothing_there
+done
+folder DOMAIN=https://tree.example.org
+check "a wrong domain in .env is refused" refused --yes
+check "the .env stays" test "$(cat .env)" = DOMAIN=https://tree.example.org
+
+folder "COMPOSE_FILE=compose.yaml:compose.mariadb.yaml:compose.publish.yaml"
+check "a chain for an own proxy stays" run --yes
+check "it keeps http and its port" says "http://192.168.1.50:28080"
+check "the port is written" test "$(value APP_PORT)" = 28080
+check "no certificate is asked for it" test -z "$(value SELF_SIGNED_HOST)"
+check "a domain for an own proxy is refused" refused --domain tree.example.org --yes
+check "no domain is written for it" test -z "$(value DOMAIN)"
+folder "COMPOSE_FILE=compose.yaml:compose.mariadb.yaml:compose.publish.yaml" APP_PORT=8080
+check "a prepared port for an own proxy ends well" run --yes
+check "it keeps that port" test "$(value APP_PORT)" = 8080
+check "it shows that port" says "http://192.168.1.50:8080"
+folder
+run --yes
+check "a domain for an installation in the home network is refused" refused --domain tree.example.org --yes
+check "the message names COMPOSE_FILE" says "COMPOSE_FILE"
+check "no domain is written" test -z "$(value DOMAIN)"
 folder WT_ADMIN_USER=eva WT_ADMIN_PASSWORD=made-up
 check "a prepared administrator ends well" run --yes
 check "the password comes from .env" grep -q "phpfpm true eva admin@example.org unset" /tmp/passed
@@ -255,7 +298,11 @@ before "a missing Compose" "2.17 or later" "FAIL_ON=compose version"
 before "a name in use by containers" "COMPOSE_PROJECT_NAME" CONTAINERS=abc
 before "a name in use by volumes" "COMPOSE_PROJECT_NAME" VOLUMES=tree_database
 before "an image that cannot be loaded" "could not be loaded" FAIL_ON=webtrees-php-full:2.2
-before "a port in use" "--port" "FAIL_ON=-p 28080:80"
+before "a port in use" "--port" "FAIL_ON=-p 28443:80"
+folder
+check "a port for the domain in use is refused" refused "FAIL_ON=-p 443:80" --domain tree.example.org --yes
+check "the message names the other ways" says "compose.publish.yaml"
+check "the folder stays empty" nothing_there
 folder
 touch photo.jpg
 check "a check that fails in a new folder is refused" refused CONTAINERS=abc --yes
@@ -295,7 +342,7 @@ run --yes
 check "root alone sets no user" test -z "$(value LOCAL_USER_ID)"
 folder
 run DOCKER_HOST=ssh://other --yes
-check "another computer has no address here" says "Address:   http://localhost:28080"
+check "another computer has no address here" says "Address:   https://localhost:28443"
 check "the text says what to do" says "address of this computer"
 
 folder
@@ -324,7 +371,7 @@ cat > /stand-in/docker <<'DOCKER'
 echo "$* ${WT_ADMIN_USER:-} ${WT_ADMIN_EMAIL:-}" >> /tmp/calls
 case "$*" in
     "compose version"*) echo 2.30.0 ;;
-    *webtrees-stack*) tar -C /repo -cf - webtrees compose.yaml compose.mariadb.yaml compose.publish.yaml ;;
+    *webtrees-stack*) tar -C /repo -cf - webtrees compose.yaml compose.mariadb.yaml compose.selfsigned.yaml compose.https.yaml ;;
     *WT_ADMIN_USER*) echo "Created the administrator" ;;
 esac
 DOCKER
@@ -348,9 +395,14 @@ check "the administrator has the defaults" grep -q "phpfpm true admin admin@exam
 check "an option needs no question" answers '1\n' --admin-user eva --admin-email eva@example.org
 check "--yes asks nothing" answers '' --yes
 check "no question is shown" bash -c "! grep -q 'Where should' /tmp/out"
-check "the way to the internet ends well" answers '2\n'
-check "it explains the domain" says "DOMAIN="
-check "it writes nothing" test -z "$(ls -A /tree)"
+check "the way to the internet ends well" answers '2\ntree.example.org\neva\neva@example.org\n'
+check "the domain is asked for and written" grep -qx "DOMAIN=tree.example.org" /tree/.env
+check "with its own proxy" grep -q "^COMPOSE_FILE=.*compose.https.yaml" /tree/.env
+refused_answers() { ! answers "$@"; }
+check "no domain is refused" refused_answers "2\\n\\n"
+check "it writes nothing then" test -z "$(ls -A /tree)"
+check "a domain with a port is refused" refused_answers "2\\ntree.example.org:8443\\neva\\neva@example.org\\n"
+check "the message says what a domain looks like" says "That is no name"
 check "a closed terminal ends with an error" bash -c '! "$@"' - timeout 60 script -q -e -c "bash /repo/install </dev/null" /dev/null </dev/null
 
 exit "$fail"

@@ -7,7 +7,7 @@ set -o errexit -o nounset -o pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
-readonly DEVELOPMENT_CHAIN=compose.yaml:compose.mariadb.yaml:compose.pma.yaml:compose.development.yaml:compose.publish.yaml
+readonly DEVELOPMENT_CHAIN=compose.yaml:compose.mariadb.yaml:compose.pma.yaml:compose.development.yaml:compose.selfsigned.yaml
 
 fail() {
     printf '%s\n' "$1" >&2
@@ -98,8 +98,18 @@ if [[ -n "$traefik" ]]; then
 else
     port=$(setting APP_PORT)
     address=$(lan_address)
-    add DEV_DOMAIN "${address:-localhost}:${port:-50010}"
-    add ENFORCE_HTTPS FALSE
+    domain=$(setting DEV_DOMAIN)
+    domain=${domain:-${address:-localhost}:${port:-50010}}
+    add DEV_DOMAIN "$domain"
+    if [[ ":$chain:" == *:compose.publish.yaml:* ]]; then
+        add ENFORCE_HTTPS FALSE
+    else
+        add ENFORCE_HTTPS TRUE
+        host=${domain%:*}
+        # A certificate names an IPv6 address without the brackets of the URL.
+        [[ "$domain" != \[* ]] || { host=${domain#\[}; host=${host%%]*}; }
+        add SELF_SIGNED_HOST "$host"
+    fi
 fi
 
 add WEBTREES_TABLE_PREFIX wt_
@@ -146,6 +156,6 @@ if [[ -n "${SUDO_UID:-}" ]]; then
     chown "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" .env ${created[@]+"${created[@]}"}
 fi
 
-if [[ -z "$traefik" && "$(setting ENFORCE_HTTPS)" == [Tt][Rr][Uu][Ee] ]]; then
+if [[ ":$chain:" == *:compose.publish.yaml:* && "$(setting ENFORCE_HTTPS)" == [Tt][Rr][Uu][Ee] ]]; then
     echo "ENFORCE_HTTPS=TRUE is set in .env, so the pages are only reachable over HTTPS. Set it to FALSE for a setup without a reverse proxy."
 fi

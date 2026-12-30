@@ -320,9 +320,11 @@ FROM scratch AS stack-files
 COPY --chmod=0644 \
      compose.yaml \
      compose.external-db.yaml \
+    compose.https.yaml \
      compose.mariadb.yaml \
      compose.media.yaml \
      compose.publish.yaml \
+    compose.selfsigned.yaml \
      compose.sqlite.yaml \
      compose.traefik.yaml \
      /
@@ -673,6 +675,11 @@ RUN chmod +x /docker-entrypoint.d/*.sh
 
 # Empty override directory — users mount their own snippets in.
 RUN mkdir -p /etc/nginx/conf.d/custom
+
+# /docker-entrypoint.d/40-self-signed.sh makes certificates with it. The version
+# is not pinned, the reason is the same as in the buildbox stage.
+# hadolint ignore=DL3018
+RUN apk add --no-cache openssl
 
 # Validate config at build time so syntax errors fail the build.
 # Two prep steps are needed before `nginx -t` works:

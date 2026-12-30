@@ -2,7 +2,9 @@
 # for the access, named in COMPOSE_FILE of .env. The script `install` writes that line.
 #
 #   database   compose.mariadb.yaml, compose.external-db.yaml or compose.sqlite.yaml
-#   access     compose.publish.yaml or compose.traefik.yaml
+#   access     compose.selfsigned.yaml (home network), compose.https.yaml (own domain),
+#              compose.traefik.yaml (a Traefik that runs already) or
+#              compose.publish.yaml (an own proxy in front)
 #   optional   compose.media.yaml
 #
 # Own changes belong in compose.override.yaml as the last entry, because an update

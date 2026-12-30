@@ -31,7 +31,8 @@ The installer asks where webtrees should be reachable, and for the name and the 
 
 ```text
 webtrees runs
-Address:   http://192.168.1.50:28080
+Address:   https://192.168.1.50:28443
+           The browser warns once, because webtrees made the certificate itself. Confirm the exception.
 User:      admin
 Password:  0123456789abcdef0123
 Folder:    /home/me/webtrees
@@ -39,6 +40,18 @@ Update:    cd /home/me/webtrees && ./webtrees update
 ```
 
 **The password is shown only once and is stored nowhere, so write it down.** Open the address in your browser and sign in.
+
+webtrees is served over HTTPS only. In the home network it makes its own certificate, so every browser warns at the first visit. Choose the way to go on anyway, the browser remembers it.
+
+## A public site with its own domain
+
+Point the DNS entry of your domain at the server, make sure that ports 80 and 443 are free and reachable from outside, then run the installer and answer the first question with `2`, or name the domain at once:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/magicsunday/webtrees-docker/main/install | bash -s -- --domain tree.example.org
+```
+
+The certificate comes by itself and is renewed by itself. More in [HTTPS and certificates](docs/https-certs.md).
 
 You want to read the script before? Open [the address of the installer](https://raw.githubusercontent.com/magicsunday/webtrees-docker/main/install) in your browser, save it as `install` in the folder and run `bash install`.
 
@@ -77,10 +90,10 @@ All settings stand in the file `.env`. Change a line and run `docker compose up 
 
 | What you want | Line in `.env` |
 |---|---|
-| Another port | `APP_PORT=8080`. If there is a line `WEBTREES_BASE_URL`, change the port in it as well |
+| Another port in the home network | `APP_PORT=8443`. If there is a line `WEBTREES_BASE_URL`, change the port in it as well |
 | Larger uploads | `PHP_UPLOAD_MAX_FILESIZE=256M` and `PHP_POST_MAX_SIZE=256M`. The web server accepts no more than that |
 | More memory for a large tree | `PHP_MEMORY_LIMIT=512M` |
-| Readable addresses such as `/tree/smith` | `WEBTREES_REWRITE_URLS=1` and the address of the site, for example `WEBTREES_BASE_URL=http://192.168.1.10:28080`. With a line `DOMAIN` leave `WEBTREES_BASE_URL` out |
+| Readable addresses such as `/tree/smith` | `WEBTREES_REWRITE_URLS=1` and the address of the site, for example `WEBTREES_BASE_URL=https://192.168.1.10:28443`. With a line `DOMAIN` leave `WEBTREES_BASE_URL` out |
 | Stay on webtrees 2.1 | `WEBTREES_TAG=2.1`, before the first start |
 | Exactly one version | `WEBTREES_TAG=<webtrees version>-php<PHP version>` with a pair from [`dev/versions.json`](dev/versions.json) |
 | webtrees without the additional charts | `WEBTREES_IMAGE=ghcr.io/magicsunday/webtrees-php` |
@@ -95,9 +108,8 @@ These settings choose another way of running. Write them into `.env` before the 
 | No database server, enough for a small tree | `SQLITE_DBNAME=webtrees` | |
 | Your own MariaDB or MySQL server | `MARIADB_HOST`, `MARIADB_PASSWORD` and more | [docs/byod.md](docs/byod.md) |
 | Pictures from a folder that exists already | `WEBTREES_MEDIA_DIR=/path/to/pictures` | [docs/byod.md](docs/byod.md) |
-| A domain with HTTPS through your Traefik | `DOMAIN=tree.example.org` and `TRAEFIK_CERTRESOLVER=<name>` | [docs/proxy-traefik.md](docs/proxy-traefik.md) |
-
-Another reverse proxy such as Caddy or nginx on the host points to the port of the installation, see [docs/https-certs.md](docs/https-certs.md).
+| A domain through your Traefik | `DOMAIN=tree.example.org` and `TRAEFIK_CERTRESOLVER=<name>` | [docs/proxy-traefik.md](docs/proxy-traefik.md) |
+| Another proxy of your own in front | `COMPOSE_FILE` with `compose.publish.yaml` | [docs/https-certs.md](docs/https-certs.md#an-own-proxy-in-front) |
 
 The standard image also contains the fan chart, the pedigree chart and the descendants chart, with the versions in [`setup/composer-full-2.2.json`](setup/composer-full-2.2.json) and [`setup/composer-full-2.1.json`](setup/composer-full-2.1.json). To add a module of your own, unpack it into `modules/` and run `docker compose restart phpfpm`.
 
@@ -107,7 +119,7 @@ Portainer can run webtrees as a stack straight from this repository, see [docs/p
 
 ## Help
 
-- **The port is in use.** Run the installer again with another port: `curl -fsSL https://raw.githubusercontent.com/magicsunday/webtrees-docker/main/install | bash -s -- --port 8090`. Nothing was written before.
+- **The port is in use.** A domain needs ports 80 and 443. In the home network run the installer again with another port: `curl -fsSL https://raw.githubusercontent.com/magicsunday/webtrees-docker/main/install | bash -s -- --port 8444`. Nothing was written before.
 - **"You may not use Docker".** Use `sudo bash` in the command. On Linux you can also add your user to the group with `sudo usermod -aG docker "$USER"`, then sign out and in again.
 - **The installation broke off.** Run the same command again in the same folder. It keeps the settings and goes on. If it stops with a table that `already exists`, the break came while webtrees created its tables, and it needs an empty database. Remove only what this first start created, never a database that held a family tree before. With the database that comes along, `docker compose down --volumes` stops it and removes it. If `.env` has a line `WEBTREES_DATABASE_DIR`, the database lies in that folder, so empty the folder as well, on Linux with `sudo`. With SQLite, delete the file that ends in `.sqlite` in `data/` or in the folder of `WEBTREES_DATA_DIR`. On a database server of your own, delete nothing there. Create a new, empty database as [Own database, own folders](docs/byod.md) shows and name it in `MARIADB_DATABASE` in `.env`. Then run the installer again.
 - **The password of the administrator is lost.** See [When things go wrong](docs/customizing.md#when-things-go-wrong).

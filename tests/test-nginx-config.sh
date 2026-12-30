@@ -9,6 +9,7 @@
 #       default.conf reads $xfp_https rather than the raw header — so a
 #       future "cleanup" cannot silently re-open the LAN bypass.
 #   (c) The values of ENFORCE_HTTPS that switch the redirect on and off.
+#   (d) The certificate and port 443 that SELF_SIGNED_HOST adds.
 #
 # Usage:
 #   ./tests/test-nginx-config.sh
@@ -268,6 +269,127 @@ test_enforce_https_values() {
     done
 }
 
+# Behind a trusted proxy the log and webtrees get the address of the visitor, and
+# the decision on X-Forwarded-Proto still looks at the address of the proxy.
+test_visitor_address() {
+    local trusted container status log name
+    for trusted in 192.168.0.0/16 ""; do
+        container=$(docker run -d --network none \
+            --add-host=phpfpm:127.0.0.1 \
+            -e ENFORCE_HTTPS=TRUE \
+            -e NGINX_TRUSTED_PROXIES="$trusted" \
+            -v "$ROOTFS_NGINX/templates:/etc/nginx/templates:ro" \
+            "$NGINX_IMAGE")
+        for _ in {1..20}; do
+            ! docker exec "$container" curl -s -o /dev/null http://127.0.0.1/ || break
+            sleep 0.5
+        done
+        status=$(docker exec "$container" curl -s -o /dev/null -w '%{http_code}' \
+            -H 'X-Forwarded-For: 203.0.113.7' -H 'X-Forwarded-Proto: https' http://127.0.0.1/ || true)
+        log=$(docker logs "$container" 2>/dev/null)
+        docker rm -f "$container" >/dev/null
+        expect "trusted='$trusted': X-Forwarded-Proto of the proxy counts" 404 "$status"
+        name="trusted='$trusted': the log names the visitor only behind a named proxy"
+        if [[ -n "$trusted" && "$log" == *"203.0.113.7 - "* ]] || [[ -z "$trusted" && "$log" != *"203.0.113.7 - "* ]]; then
+            results+=("PASS  $name")
+            pass=$((pass + 1))
+        else
+            results+=("FAIL  $name")
+            fail=$((fail + 1))
+        fi
+    done
+}
+
+# Runs a container of the image with a certificate volume and waits for nginx.
+start_tls() {
+    local volume=$1 host=$2 container
+    container=$(docker run -d --network none \
+        --add-host=phpfpm:127.0.0.1 \
+        -e SELF_SIGNED_HOST="$host" \
+        -v "$volume:/etc/nginx/tls" \
+        -v "$ROOTFS_NGINX/templates:/etc/nginx/templates:ro" \
+        "$NGINX_IMAGE")
+    for _ in {1..40}; do
+        ! docker exec "$container" curl -s -o /dev/null http://127.0.0.1/ || break
+        sleep 0.5
+    done
+    printf '%s' "$container"
+}
+
+expect() {
+    local name=$1 expected=$2 got=$3
+    if [[ "$got" == *"$expected"* ]]; then
+        results+=("PASS  $name")
+        pass=$((pass + 1))
+    else
+        results+=("FAIL  $name, got ${got:-nothing}")
+        fail=$((fail + 1))
+    fi
+}
+
+# What a client of the container sees, and the certificate it gets.
+ask_tls() {
+    docker exec "$1" curl -s --cacert /etc/nginx/tls/cert.pem -o /dev/null -w '%{http_code}' https://127.0.0.1/ || true
+}
+certificate() {
+    docker exec "$1" openssl x509 -in /etc/nginx/tls/cert.pem -noout "${@:2}" 2>&1 || true
+}
+
+test_self_signed() {
+    local volume container first
+    volume=$(docker volume create)
+    container=$(start_tls "$volume" 192.168.1.50)
+    expect "TLS: https answers" 404 "$(ask_tls "$container")"
+    expect "TLS: the certificate names the address" "IP Address:192.168.1.50" \
+        "$(certificate "$container" -ext subjectAltName)"
+    expect "TLS: the certificate is for a server" "TLS Web Server Authentication" \
+        "$(certificate "$container" -ext extendedKeyUsage)"
+    expect "TLS: the certificate is no authority" "CA:FALSE" \
+        "$(certificate "$container" -ext basicConstraints)"
+    expect "TLS: only root reads the key" 600 \
+        "$(docker exec "$container" stat -c %a /etc/nginx/tls/key.pem 2>&1 || true)"
+    expect "TLS: a plain request is sent to https" "301 https://127.0.0.1:443/a?b=1" \
+        "$(docker exec "$container" curl -s -o /dev/null -w '%{http_code} %{redirect_url}' 'http://127.0.0.1:443/a?b=1' || true)"
+    first=$(certificate "$container" -fingerprint)
+    docker rm -f "$container" >/dev/null
+
+    container=$(start_tls "$volume" 192.168.1.50)
+    expect "TLS: a new container keeps the certificate" "$first" "$(certificate "$container" -fingerprint)"
+    docker rm -f "$container" >/dev/null
+
+    container=$(start_tls "$volume" nas.lan)
+    expect "TLS: another host gets its certificate" "DNS:nas.lan" "$(certificate "$container" -ext subjectAltName)"
+    docker rm -f "$container" >/dev/null
+
+    # A certificate that ends within 30 days, under the same names.
+    docker run --rm --network none -v "$volume:/etc/nginx/tls" --entrypoint openssl "$NGINX_IMAGE" \
+        req -x509 -newkey rsa:2048 -nodes -days 10 -subj /CN=webtrees \
+        -keyout /etc/nginx/tls/key.pem -out /etc/nginx/tls/cert.pem >/dev/null 2>&1
+    container=$(start_tls "$volume" nas.lan)
+    expect "TLS: a certificate that ends soon is replaced" "DNS:nas.lan" "$(certificate "$container" -ext subjectAltName)"
+    docker rm -f "$container" >/dev/null
+
+    # A port in the value makes the replacement fail.
+    docker run --rm --network none -v "$volume:/etc/nginx/tls" -e SELF_SIGNED_HOST=nas.lan:443 \
+        --entrypoint /docker-entrypoint.d/40-self-signed.sh "$NGINX_IMAGE" >/dev/null 2>&1 || true
+    expect "TLS: a failed replacement leaves no listener" gone "$(docker run --rm --network none \
+        -v "$volume:/etc/nginx/tls" --entrypoint sh "$NGINX_IMAGE" \
+        -c 'test -e /etc/nginx/tls/listen.conf && echo kept || echo gone' 2>&1)"
+
+    local refusal status=0
+    refusal=$(docker run --rm --network none --add-host=phpfpm:127.0.0.1 -e 'SELF_SIGNED_HOST=a;b' \
+        -v "$ROOTFS_NGINX/templates:/etc/nginx/templates:ro" "$NGINX_IMAGE" nginx -t 2>&1) || status=$?
+    expect "TLS: a host that is no name is named" "SELF_SIGNED_HOST takes" "$refusal"
+    expect "TLS: and it stops the start" "status 1" "status $status"
+
+    # A listener of an earlier start, which the empty value has to take away.
+    docker rm -f "$(start_tls "$volume" nas.lan)" >/dev/null
+    container=$(start_tls "$volume" "")
+    expect "TLS: without a host nothing listens on 443" 000 "$(ask_tls "$container")"
+    docker rm -f "$container" >/dev/null
+    docker volume rm "$volume" >/dev/null
+}
+
 main() {
     if ! docker image inspect "$NGINX_IMAGE" >/dev/null 2>&1; then
         printf "Image %s not found locally — build it first (make build).\n" "$NGINX_IMAGE" >&2
@@ -283,6 +405,8 @@ main() {
     test_default_conf_reads_xfp_https_not_raw_header
     test_trust_proxy_map_invariants
     test_enforce_https_values
+    test_visitor_address
+    test_self_signed
 
     for line in "${results[@]}"; do
         printf "%s\n" "$line"

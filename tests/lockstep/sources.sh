@@ -13,24 +13,24 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib/lockstep.sh"
 # ──────────────────────────────────────────────────────────────────────
 echo "Setting up: install without a default port"
 # shellcheck disable=SC2016  # the variable is literal text of install
-sed -i 's|port=${port:-28080}|port=${port:-}|' "$worktree/install"
+sed -i 's|^readonly PORT_HTTPS=.*|readonly PORT_HTTPS=|' "$worktree/install"
 assert_lockstep_fails \
     "ci-port-default-lockstep: fails when install names no default port" \
     ci-port-default-lockstep \
-    "Could not read the default port from install"
+    "Could not read PORT_HTTPS from install"
 restore_worktree
 
-echo "Setting up: docs/env-vars.md APP_PORT default mutated from 28080 to 80"
+echo "Setting up: docs/env-vars.md APP_PORT default mutated from 28443 to 80"
 # docs/env-vars.md is the exact site that drifted historically (see the
 # recipe comment) — re-create the regression so the lockstep target
 # proves it catches it now.
 # shellcheck disable=SC2016  # markdown backticks are literal in the sed pattern
-sed -i 's|compose default `28080`|compose default `80`|' \
+sed -i 's|compose default `28443`|compose default `80`|; s|28443|80|g' \
     "$worktree/docs/env-vars.md"
 assert_lockstep_fails \
     "ci-port-default-lockstep: docs/env-vars.md drift surfaces a clear error" \
     ci-port-default-lockstep \
-    "docs/env-vars.md(default)"
+    "docs/env-vars.md(28443)"
 restore_worktree
 
 # ──────────────────────────────────────────────────────────────────────
@@ -396,11 +396,11 @@ sed -i '/^# 3\./,/^# 4\./s/:compose\.pma\.yaml//' "$worktree/.env.dist"
 assert_lockstep_fails \
     "ci-compose-chains-lockstep: chain without the phpMyAdmin overlay flagged" \
     "ci-compose-chains-lockstep" \
-    "::error::Docker Compose rejects the chain documented in .env.dist: compose.yaml:compose.mariadb.yaml:compose.development.yaml:compose.publish.yaml"
+    "::error::Docker Compose rejects the chain documented in .env.dist: compose.yaml:compose.mariadb.yaml:compose.development.yaml:compose.selfsigned.yaml"
 restore_worktree
 
 # The last chain has two notes, each of them is a variant.
-for overlay in publish traefik; do
+for overlay in selfsigned traefik; do
     sed -i "/^# 5\\./,\$s/Add :compose\\.$overlay\\.yaml/Add :compose.absent.yaml/" "$worktree/.env.dist"
     assert_lockstep_fails \
         "ci-compose-chains-lockstep: absent overlay in place of the $overlay note flagged" \
@@ -410,11 +410,11 @@ for overlay in publish traefik; do
 done
 
 # shellcheck disable=SC2016  # the variable is for Docker Compose
-printf '\nx-probe: ${MARIADB_HOST:?}\n' >>"$worktree/compose.publish.yaml"
+printf '\nx-probe: ${MARIADB_HOST:?}\n' >>"$worktree/compose.selfsigned.yaml"
 assert_lockstep_fails \
     "ci-compose-chains-lockstep: database host required without the external overlay flagged" \
     "ci-compose-chains-lockstep" \
-    "::error::Docker Compose rejects the chain documented in .env.dist: compose.yaml:compose.mariadb.yaml:compose.publish.yaml"
+    "::error::Docker Compose rejects the chain documented in .env.dist: compose.yaml:compose.mariadb.yaml:compose.selfsigned.yaml"
 restore_worktree
 
 sed -i '/^#COMPOSE_FILE=/d' "$worktree/.env.dist"
