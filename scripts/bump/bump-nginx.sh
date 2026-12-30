@@ -8,7 +8,7 @@
 # Usage:
 #   ./scripts/bump/bump-nginx.sh [--config-revision N] <new-minor>
 #   e.g. ./scripts/bump/bump-nginx.sh 1.32
-#        ./scripts/bump/bump-nginx.sh --config-revision 2 1.30
+#        ./scripts/bump/bump-nginx.sh --config-revision <next-revision> <current-minor>
 #   Flags must precede the positional new-minor argument.
 
 set -euo pipefail

@@ -641,7 +641,7 @@ SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 # Re-declare past the FROM so the rest of this stage can interpolate it
 # into LABEL values and downstream FROM stages.
 ARG NGINX_BASE=1.30
-ARG NGINX_CONFIG_REVISION=1
+ARG NGINX_CONFIG_REVISION=2
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
 
