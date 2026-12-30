@@ -72,7 +72,7 @@ services:
             - ${WEBTREES_MODULES_DIR:-./modules}:/var/www/modules
 
     nginx:
-        image: ghcr.io/magicsunday/webtrees-nginx:1.30-r1
+        image: ghcr.io/magicsunday/webtrees-nginx:1.30-r2
         restart: unless-stopped
         depends_on:
             phpfpm:

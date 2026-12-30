@@ -16,7 +16,7 @@ All four stack images live on GHCR (the tooling image `webtrees-docker-module-ba
 
 Tag shape: `<webtrees-version>-php<php-version>` for the two php
 images, plain semver for nginx
-(e.g. `1.30-r1`), `latest` available on all four. The full matrix
+(e.g. `1.30-r2`), `latest` available on all four. The full matrix
 lives in [`dev/versions.json`](../dev/versions.json); every
 pair in it has a tag.
 
@@ -259,7 +259,7 @@ services:
             start_period: 45s
 
     nginx:
-        image: ghcr.io/magicsunday/webtrees-nginx:1.30-r1
+        image: ghcr.io/magicsunday/webtrees-nginx:1.30-r2
         depends_on:
             phpfpm:
                 condition: service_healthy

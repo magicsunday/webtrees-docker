@@ -168,7 +168,7 @@ container start, so they do not carry the first-boot tag.
 | `MEDIA_DIR` | `persistent/media` in the project folder | `compose.development.yaml` | Folder of the host for the pictures of the development setup, as an absolute path. An installation uses `WEBTREES_MEDIA_DIR`. |
 | `HOST_SSH_DIR` | `/dev/null` | `compose.development.yaml` | SSH folder that the buildbox gets. `make install` writes `~/.ssh` when it exists. |
 | `HOST_GITCONFIG` | `/dev/null` | `compose.development.yaml` | Git configuration that the buildbox gets. `make install` writes `~/.gitconfig` when it exists. |
-| `NGINX_CONFIG_REVISION` | `1` | `compose.development.yaml` build-arg | Bumped when nginx config under `rootfs/etc/nginx/` changes; production runtime pulls the prebuilt image and ignores this. |
+| `NGINX_CONFIG_REVISION` | `2` | `compose.development.yaml` build-arg | Bumped when nginx config under `rootfs/etc/nginx/` changes; production runtime pulls the prebuilt image and ignores this. |
 | `DEV_DOMAIN` | none | `compose.traefik.yaml` (when `DOMAIN` is unset), `compose.development.yaml`, `scripts/configuration`, `Make/application.mk` (display), `Make/docker.mk` (PROJECT_URL substitution) | Host name of the development setup, also its `base_url`. |
 | `LOCAL_USER_ID` | none | `compose.yaml`, `rootfs/docker-entrypoint.sh` (UID remap on bind-mounts), `rootfs/opt/user-entrypoint.sh` (buildbox user creation), buildbox scripts | Operator UID. Remap fires whenever this is set. `install` writes the id of the user who runs it. |
 | `LOCAL_USER_NAME` | none | `rootfs/opt/user-entrypoint.sh` (buildbox `useradd`), `Make/application.mk` (display) | Operator username. Buildbox-only. |
