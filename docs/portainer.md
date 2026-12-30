@@ -70,7 +70,7 @@ After you signed in for the first time, delete `WT_ADMIN_PASSWORD` from the envi
 
 ## A reverse proxy in front
 
-When a proxy of your own does the encryption, use `compose.publish.yaml` in place of `compose.selfsigned.yaml`. webtrees then speaks plain HTTP on port `28080`, so make sure that this port cannot be reached from outside. Set `WEBTREES_BASE_URL` to the public address and `ENFORCE_HTTPS` to `TRUE`. If the browser then reports too many redirects, set `NGINX_TRUSTED_PROXIES` to the network of your proxy, for example `10.42.0.0/16`. See [HTTPS trust gate](customizing.md#https-trust-gate).
+When a proxy of your own does the encryption, use `compose.publish.yaml` in place of `compose.selfsigned.yaml`. webtrees then speaks plain HTTP on port `28080`, so make sure that this port cannot be reached from outside. A variable `APP_PORT` stays in effect there, so remove it or point your proxy at that port. Set `WEBTREES_BASE_URL` to the public address and `ENFORCE_HTTPS` to `TRUE`. If the browser then reports too many redirects, set `NGINX_TRUSTED_PROXIES` to the network of your proxy, for example `10.42.0.0/16`. See [HTTPS trust gate](customizing.md#https-trust-gate).
 
 ## Update
 
