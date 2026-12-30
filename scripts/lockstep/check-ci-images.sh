@@ -26,11 +26,14 @@ env=scripts/lib/images.env
 # surrounding whitespace. Both sides strip surrounding quotes.
 # A pin in any other form stays in the list as written, so that it fails
 # one of the checks below instead of passing unseen.
-mk_pairs=$(grep '^CI_IMAGE_' "$mk" \
+# Also an exported or indented line, so that it shows up as a line of its own.
+pin_line='^[[:space:]]*(export[[:space:]]+)?CI_IMAGE_'
+
+mk_pairs=$(grep -E "$pin_line" "$mk" \
     | sed -E 's/^([A-Z0-9_]+) +:= +(.*)$/\1=\2/' \
     | sort)
 
-env_pairs=$(grep '^CI_IMAGE_' "$env" \
+env_pairs=$(grep -E "$pin_line" "$env" \
     | sed -E 's/^([A-Z0-9_]+)="(.*)"$/\1=\2/' \
     | sort)
 
@@ -48,7 +51,7 @@ fi
 # purpose, the reason is at each pin in Make/images.mk.
 floating=$(grep -Ev \
     -e '^CI_IMAGE_(PYTHON|NODE)=' \
-    -e ':v?[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$' \
+    -e '^CI_IMAGE_[A-Z0-9_]+=[^ #]+:v?[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$' \
     <<<"$mk_pairs" || true)
 if [ -n "$floating" ]; then
     echo "::error::CI images without a release tag and a sha256 digest in $mk and $env:" >&2

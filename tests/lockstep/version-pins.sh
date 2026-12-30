@@ -497,6 +497,32 @@ assert_lockstep_fails \
     "CI image pins drifted"
 restore_worktree
 
+echo "Setting up: an exported pin with a moving tag"
+echo 'export CI_IMAGE_EXTRA="alpine:latest"' >>"$worktree/scripts/lib/images.env"
+assert_lockstep_fails \
+    "ci-images-lockstep: exported pin line flagged" \
+    "ci-images-lockstep" \
+    "CI_IMAGE_EXTRA"
+restore_worktree
+
+echo "Setting up: an indented pin with a moving tag"
+echo '  CI_IMAGE_EXTRA := alpine:latest' >>"$worktree/Make/images.mk"
+assert_lockstep_fails \
+    "ci-images-lockstep: indented pin line flagged" \
+    "ci-images-lockstep" \
+    "CI_IMAGE_EXTRA"
+restore_worktree
+
+echo "Setting up: a moving tag with a comment that ends like a full pin"
+full_pin=":1.2.3@sha256:$(printf '0%.0s' {1..64})"
+echo "CI_IMAGE_EXTRA := alpine:latest # alpine$full_pin" >>"$worktree/Make/images.mk"
+echo "CI_IMAGE_EXTRA=alpine:latest # alpine$full_pin" >>"$worktree/scripts/lib/images.env"
+assert_lockstep_fails \
+    "ci-images-lockstep: comment behind a moving tag flagged" \
+    "ci-images-lockstep" \
+    "CI images without a release tag and a sha256 digest"
+restore_worktree
+
 echo "Setting up: the jq pin loses its digest in both files"
 sed -i -E '/^CI_IMAGE_JQ/s/@sha256:[0-9a-f]+//' "${image_pins[@]}"
 assert_lockstep_fails \

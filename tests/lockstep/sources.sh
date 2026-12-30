@@ -33,6 +33,14 @@ assert_lockstep_fails \
     "docs/env-vars.md(28443)"
 restore_worktree
 
+echo "Setting up: the default port stays in the comment only"
+sed -i 's|APP_PORT:-28443}|APP_PORT:-443}|' "$worktree/compose.selfsigned.yaml"
+assert_lockstep_fails \
+    "ci-port-default-lockstep: a comment does not satisfy a compose file" \
+    ci-port-default-lockstep \
+    "compose.selfsigned.yaml(28443)"
+restore_worktree
+
 # ──────────────────────────────────────────────────────────────────────
 # scripts/lockstep/parse-mariadb-pin.sh — relative repo_root contract
 # ──────────────────────────────────────────────────────────────────────
@@ -327,9 +335,21 @@ restore_worktree
 echo "Setting up: a './' caller in check-nginx.yml without 'actions: write'"
 sed -i 's|uses: \$/.github/workflows/cron-docker-hub-poll.yml|uses: ./.github/workflows/cron-docker-hub-poll.yml|' \
     "$worktree/.github/workflows/check-nginx.yml"
+grep -qF 'uses: ./.github/workflows/cron-docker-hub-poll.yml' "$worktree/.github/workflows/check-nginx.yml"
 sed -i '/^    actions: write$/d' "$worktree/.github/workflows/check-nginx.yml"
 assert_lockstep_fails \
     "ci-cron-poll-perms-lockstep: under-granting './' caller flagged" \
+    "ci-cron-poll-perms-lockstep" \
+    "actions: write"
+restore_worktree
+
+echo "Setting up: a quoted caller in check-nginx.yml without 'actions: write'"
+sed -i 's|uses: \(\$/.github/workflows/cron-docker-hub-poll.yml\)|uses: "\1"|' \
+    "$worktree/.github/workflows/check-nginx.yml"
+grep -qF 'uses: "$/.github/workflows/cron-docker-hub-poll.yml"' "$worktree/.github/workflows/check-nginx.yml"
+sed -i '/^    actions: write$/d' "$worktree/.github/workflows/check-nginx.yml"
+assert_lockstep_fails \
+    "ci-cron-poll-perms-lockstep: under-granting quoted caller flagged" \
     "ci-cron-poll-perms-lockstep" \
     "actions: write"
 restore_worktree
