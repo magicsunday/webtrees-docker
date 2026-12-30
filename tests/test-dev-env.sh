@@ -181,7 +181,7 @@ LAYOUT="webtrees 2.1"
 folder old-line
 printf 'WEBTREES_VERSION=%s\n' "$(sed -n 's/.*"webtrees": "\(2\.1\.[0-9]*\)".*/\1/p' "$repo/dev/versions.json" | head -n 1)" >"$dir/.env"
 write
-check "the PHP version fits that line" is PHP_VERSION 8.4
+check "the PHP version fits that line" is PHP_VERSION "$php_21"
 
 LAYOUT="a webtrees version without images"
 folder unknown-version
