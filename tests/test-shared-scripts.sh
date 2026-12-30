@@ -477,7 +477,7 @@ run_test \
     "export RUN_RESULT=null; ($batch_run) >/dev/null 2>&1; grep -c '^sleep 30$' $batch_dir/gh.log" \
     0 "90"
 
-# A bump payload is larger than one command argument can be.
+# A file of a bump can be larger than one command argument can be.
 reset_stubs
 stub git "$git_happy_stub"
 # shellcheck disable=SC2016
@@ -488,6 +488,10 @@ run_test \
     "auto-bump-lib: a file above the argument limit reaches the commit" \
     "cd $payload_dir && STUB_STAGED=large STUB_PAYLOAD=$payload_dir/payload.json GITHUB_REPOSITORY=o/r AUTO_BUMP_SIGNOFF=x bash -c 'source $repo_root/scripts/lib/auto-bump-lib.sh; auto_bump_signed_commit b remote title' >/dev/null && jq -r '.variables.input.fileChanges.additions[0].contents | @base64d | length' $payload_dir/payload.json" \
     0 "200000"
+run_test \
+    "auto-bump-lib: a staged file that cannot be read → no commit is sent" \
+    "rm -f $payload_dir/payload.json; cd $payload_dir && ! STUB_STAGED=missing STUB_PAYLOAD=$payload_dir/payload.json GITHUB_REPOSITORY=o/r AUTO_BUMP_SIGNOFF=x bash -c 'set -euo pipefail; source $repo_root/scripts/lib/auto-bump-lib.sh; auto_bump_signed_commit b remote title' >/dev/null 2>&1 && test ! -e $payload_dir/payload.json && echo unsent" \
+    0 "unsent"
 rm -rf "$payload_dir"
 
 for failure in 'RUN_RESULT=\"failure\"|failure' "RUN_RESULT=null|timeout" "DISPATCH_RC=1|not started"; do

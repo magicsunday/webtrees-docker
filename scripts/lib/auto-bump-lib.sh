@@ -60,7 +60,7 @@
 #   $3  commit headline
 auto_bump_signed_commit() {
     local branch=$1 push_remote=$2 headline=$3
-    local base_oid staged path additions="[]"
+    local base_oid staged path contents additions="[]"
 
     base_oid=$(git rev-parse HEAD)
     git push "$push_remote" "HEAD:refs/heads/${branch}"
@@ -68,7 +68,9 @@ auto_bump_signed_commit() {
     staged=$(git diff --cached --name-only)
     while IFS= read -r path; do
         [ -n "$path" ] || continue
-        additions=$(jq --arg path "$path" --rawfile contents <(base64 -w0 < "$path") \
+        # An assignment of its own, so a file that cannot be read stops the run.
+        contents=$(base64 -w0 < "$path")
+        additions=$(jq --arg path "$path" --rawfile contents <(printf '%s' "$contents") \
             '. + [{path: $path, contents: $contents}]' <<<"$additions")
     done <<<"$staged"
 
@@ -318,6 +320,7 @@ auto_bump_build() {
 # Sets:
 #   merge_status  sentence for the tracking issue
 # Returns 1 when the request is refused, after saying so on the pull request.
+# The version bump reads merge_status, shellcheck sees only this file.
 # shellcheck disable=SC2034
 auto_bump_enable_merge() {
     local pr_url=$1
