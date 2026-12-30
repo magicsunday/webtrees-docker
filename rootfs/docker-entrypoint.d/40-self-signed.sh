@@ -31,7 +31,7 @@ names="$kind:$HOST,DNS:localhost,IP:127.0.0.1"
 # A new certificate only when none fits, or the present one ends within 30 days.
 if [ "$names" != "$(cat "$DIR/names" 2>/dev/null)" ] \
     || ! openssl x509 -in "$DIR/cert.pem" -noout -checkend 2592000 >/dev/null 2>&1; then
-    rm -f "$DIR/names"
+    rm -f "$DIR/names" "$CONF"
     # Apple accepts no server certificate with a longer life, and Firefox none that
     # could sign others.
     (

@@ -369,6 +369,13 @@ test_self_signed() {
     expect "TLS: a certificate that ends soon is replaced" "DNS:nas.lan" "$(certificate "$container" -ext subjectAltName)"
     docker rm -f "$container" >/dev/null
 
+    # A port in the value makes the replacement fail.
+    docker run --rm --network none -v "$volume:/etc/nginx/tls" -e SELF_SIGNED_HOST=nas.lan:443 \
+        --entrypoint /docker-entrypoint.d/40-self-signed.sh "$NGINX_IMAGE" >/dev/null 2>&1 || true
+    expect "TLS: a failed replacement leaves no listener" gone "$(docker run --rm --network none \
+        -v "$volume:/etc/nginx/tls" --entrypoint sh "$NGINX_IMAGE" \
+        -c 'test -e /etc/nginx/tls/listen.conf && echo kept || echo gone' 2>&1)"
+
     local refusal status=0
     refusal=$(docker run --rm --network none --add-host=phpfpm:127.0.0.1 -e 'SELF_SIGNED_HOST=a;b' \
         -v "$ROOTFS_NGINX/templates:/etc/nginx/templates:ro" "$NGINX_IMAGE" nginx -t 2>&1) || status=$?
