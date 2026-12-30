@@ -23,12 +23,9 @@ runs:
         - name: Open tracking issue
           shell: bash
           env:
-              # Callers run actions/checkout before this composite (required
-              # for GHA to load the action.yml from ./.github/actions/…), so
-              # the gh CLI could discover the repo from .git/config. GH_REPO
-              # is still set as an explicit override so a future call site
-              # that forgets the checkout fails on the action-load itself,
-              # not silently inside `gh issue create`.
+              # Callers run actions/checkout before this composite, because
+              # the step runs its script from the workspace. GH_REPO names the
+              # repository for the gh CLI, which then needs no .git/config.
               GH_TOKEN: ${{ github.token }}
               GH_REPO: ${{ github.repository }}
               RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

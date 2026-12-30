@@ -4,6 +4,7 @@ paths:
     .github/workflows/**/*.yml:
         ignore:
             # Self-repository references, https://github.com/rhysd/actionlint/issues/711
+            # actionlint skips the input and secret checks of these calls too.
             - 'specifying action "\$/'
             - 'reusable workflow call "\$/'
             # The queue key of concurrency

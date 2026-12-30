@@ -296,13 +296,13 @@ auto_bump_build() {
         build_run="none"
     fi
 
-    repair="fix the cause on this branch, start \`gh workflow run build.yml --ref ${branch}\`, wait for it, run the failed checks of this pull request again and merge it."
+    repair="fix the cause on this branch, start \`gh workflow run build.yml --ref ${branch}\`, wait for it, run any failed check of this pull request again and merge it."
     case "$build_result" in
         success)
             build_status="The images are published by this run: ${build_run}."
             ;;
         timeout)
-            build_status="The image build ${build_run} had not ended when the wait was over, so auto-merge is off. When it ends with success, run the failed checks of this pull request again and merge it. Otherwise ${repair}"
+            build_status="The image build ${build_run} had not ended when the wait was over, so auto-merge is off. When it ends with success, run any failed check of this pull request again and merge it. Otherwise ${repair}"
             ;;
         *)
             build_status="The image build did not succeed (result: ${build_result}, run: ${build_run}), so auto-merge is off. To finish this, ${repair}"
