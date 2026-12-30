@@ -674,6 +674,11 @@ RUN chmod +x /docker-entrypoint.d/*.sh
 # Empty override directory — users mount their own snippets in.
 RUN mkdir -p /etc/nginx/conf.d/custom
 
+# /docker-entrypoint.d/40-self-signed.sh makes certificates with it. The version
+# is not pinned, the reason is the same as in the buildbox stage.
+# hadolint ignore=DL3018
+RUN apk add --no-cache openssl
+
 # Validate config at build time so syntax errors fail the build.
 # Two prep steps are needed before `nginx -t` works:
 #   1. Run the upstream image's envsubst script so the templates/ directory

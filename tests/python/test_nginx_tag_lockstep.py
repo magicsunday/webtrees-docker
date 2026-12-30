@@ -4,7 +4,6 @@ The canonical nginx tag lives in `dev/nginx-version.json` (`.tag`).
 These sites repeat the tag literally, test-side defaults and
 the compose file of an installation:
 
-  * `Make/ci.mk` (the `ci-nginx-config` target's NGINX_IMAGE)
   * `tests/test-nginx-config.sh` (default for `TEST_NGINX_IMAGE`)
   * `tests/test-trust-proxy-extra.sh` (same default)
   * `compose.yaml` (the files of an installation)
@@ -36,7 +35,6 @@ _TAG_RE = re.compile(
 # therefore must agree with dev/nginx-version.json `.tag`. A guide names a
 # placeholder (`:<tag>`) in place of a tag, so none is listed.
 _TAG_SITES = (
-    "Make/ci.mk",
     "tests/test-nginx-config.sh",
     "tests/test-trust-proxy-extra.sh",
     "compose.yaml",
