@@ -36,7 +36,7 @@ jobs:
 
             # Entrypoint tests pull the published php image; logging in
             # avoids GHCR's anonymous rate-limits.
-            - uses: ./.github/actions/ghcr-login
+            - uses: $/.github/actions/ghcr-login
               with:
                   username: ${{ github.actor }}
                   token: ${{ secrets.GITHUB_TOKEN }}

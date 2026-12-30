@@ -239,6 +239,9 @@ probe_dir=$(mktemp -d /tmp/wt-probe-php.XXXXXX)
 trap 'rm -rf "$stub_dir" "$probe_dir"' EXIT
 mkdir -p "$probe_dir/dev" "$probe_dir/scripts/workflow"
 cp "$repo_root/scripts/workflow/probe-php-digests.sh" "$probe_dir/scripts/workflow/"
+# The scripts keep the digests here, so that two runs on one host do not
+# disturb each other.
+export NEW_DIGESTS="$probe_dir/new_digests"
 
 probe_setup() {
     local versions_json=$1 digests_lock=$2
@@ -397,6 +400,10 @@ run_test \
     "($batch_run) >/dev/null && printf 'calls:' && $batch_calls" \
     0 "calls:commit|build ref=auto-bump/webtrees-2.2.8|pr create|pr merge|issue create|"
 run_test \
+    "batch-bump-webtrees-versions: the merge is requested with --auto and --squash" \
+    "grep -cF 'gh pr merge --auto --squash ' $batch_dir/gh.log" \
+    0 "1"
+run_test \
     "batch-bump-webtrees-versions: asks again until the run has a conclusion" \
     "grep -cE '^(gh api repos/o/r/actions/runs/77 |sleep )' $batch_dir/gh.log" \
     0 "3"
@@ -441,7 +448,7 @@ run_test \
     0 "1"
 
 # A tag of another shape is no release of the catalog.
-for releases in "2.2.6 2.1.27 2.1.26" "v2.2.7 2.2.7-beta.1 2.3.0-alpha 2.2.6"; do
+for releases in "2.2.6 2.1.27 2.1.26" "v2.2.7 2.2.7-beta.1 2.2.8-rc1 2.3.0-alpha 2.2.6"; do
     batch_setup
     run_test \
         "batch-bump-webtrees-versions: releases $releases → nothing to do" \
@@ -464,6 +471,29 @@ run_test \
 
 # Without the images the change must not reach main. The pull request is open
 # for the repair, and the texts name the command that starts the build.
+batch_setup
+run_test \
+    "batch-bump-webtrees-versions: a run that never ends is asked for up to the limit" \
+    "export RUN_RESULT=null; ($batch_run) >/dev/null 2>&1; grep -c '^sleep 30$' $batch_dir/gh.log" \
+    0 "90"
+
+# A file of a bump can be larger than one command argument can be.
+reset_stubs
+stub git "$git_happy_stub"
+# shellcheck disable=SC2016
+stub gh 'cat > "$STUB_PAYLOAD"'
+payload_dir=$(mktemp -d /tmp/wt-payload.XXXXXX)
+head -c 200000 /dev/zero | tr '\0' 'x' > "$payload_dir/large"
+run_test \
+    "auto-bump-lib: a file above the argument limit reaches the commit" \
+    "cd $payload_dir && STUB_STAGED=large STUB_PAYLOAD=$payload_dir/payload.json GITHUB_REPOSITORY=o/r AUTO_BUMP_SIGNOFF=x bash -c 'source $repo_root/scripts/lib/auto-bump-lib.sh; auto_bump_signed_commit b remote title' >/dev/null && jq -r '.variables.input.fileChanges.additions[0].contents | @base64d | length' $payload_dir/payload.json" \
+    0 "200000"
+run_test \
+    "auto-bump-lib: a staged file that cannot be read → no commit is sent" \
+    "rm -f $payload_dir/payload.json; cd $payload_dir && ! STUB_STAGED=missing STUB_PAYLOAD=$payload_dir/payload.json GITHUB_REPOSITORY=o/r AUTO_BUMP_SIGNOFF=x bash -c 'set -euo pipefail; source $repo_root/scripts/lib/auto-bump-lib.sh; auto_bump_signed_commit b remote title' >/dev/null 2>&1 && test ! -e $payload_dir/payload.json && echo unsent" \
+    0 "unsent"
+rm -rf "$payload_dir"
+
 for failure in 'RUN_RESULT=\"failure\"|failure' "RUN_RESULT=null|timeout" "DISPATCH_RC=1|not started"; do
     batch_setup
     run_test \
@@ -490,6 +520,18 @@ run_test \
     "$batch_calls" \
     0 "|issue create|"
 
+run_test \
+    "batch-bump-webtrees-versions: failed auto-merge → comment on the pull request" \
+    "grep -cF 'gh pr comment https://example.invalid/pr/1 ' $batch_dir/gh.log" \
+    0 "1"
+run_test \
+    "batch-bump-webtrees-versions: failed auto-merge → the issue does not announce a merge" \
+    "grep -cF 'Auto-merge could not be enabled' $batch_dir/gh.log && ! grep -F 'merges by itself' $batch_dir/gh.log | grep -qF 'Pull request: '" \
+    0 "2"
+run_test \
+    "batch-bump-webtrees-versions: failed auto-merge → the issue says to merge by hand" \
+    "grep -F 'Pull request: ' $batch_dir/gh.log | grep -cF 'merge the pull request by hand'" \
+    0 "1"
 batch_setup
 run_test \
     "batch-bump-webtrees-versions: failed gh pr create → ::error:: + exit 1" \
@@ -720,7 +762,7 @@ run_test \
 # ──────────────────────────────────────────────────────────────────────
 # scripts/workflow/land-php-digest-bump.sh
 #
-# Lands the probe step's `/tmp/new_digests` on `main` via a PR +
+# Lands the probe step's digest file on `main` via a PR +
 # auto-merge (squash) instead of a direct `git push HEAD:main`, which
 # branch protection's required `ci-test aggregate` check rejects
 # (GH-166/167). Tests cover the env `:?` guards, the open-PR /
@@ -728,7 +770,7 @@ run_test \
 # The orphan-delete recreate path is tested on scripts/lib/auto-bump-lib.sh.
 #
 # Happy-path tests run in a tmp working dir holding `dev/` so the
-# lockfile `mv` lands on a throwaway, and seed a `/tmp/new_digests`
+# lockfile `mv` lands on a throwaway, and seed a `new_digests`
 # the script hashes for its content-addressed branch name.
 # ──────────────────────────────────────────────────────────────────────
 
@@ -740,8 +782,10 @@ cp "$repo_root/scripts/workflow/land-php-digest-bump.sh" "$land_dir/scripts/work
 # script resolves it relative to its own dir, so the lib must travel too.
 cp "$repo_root/scripts/lib/auto-bump-lib.sh" "$land_dir/scripts/lib/" 2>/dev/null || true
 
+export NEW_DIGESTS="$land_dir/new_digests"
+
 land_setup() {
-    printf '8.4=sha256:aaa\n8.5=sha256:bbb\n' > /tmp/new_digests
+    printf '8.4=sha256:aaa\n8.5=sha256:bbb\n' > "$NEW_DIGESTS"
     printf '8.4=sha256:old\n8.5=sha256:old\n' > "$land_dir/dev/php_digests.lock"
 }
 
@@ -839,7 +883,7 @@ case "$*" in
       jq -rn "{workflow_run_id: 77} | ${@: -1}" ;;
   "api repos/o/r/actions/runs/77 "*) jq -rn "{conclusion: ${RUN_RESULT-\"success\"}} | ${@: -1}" ;;
   "pr create"*) echo https://github.com/o/r/pull/7 ;;
-  "pr merge"*) echo "MERGED $*" ;;
+  "pr merge"*) [ "${MERGE_RC:-0}" = 0 ] || exit 1; echo "MERGED $*" ;;
   "pr list"*) echo "" ;;
 esac'
 }
@@ -880,6 +924,16 @@ for failure in 'RUN_RESULT=\"failure\"|failure' "RUN_RESULT=null|timeout" "DISPA
         0 "1"
 done
 
+land_stubs
+run_test \
+    "land-php-digest-bump: failed auto-merge → ::error:: + exit 1" \
+    "export MERGE_RC=1 HAS_CHANGES=true STUB_LOG=$stub_dir/gh.log; $land_run" \
+    1 "gh pr merge --auto failed"
+run_test \
+    "land-php-digest-bump: failed auto-merge → comment on the pull request" \
+    "grep -cF 'gh pr comment https://github.com/o/r/pull/7 ' $stub_dir/gh.log" \
+    0 "1"
+
 # The bump commit is created through the GraphQL API so that GitHub signs
 # it. A local `git commit` would be unsigned and `main` requires signatures,
 # so the pull request could never merge. The payload carries the branch, the
@@ -897,6 +951,10 @@ run_test \
     "land-php-digest-bump: never runs a local git commit and pushes the branch at the base commit" \
     "cd $land_dir && STUB_LOG=$stub_dir/git.log GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=true ./scripts/workflow/land-php-digest-bump.sh >/dev/null && ! grep -q '^git commit' $stub_dir/git.log && grep -q '^git push .* HEAD:refs/heads/auto-bump/php-digests-' $stub_dir/git.log && echo no-local-commit" \
     0 "no-local-commit"
+run_test \
+    "land-php-digest-bump: never pushes to main" \
+    "! grep -qE '^git push .*(refs/heads/|HEAD:|:)main( |$)' $stub_dir/git.log && echo branch-only" \
+    0 "branch-only"
 
 # A rejected mutation fails the run loudly, so notify-on-failure fires.
 land_stubs
@@ -984,6 +1042,49 @@ run_test \
     0 "untouched"
 
 publish_stubs
+: > "$digest_dir/$(printf 'c%.0s' {1..64})"
+run_test \
+    "publish-manifest: more digests than platforms → ::error:: + exit 1" \
+    "$publish 2.2.8-php8.5" \
+    1 "::error::expected 2 digests"
+
+publish_stubs
+run_test \
+    "publish-manifest: a platform count that is no number → ::error:: + exit 1" \
+    "STUB_LOG=$stub_dir/docker.log ./scripts/workflow/publish-manifest.sh ghcr.io/o/img $digest_dir two 2.2.8-php8.5" \
+    1 "::error::platform count"
+run_test \
+    "publish-manifest: a platform count that is no number → no tag moves" \
+    "test ! -e $stub_dir/docker.log && echo untouched" \
+    0 "untouched"
+
+publish_stubs
+run_test \
+    "publish-manifest: a platform count of zero → ::error:: + exit 1" \
+    "STUB_LOG=$stub_dir/docker.log ./scripts/workflow/publish-manifest.sh ghcr.io/o/img $digest_dir 0 2.2.8-php8.5" \
+    1 "::error::platform count"
+
+publish_stubs
+run_test \
+    "publish-manifest: a later bad tag → ::error:: + exit 1" \
+    "$publish 2.2.8-php8.5 'bad tag'" \
+    1 "::error::tag"
+run_test \
+    "publish-manifest: a later bad tag → no tag moves" \
+    "test ! -e $stub_dir/docker.log && echo untouched" \
+    0 "untouched"
+
+publish_stubs
+# The stub expands its own arguments.
+# shellcheck disable=SC2016
+stub docker 'echo "docker $*" >> "$STUB_LOG"
+[ "$3" != inspect ] || jq -cn "{manifests: [range(2) | {annotations: {\"vnd.docker.reference.type\": \"attestation-manifest\"}}]}"'
+run_test \
+    "publish-manifest: the gate inspects the first tag" \
+    "$publish 2.2.8-php8.5 latest >/dev/null && grep -F 'inspect' $stub_dir/docker.log" \
+    0 "inspect ghcr.io/o/img:2.2.8-php8.5 --raw"
+
+publish_stubs
 : > "$digest_dir/not-a-digest"
 rm "$digest_dir/$arm"
 run_test \
@@ -1041,6 +1142,10 @@ for digest in "" "sha256:abc" "$amd" "sha256:$amd/../x"; do
         "write-digest: '$digest' is no digest → ::error:: + exit 1" \
         "./scripts/workflow/write-digest.sh '$digest' $digest_dir/out" \
         1 "::error::the build handed over no digest"
+    run_test \
+        "write-digest: '$digest' is no digest → no file" \
+        "test ! -e $digest_dir/out && echo none" \
+        0 "none"
 done
 
 # ──────────────────────────────────────────────────────────────────────

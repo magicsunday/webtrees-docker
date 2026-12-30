@@ -17,7 +17,7 @@
 #                  `changes`).
 #
 # Side effects:
-#   * Writes `/tmp/new_digests` (consumed by the lockfile-update
+#   * Writes `$NEW_DIGESTS`, by default /tmp/new_digests (consumed by the lockfile-update
 #     step that follows in the same job).
 #   * Emits `changes` (multi-line) + `lockfile_dirty=true` to
 #     $GITHUB_OUTPUT when relevant.
@@ -36,7 +36,10 @@ set -euo pipefail
 # Pull every distinct PHP minor from versions.json.
 versions=$(jq -r '.[].php' dev/versions.json | sort -u)
 changes=""
-: > /tmp/new_digests
+# Tests point this at a directory of their own, so that runs on one host do not
+# disturb each other.
+new_digests=${NEW_DIGESTS:-/tmp/new_digests}
+: > "$new_digests"
 for ver in $versions; do
     # docker buildx imagetools inspect emits a multi-arch index
     # digest; that's stable across architectures and is what we
@@ -45,7 +48,7 @@ for ver in $versions; do
         "docker.io/library/php:${ver}-fpm-alpine" \
         --format '{{ .Manifest.Digest }}' 2>/dev/null)
     [ -n "$current" ] || { echo "::error::failed to read digest for php:${ver}-fpm-alpine"; exit 1; }
-    echo "${ver}=${current}" >> /tmp/new_digests
+    echo "${ver}=${current}" >> "$new_digests"
     previous=$(grep "^${ver}=" dev/php_digests.lock 2>/dev/null | cut -d= -f2- || echo "")
     if [ -n "$previous" ] && [ "$current" != "$previous" ]; then
         changes="${changes}${ver} ($previous → $current)\n"
@@ -58,8 +61,8 @@ for ver in $versions; do
         echo "Seeding new digest for ${ver} (no prior baseline)"
     fi
 done
-sort /tmp/new_digests > /tmp/new_digests.sorted
-mv /tmp/new_digests.sorted /tmp/new_digests
+sort "$new_digests" > "${new_digests}.sorted"
+mv "${new_digests}.sorted" "$new_digests"
 if [ -n "$changes" ]; then
     {
         echo "changes<<EOF"
@@ -67,6 +70,6 @@ if [ -n "$changes" ]; then
         echo "EOF"
     } >> "$GITHUB_OUTPUT"
 fi
-if ! cmp -s /tmp/new_digests dev/php_digests.lock; then
+if ! cmp -s "$new_digests" dev/php_digests.lock; then
     echo "lockfile_dirty=true" >> "$GITHUB_OUTPUT"
 fi

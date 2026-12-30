@@ -22,15 +22,21 @@ once a day and look for new upstream releases:
     The build publishes the images and moves the rolling tags, for
     example `latest`, before the PR is merged. The CI of the PR needs
     these images. Do not start `build.yml` for another branch or push a
-    release tag while the PR is open, because a build without the new
-    release moves the tags back. If it happened, run
+    release tag from the start of the workflow until the PR is merged,
+    because a build without the new release moves the tags back. If it happened, run
     `gh workflow run build.yml --ref main` after the merge. Run it as
     well when you close the PR without a merge, because the tags name the
-    new release then.
+    new release then. Do not rerun a manifest job of an older run either,
+    because it moves the tags back to its images. Start a new run instead.
 
     When the build fails, the PR is open without auto-merge. Fix the
     cause on its branch, start `gh workflow run build.yml --ref <branch>`,
     wait for it, run the failed checks of the PR again and merge it.
+
+    Closing the PR does not reject a release for good. As soon as another
+    line gets a newer release, the next run proposes both together. To
+    keep a release out, run `gh workflow disable check-versions.yml` until
+    a fixed release exists, then `gh workflow enable check-versions.yml`.
 
     The first release of a new line, for example 2.3.0, stops the
     workflow with an error, and newer releases of the other lines
@@ -219,10 +225,14 @@ Open a PR, close the tracking issue on merge.
 
     When the build fails, the PR is open without auto-merge. Fix the
     cause on its branch, start `gh workflow run build.yml --ref <branch>`,
-    wait for it, run the failed checks of the PR again and merge it.
+    and merge the PR only after that run has succeeded. Its checks can be
+    green without it.
 
-    The build moves the rolling tags before the merge, so do not start a
-    build for another branch while the PR is open.
+    The build moves the rolling tags before the merge. Do not start a
+    build for another branch or push a release tag from the start of the
+    workflow until the PR is merged. Do not rerun a manifest job of an
+    older run either, because it moves the tags back to its images. Start
+    a new run instead.
 
   * **New minor**: the workflow opens a tracking issue only. Read the PHP
     release notes for ABI changes and check that the extensions are
