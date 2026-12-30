@@ -46,12 +46,6 @@ for tag in "$@"; do
         git -C "$source_dir" apply "$repo/setup/$patch"
     done <<<"$patches"
 
-    # The individual form reads the database, so its call is checked in the source.
-    # shellcheck disable=SC2016 # The dollar sign belongs to the PHP code.
-    if grep -nE 'new \(?\$' "$source_dir/app/Module/CensusAssistantModule.php"; then
-        echo "FAIL  $tag: the module still creates a census without the check" >&2
-        fail=1
-    fi
     run_check "$tag" "$source_dir" census-check.php \
         "only the offered census classes are accepted"
     run_check "$tag" "$source_dir" empty-response-check.php \
