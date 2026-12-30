@@ -45,9 +45,11 @@ jobs:
             contents: read
             issues: write
         # Default job timeout is 6h; a GHCR / Docker Hub hang would burn
-        # the full window before the next cron iteration. 20m covers a
-        # normal digest probe with headroom for transient slowdowns.
-        timeout-minutes: 20
+        # the full window before the next cron iteration. The job waits for the
+        # image build of a moved digest, and the limit is above the wait limit of
+        # auto_bump_build, so that the PR still opens after a build that takes
+        # too long.
+        timeout-minutes: 60
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -81,7 +83,9 @@ jobs:
                   set -euo pipefail
                   ./scripts/workflow/land-php-digest-bump.sh
 
+            # A failed image build does not hide a new PHP minor.
             - name: Scan for new PHP minor
+              if: ${{ !cancelled() }}
               env:
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
               run: |

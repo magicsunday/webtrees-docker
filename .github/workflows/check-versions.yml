@@ -38,7 +38,7 @@ jobs:
     check:
         runs-on: ubuntu-latest
         # The job waits for the image build. The limit is above the wait limit of
-        # batch-bump-webtrees-versions.sh, so that the script can still open the
+        # auto_bump_build, so that batch-bump-webtrees-versions.sh can still open the
         # PR after a build that takes too long.
         timeout-minutes: 60
         steps:
