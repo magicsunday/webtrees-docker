@@ -32,12 +32,13 @@ _TAG_RE = re.compile(
 
 
 # Sites that pin `webtrees-nginx:X.Y-rN` as a load-bearing reference and
-# therefore must agree with dev/nginx-version.json `.tag`. A guide names a
-# placeholder (`:<tag>`) in place of a tag, so none is listed.
+# therefore must agree with dev/nginx-version.json `.tag`. docs/diy.md holds a
+# stack that readers copy, so its tag is listed as well.
 _TAG_SITES = (
     "tests/test-nginx-config.sh",
     "tests/test-trust-proxy-extra.sh",
     "compose.yaml",
+    "docs/diy.md",
 )
 
 

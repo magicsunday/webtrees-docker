@@ -135,7 +135,7 @@ container, which:
 
   * Updates `dev/nginx-version.json` — `nginx_base`, `config_revision`
     (reset to `1` on a minor bump), `.tag` = `<base>-r<revision>`.
-  * Replaces the tag in the files that `tests/python/test_nginx_tag_lockstep.py` checks: the test scripts for the nginx configuration and `compose.yaml`.
+  * Replaces the tag in the files that `tests/python/test_nginx_tag_lockstep.py` checks: the test scripts for the nginx configuration, `compose.yaml` and the stack in `docs/diy.md`.
   * Refuses to overwrite an identical pin and refuses patch-pinned
     minors (`X.Y.Z`) — both fail loudly rather than mutating partially.
 
