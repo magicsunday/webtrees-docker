@@ -449,6 +449,9 @@ export STUB_MEDIA=/srv/photos
 project_check "" "" ""
 check "a media folder that the setup does not use is refused" test "$status" -ne 0
 check "the message says to remove the volume" grep -qF -- "docker volume rm demo_media" "$OUT"
+# Containers of the setup hold the volume until they are removed.
+# shellcheck disable=SC2016 # The backticks are literal text of the message.
+check "the message says to remove the containers first" grep -qF -- 'run `make down` and then `docker volume rm demo_media`' "$OUT"
 export STUB_RESOLVED=/srv/photos
 # shellcheck disable=SC2016 # Compose replaces the variable, not this script.
 printf 'MEDIA_DIR=${PHOTOS}\n' >"$dir/.env"
