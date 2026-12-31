@@ -385,7 +385,9 @@ cat >"$work/bin/docker" <<'SH'
 #!/bin/sh
 case "$1 $2" in
     "compose config")
-        printf '%s\n' "name: ${STUB_NAME:-demo}" "services:" "  phpfpm:" "volumes:" "  media:" \
+        printf '%s\n' "name: ${STUB_NAME:-demo}" "services:" "  phpfpm:" "volumes:" \
+            "  app:" "    driver_opts:" "      device: $PWD/app" \
+            "  database:" "    driver_opts:" "      device: $PWD/persistent/database" "  media:" \
             "    driver_opts:" "      device: ${STUB_RESOLVED:-$PWD/persistent/media}" "      o: bind"
         ;;
     "ps --all")
@@ -435,6 +437,8 @@ check "a plain database volume of an installation is refused" test "$status" -ne
 project_check "" "" "${dir}2/persistent/database"
 check "a volume of a folder with a longer name is refused" test "$status" -ne 0
 check "the message names the setting" grep -qF -- COMPOSE_PROJECT_NAME "$OUT"
+# Removing the volume of a database deletes it.
+check "no removal of a database volume is advised" test -z "$(grep -F 'docker volume rm' "$OUT")"
 export STUB_NAME='"demo"'
 project_check "$dir" "$dir/app" "$dir/persistent/database"
 check "a name that Compose quotes is checked without the quotes" test "$status" -eq 0
