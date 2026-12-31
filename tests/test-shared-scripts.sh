@@ -1694,6 +1694,8 @@ run_test \
 # the script has to find out first.
 seed_locked_install() {
     seed_install_data
+    rm -rf "$install_sandbox/app/patches" "$install_sandbox/app/public/index.php" "$install_sandbox/probe"
+    mkdir "$install_sandbox/probe"
     echo "new manifest" > "$install_sandbox/setup/composer-core-2.2.json"
     echo "old manifest" > "$install_sandbox/app/composer.json"
     echo "old lock" > "$install_sandbox/app/composer.lock"
@@ -1711,6 +1713,16 @@ run_test \
     "install-application.sh: Composer checks the lock file against the new manifest" \
     "seed_locked_install && cd '$install_sandbox' && COMPOSER_LOCK_RC=4 ./scripts/build/install-application.sh 2>&1 | tr '\n' ' '" \
     1 "composer checked new manifest old lock"
+seed_locked_install
+run_test \
+    "install-application.sh: the refusal says what was left alone" \
+    "cd '$install_sandbox' && COMPOSER_LOCK_RC=4 ./scripts/build/install-application.sh" \
+    1 "The manifest and the packages were not changed."
+seed_locked_install
+run_test \
+    "install-application.sh: a refused lock file leaves no patches, front controller or temporary directory" \
+    "cd '$install_sandbox' && ! TMPDIR=\"\$PWD/probe\" COMPOSER_LOCK_RC=4 ./scripts/build/install-application.sh && test ! -e app/patches && test ! -e app/public/index.php && test -z \"\$(ls -A probe)\"" \
+    0
 run_test \
     "install-application.sh: a lock file that fits the new manifest is installed" \
     "seed_locked_install && cd '$install_sandbox' && COMPOSER_LOG=composer.log ./scripts/build/install-application.sh && test \"\$(cat app/composer.json)\" = 'new manifest' && grep -qxF 'install -d $install_sandbox/app --no-ansi --no-interaction' composer.log" \
@@ -1784,8 +1796,10 @@ stub timeout "shift; exec '$real_timeout' 1 \"\$@\""
 stub setfacl ''
 # shellcheck disable=SC2016  # expansions belong to the generated git stub
 stub git '[ "$1" != "${GIT_HANGS:-}" ] || exec sleep 20
+[ "$1" != "${GIT_FAILS:-}" ] || exit 1
 [ "$1" != clone ] || mkdir -p "${@: -1}/resources/lang/de"
-[ "$1" != checkout ] || touch resources/lang/de/messages.po'
+[ "$1" != sparse-checkout ] || [ "$*" != "sparse-checkout set --no-cone /resources/lang" ] || touch sparse
+[ "$1" != checkout ] || [ ! -f sparse ] || touch resources/lang/de/messages.po'
 mkdir "$install_sandbox/tmp" "$install_sandbox/webtrees-languages"
 touch "$install_sandbox/webtrees-languages/kept"
 languages_run="rm -rf '$install_sandbox/$install_data/../resources' && cd '$install_sandbox' && TMPDIR=\"\$PWD/tmp\" APP_DIR=./app LOCAL_GROUP_NAME=staff"
@@ -1797,6 +1811,23 @@ run_test \
     0
 run_test \
     "update-languages.sh: a directory webtrees-languages stays, the checkout goes" \
+    "$languages_left" \
+    0
+run_test \
+    "update-languages.sh: a failed git sparse-checkout ends the run" \
+    "$languages_run GIT_FAILS=sparse-checkout ./scripts/build/update-languages.sh" \
+    1
+run_test \
+    "update-languages.sh: a failed git sparse-checkout leaves no checkout behind" \
+    "$languages_left" \
+    0
+# The run fails inside the checkout, from where a relative path does not lead to it.
+run_test \
+    "update-languages.sh: a failed run with a relative TMPDIR ends" \
+    "$languages_run TMPDIR=./tmp GIT_HANGS=checkout ./scripts/build/update-languages.sh" \
+    1 "git checkout failed or took longer than"
+run_test \
+    "update-languages.sh: a relative TMPDIR keeps no checkout" \
     "$languages_left" \
     0
 for git_step in clone checkout; do

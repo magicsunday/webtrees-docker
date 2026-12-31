@@ -200,17 +200,12 @@ folder webtrees
 write
 check "the name differs from an installation" is COMPOSE_PROJECT_NAME webtrees-dev
 
-# Many rows of one webtrees version, so that a reader which stops at the first one
-# would leave the writer of the pipe behind.
+# Many rows of one webtrees version, more output than a pipe holds, so that a
+# reader which stops at the first row leaves the writer behind.
 LAYOUT="many PHP versions for one webtrees version"
 folder many-rows
-{
-    echo "["
-    for _ in $(seq 5000); do
-        printf '    {"webtrees": "%s", "php": "8.5"},\n' "$(dist WEBTREES_VERSION)"
-    done
-    echo "]"
-} >"$dir/dev/versions.json"
+awk -v row="    {\"webtrees\": \"$(dist WEBTREES_VERSION)\", \"php\": \"8.5\"}," \
+    'BEGIN { print "["; for (i = 0; i < 40000; i++) print row; print "]" }' >"$dir/dev/versions.json"
 write
 check "the run ends well" test "$status" -eq 0
 check "the PHP version is taken from the first row" is PHP_VERSION 8.5
@@ -430,14 +425,18 @@ project_check "$dir" "$dir/app" "$dir/persistent/database"
 check "the own containers and volumes pass" test "$status" -eq 0
 project_check /srv/other "" ""
 check "containers of another folder are refused" test "$status" -ne 0
+check "no volume removal is advised for containers" test -z "$(grep -F 'docker volume rm' "$OUT")"
 project_check "" "<no value>" ""
 check "a plain app volume of an installation is refused" test "$status" -ne 0
+project_check "" "${dir}2/app" ""
+check "an app volume of another folder is refused" test "$status" -ne 0
+check "no removal of an app volume is advised" test -z "$(grep -F 'docker volume rm' "$OUT")"
 project_check "" "" "<no value>"
 check "a plain database volume of an installation is refused" test "$status" -ne 0
 project_check "" "" "${dir}2/persistent/database"
 check "a volume of a folder with a longer name is refused" test "$status" -ne 0
 check "the message names the setting" grep -qF -- COMPOSE_PROJECT_NAME "$OUT"
-# Removing the volume of a database deletes it.
+# The advice is for the media volume of a folder alone.
 check "no removal of a database volume is advised" test -z "$(grep -F 'docker volume rm' "$OUT")"
 export STUB_NAME='"demo"'
 project_check "$dir" "$dir/app" "$dir/persistent/database"
@@ -456,9 +455,8 @@ check "the message says to remove the volume" grep -qF -- "docker volume rm demo
 # Containers of the setup hold the volume until they are removed.
 # shellcheck disable=SC2016 # The backticks are literal text of the message.
 check "the message says to remove the containers first" grep -qF -- 'run `make down` and then `docker volume rm demo_media`' "$OUT"
+# Compose resolves the media folder, for example from a variable in .env.
 export STUB_RESOLVED=/srv/photos
-# shellcheck disable=SC2016 # Compose replaces the variable, not this script.
-printf 'MEDIA_DIR=${PHOTOS}\n' >"$dir/.env"
 project_check "" "" ""
 check "the media folder that Compose resolves passes" test "$status" -eq 0
 # Compose quotes such a folder and writes its dollar sign twice.
@@ -471,7 +469,7 @@ project_check "" "" ""
 check "a plain media volume is refused" test "$status" -ne 0
 # Removing a volume without a folder deletes the pictures.
 check "no removal of a plain media volume is advised" test -z "$(grep -F 'docker volume rm' "$OUT")"
-unset STUB_MEDIA STUB_RESOLVED
+unset STUB_MEDIA
 
 # Compose records the path it was called with, which can be the link or its target.
 LAYOUT="project check through a link"
