@@ -94,7 +94,7 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
         *) echo "no composer manifest for WEBTREES_VERSION=${WEBTREES_VERSION}" >&2; exit 1 ;; \
     esac \
  # Pin fisharebest/webtrees to the exact version this image bundles.
- # The manifest carries a "~2.X.0" range for the dev bootstrap; the image
+ # The manifest carries a version range for the dev bootstrap; the image
  # locks to one exact version so the OCI label and the on-disk install
  # cannot drift.
  && sed -i 's|"fisharebest/webtrees": "[^"]*"|"fisharebest/webtrees": "'"${WEBTREES_VERSION}"'"|' composer.json \
@@ -148,7 +148,7 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
         || { echo "block-upgrade-wizard.patch does not cover every handler of the upgrade" >&2; exit 1; }; } \
  && { grep -q "Invalid census" \
         vendor/fisharebest/webtrees/app/Module/CensusAssistantModule.php \
-        || { echo "webtrees ${WEBTREES_VERSION} lacks the census check, the 2.2 line needs 2.2.7 or later (WEBTREES_VERSION in .env)" >&2; exit 1; }; } \
+        || { echo "webtrees ${WEBTREES_VERSION} lacks the census check. The 2.2 line needs 2.2.7 or later (WEBTREES_VERSION in .env), the 2.1 line gets it by a patch." >&2; exit 1; }; } \
  && grep -q "An empty body would become a non-empty stream" \
         vendor/fisharebest/webtrees/app/Http/Middleware/CompressResponse.php \
  && grep -q 'bundledModules(\$own)' \
@@ -175,13 +175,10 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
  # which strips resources/lang/<locale>/messages.po via .gitattributes
  # export-ignore. Without those files webtrees' SetupWizard fatals on the
  # very first non-English request (file(.../messages.po): No such file). The
- # dev workflow handles this via scripts/build/update-languages.sh as a
- # post-autoload-dump composer script, but the build runs `composer install
- # --no-scripts` (composer:2 image lacks the PHP extensions some webtrees
- # scripts could need) so the lang dir stays empty unless we fetch it
- # explicitly. Sparse-checkout `/resources/lang` from upstream's git at the
- # pinned WEBTREES_VERSION tag and overlay the files; everything else stays
- # composer-managed.
+ # dev workflow handles this via scripts/build/update-languages.sh, which a
+ # Make target runs. The build fetches the files itself: sparse-checkout
+ # `/resources/lang` from upstream's git at the pinned WEBTREES_VERSION tag and
+ # overlay the files; everything else stays composer-managed.
  && git clone --quiet --no-checkout --depth=1 --filter=tree:0 \
         --branch "${WEBTREES_VERSION}" \
         https://github.com/fisharebest/webtrees.git /tmp/webtrees-lang \
@@ -200,7 +197,8 @@ RUN stage-dist.sh /build /opt/webtrees-dist
 # WEBTREES BUILD (FULL)  #
 ##########################
 # Magic-Sunday-Edition: webtrees core + fan/pedigree/descendants charts.
-# Same install pipeline as webtrees-build, different composer manifest.
+# Same install pipeline as webtrees-build, different composer manifest, which
+# also requires the charts in version ranges that fit the webtrees line.
 # webtrees-statistics is deferred until the module is published to Packagist.
 # Major-pin — same rationale as webtrees-build above.
 FROM composer:2 AS webtrees-build-full
@@ -263,7 +261,7 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
         || { echo "block-upgrade-wizard.patch does not cover every handler of the upgrade" >&2; exit 1; }; } \
  && { grep -q "Invalid census" \
         vendor/fisharebest/webtrees/app/Module/CensusAssistantModule.php \
-        || { echo "webtrees ${WEBTREES_VERSION} lacks the census check, the 2.2 line needs 2.2.7 or later (WEBTREES_VERSION in .env)" >&2; exit 1; }; } \
+        || { echo "webtrees ${WEBTREES_VERSION} lacks the census check. The 2.2 line needs 2.2.7 or later (WEBTREES_VERSION in .env), the 2.1 line gets it by a patch." >&2; exit 1; }; } \
  && grep -q "An empty body would become a non-empty stream" \
         vendor/fisharebest/webtrees/app/Http/Middleware/CompressResponse.php \
  && grep -q 'bundledModules(\$own)' \
@@ -286,13 +284,10 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
  # which strips resources/lang/<locale>/messages.po via .gitattributes
  # export-ignore. Without those files webtrees' SetupWizard fatals on the
  # very first non-English request (file(.../messages.po): No such file). The
- # dev workflow handles this via scripts/build/update-languages.sh as a
- # post-autoload-dump composer script, but the build runs `composer install
- # --no-scripts` (composer:2 image lacks the PHP extensions some webtrees
- # scripts could need) so the lang dir stays empty unless we fetch it
- # explicitly. Sparse-checkout `/resources/lang` from upstream's git at the
- # pinned WEBTREES_VERSION tag and overlay the files; everything else stays
- # composer-managed.
+ # dev workflow handles this via scripts/build/update-languages.sh, which a
+ # Make target runs. The build fetches the files itself: sparse-checkout
+ # `/resources/lang` from upstream's git at the pinned WEBTREES_VERSION tag and
+ # overlay the files; everything else stays composer-managed.
  && git clone --quiet --no-checkout --depth=1 --filter=tree:0 \
         --branch "${WEBTREES_VERSION}" \
         https://github.com/fisharebest/webtrees.git /tmp/webtrees-lang \
@@ -462,6 +457,8 @@ COPY --from=webtrees-build-full /opt/webtrees-dist /opt/webtrees-dist
 # The official Node image, so that the buildbox and the module base image run the Node of the CI
 # checks and not the package of the Alpine release. Both copy the whole bin directory, because
 # that keeps npm and npx as links. The entrypoint of the Node image is of no use there.
+# The Node binary needs libatomic and libstdc++. The version calls of each stage that copies it
+# stop the build when one is missing, because no later step starts Node.
 FROM node:${NODE_VERSION}-alpine AS node-source
 
 RUN rm /usr/local/bin/docker-entrypoint.sh
@@ -489,8 +486,6 @@ COPY --from=node-source /usr/local/bin/ /usr/local/bin/
 COPY --from=node-source /usr/local/lib/node_modules/ /usr/local/lib/node_modules/
 
 # Installing required extensions
-# The Node binary needs libatomic (amd64 only) and libstdc++. The version calls stop the build
-# when Node misses a library, because no later step starts it.
 # DL3018 (pin apk versions) intentionally suppressed: this image tracks a
 # rolling Alpine base, so pinning every package
 # patch version would generate churn on every base bump without
@@ -569,13 +564,11 @@ ARG BUILD_DATE=unknown
 COPY --from=node-source /usr/local/bin/ /usr/local/bin/
 COPY --from=node-source /usr/local/lib/node_modules/ /usr/local/lib/node_modules/
 
-# The Node binary needs libatomic (amd64 only) and libstdc++, and the catalog check of the shared
-# i18n workflow needs python3. ncurses provides tput for the colors, util-linux-misc provides
-# column and coreutils provides the cat with the squeeze option for the help listing of the
-# module Make files.
+# The catalog check of the shared i18n workflow needs python3. ncurses provides tput for the
+# colors, util-linux-misc provides column and coreutils provides the cat with the squeeze option
+# for the help listing of the module Make files.
 # The extensions gd, intl and zip are installed below, because Composer needs them to resolve
 # the module dependencies.
-# The version calls stop the build when Node misses a library, because no later step starts it.
 # npm leaves a cache of root behind that another user of the image cannot write to.
 # DL3018 (pin apk versions) intentionally suppressed. This image tracks a rolling Alpine base,
 # the same reasoning as in the buildbox stage.
