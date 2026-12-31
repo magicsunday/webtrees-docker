@@ -511,9 +511,9 @@ EOF_PEBBLE
     output=$(docker run --rm --network none --add-host=phpfpm:127.0.0.1 \
         -e ACME_DOMAIN=my-tree.example.org -e ACME_DIRECTORY= \
         -v "$ROOTFS_NGINX/templates:/etc/nginx/templates:ro" "$NGINX_IMAGE" nginx -T 2>&1 || true)
-    expect "ACME: a domain with a hyphen gets a certificate" \
+    expect "ACME: a domain with a hyphen is configured for a certificate" \
         "acme_certificate public my-tree.example.org;" "$output"
-    expect "ACME: without a directory Let's Encrypt is asked" \
+    expect "ACME: without a directory the configuration names Let's Encrypt" \
         "uri https://acme-v02.api.letsencrypt.org/directory;" "$output"
 
     docker network rm "$acme_name" >/dev/null
