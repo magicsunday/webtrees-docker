@@ -16,7 +16,7 @@ All four stack images live on GHCR (the tooling image `webtrees-docker-module-ba
 
 Tag shape: `<webtrees-version>-php<php-version>` for the two php
 images, plain semver for nginx
-(e.g. `1.30-r2`), `latest` available on all four. The full matrix
+(e.g. `1.30-r3`), `latest` available on all four. The full matrix
 lives in [`dev/versions.json`](../dev/versions.json); every
 pair in it has a tag.
 
@@ -61,6 +61,8 @@ A wrong port or a login name without a password stops the start.
 
 | Variable | Required | Purpose |
 |---|---|---|
+| `ACME_DOMAIN` | no | Domain of a public site. nginx then gets a certificate for it from Let's Encrypt, whose terms of service are accepted with that, renews it and listens on port 443. Publish ports 80 and 443 and mount a volume at `/var/lib/nginx-acme`. Do not set it together with `SELF_SIGNED_HOST`. |
+| `ACME_DIRECTORY` | no | Directory URL of another ACME authority for the certificate. |
 | `SELF_SIGNED_HOST` | no | Address or name under which the site is opened. nginx then makes a certificate of its own for it and listens on port 443. It keeps it in `/etc/nginx/tls`, so mount a volume there. |
 | `ENFORCE_HTTPS` | no (default `FALSE`) | nginx redirects http → https when `TRUE` and the request did not arrive with `X-Forwarded-Proto: https`. |
 | `NGINX_TRUSTED_PROXIES` | conditional | CIDR list of upstream proxies whose `X-Forwarded-Proto` header may be trusted. Required if the stack sits behind a reverse proxy / load balancer; leave unset for direct-publish stacks. See [`https-certs.md`](https-certs.md) for the trust-gate behaviour. |
@@ -93,6 +95,7 @@ The `phpfpm` and `nginx` containers use these volumes and folders. The nginx sid
 | `code` | `/var/www/html` (rw) | `/var/www/html` (ro) | The code of webtrees. The image puts it there again after every change, so nothing in it needs a backup. |
 | `./data` | `/var/www/data` (rw) | — | `config.ini.php`, the pictures in `media/`, the cache and, for SQLite, the database. Keep and back up this folder. |
 | `./modules` | `/var/www/modules` (rw) | — | Your own modules. |
+| `acme` | — | `/var/lib/nginx-acme` | The certificates that nginx gets with `ACME_DOMAIN`, their keys and the account at the authority. |
 | `tls` | — | `/etc/nginx/tls` | The certificate that nginx makes with `SELF_SIGNED_HOST`. |
 | `secrets` | `/run/secrets` (ro) | — | Files holding DB password, admin password, etc. The stack provides them, one file per secret. Mode 0400 is enough, because the containers read them as root. |
 
@@ -216,7 +219,7 @@ services:
             start_period: 10m
 
     nginx:
-        image: ghcr.io/magicsunday/webtrees-nginx:1.30-r2
+        image: ghcr.io/magicsunday/webtrees-nginx:1.30-r3
         depends_on:
             phpfpm:
                 condition: service_healthy

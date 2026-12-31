@@ -5,7 +5,7 @@ webtrees is served over HTTPS only. Which way fits depends on where the site is 
 | Where | What does the encryption | Line in `COMPOSE_FILE` |
 |---|---|---|
 | Home network | webtrees, with a certificate that it makes itself | `compose.selfsigned.yaml` |
-| Own domain on the internet | the proxy that comes along, with a public certificate | `compose.https.yaml` |
+| Own domain on the internet | webtrees, with a public certificate from Let's Encrypt | `compose.https.yaml` |
 | A Traefik that runs already | Traefik | `compose.traefik.yaml` |
 | Another proxy of your own | that proxy | `compose.publish.yaml` |
 
@@ -24,7 +24,9 @@ Install with `--domain tree.example.org` or answer the first question of the ins
 - The DNS entry of the domain points at the server.
 - Ports 80 and 443 are free and reachable from outside. Port 80 is used for the check of the authority and only sends visitors to `https`.
 
-Caddy gets the certificate and renews it. The certificates lie in a volume, not in the folder. When the site does not answer, look at `docker compose logs https`.
+nginx of webtrees gets the certificate from Let's Encrypt and renews it, and with that you accept the terms of service of Let's Encrypt. The certificate, its key and the account lie in a volume, not in the folder. Until the first certificate has arrived, which takes a moment after the first start, the browser cannot open a secure connection. When the site does not answer, look at `docker compose logs nginx`.
+
+To try the setup without using up the limits of Let's Encrypt, write `ACME_DIRECTORY=https://acme-staging-v02.api.letsencrypt.org/directory` into `.env`. No browser trusts the certificates of this staging authority. Remove the line afterwards and remove the volume with the test certificate with `docker compose down` and `docker volume rm <name of the installation>_acme`, then start again with `docker compose up -d --wait`.
 
 To switch an installation in the home network to a domain, write `DOMAIN=tree.example.org` into `.env`, change `compose.selfsigned.yaml` to `compose.https.yaml` in the line `COMPOSE_FILE`, remove a line `WEBTREES_BASE_URL` with the former address and run `docker compose up -d --wait`.
 

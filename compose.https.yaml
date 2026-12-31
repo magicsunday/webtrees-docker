@@ -1,9 +1,9 @@
-# A public site with its own domain. Caddy gets the certificate and renews it, and
-# sends plain requests to https. It needs ports 80 and 443 of the host.
+# A public site with its own domain. nginx gets the certificate from Let's Encrypt, renews
+# it and sends plain requests to https. It needs ports 80 and 443 of the host.
 
 volumes:
-    # Certificates and the account at their authority
-    caddy:
+    # Certificates, their keys and the account at their authority
+    acme:
 
 services:
     phpfpm:
@@ -13,19 +13,11 @@ services:
     nginx:
         environment:
             - ENFORCE_HTTPS=${ENFORCE_HTTPS:-TRUE}
-            # Docker also gives its networks addresses from this range. Without the
-            # trust in Caddy every request would be redirected to itself.
-            - NGINX_TRUSTED_PROXIES=${NGINX_TRUSTED_PROXIES:-192.168.0.0/16}
-
-    https:
-        image: caddy:2.11-alpine
-        restart: unless-stopped
-        command: ["caddy", "reverse-proxy", "--from", "${DOMAIN:?Set DOMAIN in .env}", "--to", "nginx:80"]
-        depends_on:
-            - nginx
+            - ACME_DOMAIN=${DOMAIN:?Set DOMAIN in .env}
+            # Another authority than Let's Encrypt, for example its staging one
+            - ACME_DIRECTORY=${ACME_DIRECTORY:-}
         ports:
             - "80:80"
             - "443:443"
-            - "443:443/udp"
         volumes:
-            - caddy:/data
+            - acme:/var/lib/nginx-acme

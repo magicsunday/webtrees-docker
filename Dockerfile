@@ -633,7 +633,7 @@ SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 # Re-declare past the FROM so the rest of this stage can interpolate it
 # into LABEL values and downstream FROM stages.
 ARG NGINX_BASE=1.30
-ARG NGINX_CONFIG_REVISION=2
+ARG NGINX_CONFIG_REVISION=3
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
 
@@ -672,6 +672,10 @@ RUN mkdir -p /etc/nginx/conf.d/custom
 # is not pinned, the reason is the same as in the buildbox stage.
 # hadolint ignore=DL3018
 RUN apk add --no-cache openssl
+
+# The ACME module of the base image, which /docker-entrypoint.d/41-acme.sh configures.
+# nginx takes a module only from the top of its main file.
+RUN sed -i '1i load_module modules/ngx_http_acme_module.so;' /etc/nginx/nginx.conf
 
 # Validate config at build time so syntax errors fail the build.
 # Two prep steps are needed before `nginx -t` works:
