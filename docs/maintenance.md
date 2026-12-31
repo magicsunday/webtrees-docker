@@ -214,6 +214,14 @@ make ci-pytest ci-lockstep-tests
 
 Open a PR, close the tracking issue on merge.
 
+## Bumping the Caddy pin
+
+`compose.https.yaml` names the Caddy image with its minor, for example `caddy:2.11-alpine`, so patch releases of the minor arrive with the next pull. No workflow polls for a new minor, so the bump is a manual PR:
+
+1. Read the [release notes](https://github.com/caddyserver/caddy/releases) and change the tag in `compose.https.yaml`.
+2. Run `make ci-test`.
+3. After `build.yml` has published the images, an installation gets the new tag with `./webtrees update`.
+
 ## Bumping a PHP minor
 
 `check-php.yml` distinguishes two cases:
@@ -230,11 +238,7 @@ Open a PR, close the tracking issue on merge.
     `gh workflow run build.yml --ref main`, and also when you close the PR
     without a merge.
 
-    The build moves the rolling tags before the merge. Do not start a
-    build for another branch or push a release tag from the start of the
-    workflow until the PR is merged. Do not rerun a manifest job of an
-    older run either, because it moves the tags back to its images. Start
-    a new run instead.
+    The build moves the rolling tags before the merge. Do not start a build for another branch or push a release tag from the start of the workflow until the PR is merged. If it happened, run `gh workflow run build.yml --ref main` after the merge. Do not rerun a manifest job of an older run either, because it moves the tags back to its images. Start a new run instead.
 
   * **New minor**: the workflow opens a tracking issue only. Read the PHP
     release notes for ABI changes and check that the extensions are
@@ -315,6 +319,8 @@ bump is a manual PR:
 
    `git status` only runs when the pipeline succeeded. No bundle may
    change, and in the catalogs no more than the source references.
+
+   The chart library `magicsunday/webtrees-chart-lib` is built in the buildbox. Run `npm ci` and `npm run ci:test` in a fresh clone of it inside the buildbox of step 2.
 4. After the merge, start `gh workflow run build.yml --ref main`. It
    publishes all images, among them the tags of the new Node major. The
    tags of the previous major stay on their last build.
