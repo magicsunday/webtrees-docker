@@ -47,6 +47,9 @@ CI_IMAGE_BASH_MACOS := bash:3.2.57@sha256:cf0cad9724a4ef6abc3a94e83bb3b7622770ed
 # The oldest version that install accepts.
 CI_IMAGE_COMPOSE_OLDEST := docker/compose-bin:v2.17.0@sha256:d2a86390139eec236dc06cc0c2488469bcb876167eef031ba03a5e90cd5f86f5
 
+# The test authority that the nginx test gets its certificates from.
+CI_IMAGE_PEBBLE := ghcr.io/letsencrypt/pebble:2.10.3@sha256:0c81f05db371f436c97fb894bd6d2ab8fc9c8e2ce40f8bef8a8e15941bcd75ef
+
 # =============================================================================
 # CI run wrappers — full `docker run` invocations consumers expand verbatim.
 # =============================================================================

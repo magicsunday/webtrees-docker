@@ -192,11 +192,14 @@ else
     fail "own domain: Compose accepts the files"
 fi
 
-if merged=$(merge compose.yaml:compose.sqlite.yaml:compose.https.yaml "${domain[@]}" ENFORCE_HTTPS=FALSE); then
+if merged=$(merge compose.yaml:compose.sqlite.yaml:compose.https.yaml "${domain[@]}" ENFORCE_HTTPS=FALSE \
+    ACME_DIRECTORY=https://example.org/dir); then
     check "own domain: .env cannot switch https off" '.services.nginx.environment.ENFORCE_HTTPS == "TRUE"'
+    check "own domain: another authority in .env arrives" \
+        '.services.nginx.environment.ACME_DIRECTORY == "https://example.org/dir"'
     run_checks
 else
-    fail "own domain: Compose accepts a line that switches https off"
+    fail "own domain: Compose accepts the lines of .env"
 fi
 
 if merged=$(merge compose.yaml:compose.sqlite.yaml:compose.publish.yaml APP_PORT=8080 \

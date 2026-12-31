@@ -26,13 +26,14 @@ pass=0
 fail=0
 results=()
 
-PEBBLE_IMAGE="ghcr.io/letsencrypt/pebble:2.10.3"
+# shellcheck source=scripts/lib/images.env
+source "$(dirname "$0")/../scripts/lib/images.env"
 
 cleanup_dir=""
 acme_name=""
 cleanup() {
     if [[ -n "$acme_name" ]]; then
-        docker rm -f "$acme_name-ca" "$acme_name-web" >/dev/null 2>&1 || true
+        docker rm -f "$acme_name-src" "$acme_name-ca" "$acme_name-web" >/dev/null 2>&1 || true
         docker network rm "$acme_name" >/dev/null 2>&1 || true
         docker volume rm "$acme_name" >/dev/null 2>&1 || true
     fi
@@ -414,6 +415,8 @@ test_self_signed() {
     expect "TLS: a listener is there before the empty value" kept "$(listener "$volume")"
     container=$(start_tls "$volume" "")
     expect "TLS: without a host nothing listens on 443" 000 "$(ask_tls "$container")"
+    expect "ACME: without a domain no authority is configured" "none" \
+        "$(docker exec "$container" sh -c 'ls /etc/nginx/acme/*.conf 2>/dev/null || echo none')"
     docker rm -f "$container" >/dev/null
     docker volume rm "$volume" >/dev/null
 }
@@ -447,7 +450,7 @@ test_acme() {
     docker network create --internal "$acme_name" >/dev/null
 
     # The test authority signs its own address with a root that nginx has to trust.
-    source=$(docker create "$PEBBLE_IMAGE")
+    source=$(docker create --name "$acme_name-src" "$CI_IMAGE_PEBBLE")
     docker cp "$source:/test/certs/pebble.minica.pem" "$cleanup_dir/ca.pem"
     docker rm "$source" >/dev/null
     cat >"$cleanup_dir/pebble.json" <<'EOF_PEBBLE'
@@ -466,7 +469,7 @@ EOF_PEBBLE
     ca="$acme_name-ca"
     docker run -d --name "$ca" --network "$acme_name" --network-alias pebble \
         -e PEBBLE_VA_NOSLEEP=1 -v "$cleanup_dir/pebble.json:/test/config/pebble-config.json:ro" \
-        "$PEBBLE_IMAGE" >/dev/null
+        "$CI_IMAGE_PEBBLE" >/dev/null
 
     start_acme
     # The root that signs the certificates, new with every start of the authority.
@@ -490,7 +493,8 @@ EOF_PEBBLE
         "$(docker exec "$acme_name-web" sh -c 'stat -c %a /var/lib/nginx-acme/*.key' | tr '\n' ' ' || true)"
 
     # A new container without the authority serves what the volume holds.
-    docker cp "$acme_name-web:/tmp/root.pem" "$cleanup_dir/root.pem"
+    # Without a root the next check fails and the results are still printed.
+    docker cp "$acme_name-web:/tmp/root.pem" "$cleanup_dir/root.pem" || : >"$cleanup_dir/root.pem"
     docker rm -f "$acme_name-web" "$ca" >/dev/null
     start_acme
     docker cp "$cleanup_dir/root.pem" "$acme_name-web:/tmp/root.pem"
@@ -502,6 +506,15 @@ EOF_PEBBLE
         -v "$ROOTFS_NGINX/templates:/etc/nginx/templates:ro" "$NGINX_IMAGE" nginx -t 2>&1) || status=$?
     expect "ACME: a domain that is no name is named" "DOMAIN takes" "$output"
     expect "ACME: and it stops the start" "status 1" "status $status"
+
+    # compose.https.yaml passes ACME_DIRECTORY empty unless .env names one.
+    output=$(docker run --rm --network none --add-host=phpfpm:127.0.0.1 \
+        -e ACME_DOMAIN=my-tree.example.org -e ACME_DIRECTORY= \
+        -v "$ROOTFS_NGINX/templates:/etc/nginx/templates:ro" "$NGINX_IMAGE" nginx -T 2>&1 || true)
+    expect "ACME: a domain with a hyphen gets a certificate" \
+        "acme_certificate public my-tree.example.org;" "$output"
+    expect "ACME: without a directory Let's Encrypt is asked" \
+        "uri https://acme-v02.api.letsencrypt.org/directory;" "$output"
 
     docker network rm "$acme_name" >/dev/null
     docker volume rm "$acme_name" >/dev/null
