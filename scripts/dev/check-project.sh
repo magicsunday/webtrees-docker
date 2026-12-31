@@ -37,6 +37,8 @@ for volume in "${name}_app" "${name}_database" "${name}_media"; do
     [[ "$device" != "$PWD"/* && "$device" != "$physical"/* ]] || continue
     [[ "$volume" == "${name}_media" ]] || refuse "the volume $volume"
     # The pictures can lie outside of the folder, in the one that .env names.
-    [[ "$device" == "$media" ]] \
-        || refuse "the volume $volume" "If you changed MEDIA_DIR, run \`make down\` and then \`docker volume rm $volume\`, which keeps the pictures."
+    [[ "$device" == "$media" ]] && continue
+    # Only the volume of a folder keeps the pictures when it is removed.
+    [[ "$device" == /* ]] || refuse "the volume $volume"
+    refuse "the volume $volume" "If you changed MEDIA_DIR, run \`make down\` and then \`docker volume rm $volume\`, which keeps the pictures."
 done

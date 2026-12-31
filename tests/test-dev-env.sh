@@ -457,6 +457,11 @@ export STUB_RESOLVED=/srv/photos
 printf 'MEDIA_DIR=${PHOTOS}\n' >"$dir/.env"
 project_check "" "" ""
 check "the media folder that Compose resolves passes" test "$status" -eq 0
+export STUB_MEDIA="<no value>"
+project_check "" "" ""
+check "a plain media volume is refused" test "$status" -ne 0
+# Removing a volume without a folder deletes the pictures.
+check "no removal of a plain media volume is advised" test -z "$(grep -F 'docker volume rm' "$OUT")"
 unset STUB_MEDIA STUB_RESOLVED
 
 # Compose records the path it was called with, which can be the link or its target.
