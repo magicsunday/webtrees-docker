@@ -41,6 +41,14 @@ assert_lockstep_fails \
     "compose.selfsigned.yaml(28443)"
 restore_worktree
 
+echo "Setting up: the default port stays in a trailing comment only"
+sed -i 's|APP_PORT:-28443}\(.*\)$|APP_PORT:-443}\1 # 28443|' "$worktree/compose.selfsigned.yaml"
+assert_lockstep_fails \
+    "ci-port-default-lockstep: a trailing comment does not satisfy a compose file" \
+    ci-port-default-lockstep \
+    "compose.selfsigned.yaml(28443)"
+restore_worktree
+
 # ──────────────────────────────────────────────────────────────────────
 # scripts/lockstep/parse-mariadb-pin.sh — relative repo_root contract
 # ──────────────────────────────────────────────────────────────────────

@@ -21,7 +21,7 @@ check_sites() {
     for file in "$@"; do
         content=$(cat "$file" 2>/dev/null) || content=""
         # In a compose file only a setting counts, not a comment about it.
-        [[ "$file" != *.yaml ]] || content=$(grep -v '^[[:space:]]*#' <<<"$content") || true
+        [[ "$file" != *.yaml ]] || content=$(sed -E 's/(^|[[:space:]])#.*//' <<<"$content")
         grep -qFw "$port" <<<"$content" \
             || missing="$missing $file($port)"
     done
