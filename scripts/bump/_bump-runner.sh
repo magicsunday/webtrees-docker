@@ -35,7 +35,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib/images.env"
 # remaining arguments Forwarded verbatim to that script.
 #
 # Mounts the repo root (resolved from this lib's own location, two
-# levels up from scripts/bump/) at /app so the bump reads its templates
+# levels up from scripts/bump/) at /app so the bump reads the files it changes
 # and the .py loads. Replaces the calling shell via `exec`.
 bump_run() {
     local impl=$1
