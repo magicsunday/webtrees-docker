@@ -183,7 +183,8 @@ services:
             interval: 10s
             timeout: 5s
             retries: 5
-            start_period: 10s
+            # The first start creates the database, which takes minutes on a slow disk.
+            start_period: 5m
 
     phpfpm:
         image: ghcr.io/magicsunday/webtrees-php:<webtrees version>-php<PHP version>
