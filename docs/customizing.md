@@ -111,7 +111,7 @@ port.
 If your reverse proxy lives on a Docker network outside
 `172.16.0.0/12` (e.g. `--subnet=10.42.0.0/16`), the redirect will fire
 for every request and the browser will loop. On a host with many networks
-Docker also gives out addresses from `192.168.0.0/16`. With a line `DOMAIN`
+Docker also gives out addresses from `192.168.0.0/16`. With `compose.traefik.yaml`
 this range is trusted as well, because nginx then has no port of its own. Set `NGINX_TRUSTED_PROXIES`
 to extend the trust set:
 
@@ -122,7 +122,7 @@ NGINX_TRUSTED_PROXIES=10.42.0.0/16
 NGINX_TRUSTED_PROXIES=10.42.0.0/16,192.168.10.0/24
 ```
 
-With this line nginx also takes the address of the visitor from the `X-Forwarded-For` header of a trusted proxy, so the log and webtrees see the visitor and not the proxy. webtrees needs that address to let the robots of search engines in. A line `DOMAIN` sets the value, behind an own proxy set it yourself.
+With this line nginx also takes the address of the visitor from the `X-Forwarded-For` header of a trusted proxy, so the log and webtrees see the visitor and not the proxy. webtrees needs that address to let the robots of search engines in. `compose.traefik.yaml` sets the value, behind an own proxy set it yourself.
 
 The entrypoint rewrites
 `/etc/nginx/includes/trust-proxy-extra.conf` on every container start

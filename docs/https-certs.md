@@ -54,7 +54,7 @@ tls:
 
 ## An own proxy in front
 
-A host-level nginx, Caddy, HAProxy or cloud load balancer terminates TLS and passes the requests on. For that the installation publishes a plain HTTP port, which only the proxy may reach. Write `compose.publish.yaml` in place of the access variant into the line `COMPOSE_FILE`, or prepare the whole line in `.env` before the installation. The port is `28080`, set another one with `APP_PORT`. An installation that exists already has a line `APP_PORT=28443`, so remove it. Remove a line `DOMAIN` as well, which the installer refuses with this access file. Then run `docker compose up -d --wait --remove-orphans`. The second option also stops the proxy that came along, which would otherwise go on holding ports 80 and 443.
+A host-level nginx, Caddy, HAProxy or cloud load balancer terminates TLS and passes the requests on. For that the installation publishes a plain HTTP port, which only the proxy may reach. Write `compose.publish.yaml` in place of the access variant into the line `COMPOSE_FILE`, or prepare the whole line in `.env` before the installation. The port is `28080`, set another one with `APP_PORT`. An installation that exists already has a line `APP_PORT=28443`, so remove it. Remove a line `DOMAIN` as well, which the installer refuses with this access file. Then run `docker compose up -d --wait --remove-orphans`. The second option also removes containers that the files of the installation name no more.
 
 ### Install
 

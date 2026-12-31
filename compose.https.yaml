@@ -12,7 +12,8 @@ services:
 
     nginx:
         environment:
-            - ENFORCE_HTTPS=${ENFORCE_HTTPS:-TRUE}
+            # A public site is never served over plain HTTP, whatever .env says.
+            - ENFORCE_HTTPS=TRUE
             - ACME_DOMAIN=${DOMAIN:?Set DOMAIN in .env}
             # Another authority than Let's Encrypt, for example its staging one
             - ACME_DIRECTORY=${ACME_DIRECTORY:-}

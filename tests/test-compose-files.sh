@@ -192,6 +192,13 @@ else
     fail "own domain: Compose accepts the files"
 fi
 
+if merged=$(merge compose.yaml:compose.sqlite.yaml:compose.https.yaml "${domain[@]}" ENFORCE_HTTPS=FALSE); then
+    check "own domain: .env cannot switch https off" '.services.nginx.environment.ENFORCE_HTTPS == "TRUE"'
+    run_checks
+else
+    fail "own domain: Compose accepts a line that switches https off"
+fi
+
 if merged=$(merge compose.yaml:compose.sqlite.yaml:compose.publish.yaml APP_PORT=8080 \
     WEBTREES_IMAGE=example.invalid/webtrees WEBTREES_TAG=made-up WEBTREES_TABLE_PREFIX=own_ \
     WT_SMTP_HOST=mail.example.org LOCAL_USER_ID=1026 LOCAL_GROUP_ID=100); then

@@ -5,8 +5,8 @@
 # authority, for example the staging one of Let's Encrypt.
 #
 # The account key and the certificates stay in /var/lib/nginx-acme, which is a volume, so
-# that a new container asks for no new ones. Without ACME_DOMAIN nginx does not listen
-# on 443.
+# that a new container asks for no new ones. Without ACME_DOMAIN this script adds no
+# listener on 443.
 
 set -eu
 

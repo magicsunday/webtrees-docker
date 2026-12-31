@@ -61,7 +61,7 @@ A wrong port or a login name without a password stops the start.
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `ACME_DOMAIN` | no | Domain of a public site. nginx then gets a certificate for it from Let's Encrypt, whose terms of service are accepted with that, renews it and listens on port 443. Publish ports 80 and 443 and mount a volume at `/var/lib/nginx-acme`. Do not set it together with `SELF_SIGNED_HOST`. |
+| `ACME_DOMAIN` | no | Domain of a public site. nginx then gets a certificate for it from Let's Encrypt, whose terms of service are accepted with that, renews it and listens on port 443. Publish ports 80 and 443, mount a volume at `/var/lib/nginx-acme` and set `ENFORCE_HTTPS=TRUE`, otherwise port 80 serves the whole site unencrypted. Do not set it together with `SELF_SIGNED_HOST`. |
 | `ACME_DIRECTORY` | no | Directory URL of another ACME authority for the certificate. |
 | `SELF_SIGNED_HOST` | no | Address or name under which the site is opened. nginx then makes a certificate of its own for it and listens on port 443. It keeps it in `/etc/nginx/tls`, so mount a volume there. |
 | `ENFORCE_HTTPS` | no (default `FALSE`) | nginx redirects http → https when `TRUE` and the request did not arrive with `X-Forwarded-Proto: https`. |
