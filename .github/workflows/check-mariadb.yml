@@ -41,7 +41,7 @@ jobs:
                 **Action checklist** — see [docs/maintenance.md → Bumping the MariaDB pin](../blob/main/docs/maintenance.md#bumping-the-mariadb-pin) for the full procedure:
 
                   1. Review release notes for MariaDB ${VER} (schema-migration / config-format / upgrade-path notes).
-                  2. Run `./scripts/bump/bump-mariadb.sh ${VER}`, which syncs the shipped compose files and their mirrors enforced by the lockstep test. (`make bump-mariadb VERSION=${VER}` is the equivalent convenience form for trusted-local invocations, see docs/maintenance.md for the trust-model trade-off.)
+                  2. Run `./scripts/bump/bump-mariadb.sh ${VER}`, which syncs the pin in `compose.mariadb.yaml` and `compose.external-db.yaml`. (`make bump-mariadb VERSION=${VER}` is the equivalent convenience form for trusted-local invocations, see docs/maintenance.md for the trust-model trade-off.)
                   3. Test the upgrade on a snapshot first, because major-minor moves may need `mariadb-upgrade` on existing volumes.
                   4. Run `make ci-pytest ci-lockstep-tests` locally.
                   5. Open a PR. The smoke matrix runs with `build.yml` on a `v*` release tag or when it is started by hand.

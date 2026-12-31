@@ -110,7 +110,7 @@ def test_bump_rejects_patch_pinned_minor(
 def test_bump_fails_loud_when_canonical_missing(
     bumper: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """No canonical compose.standalone.j2: refuse rather than write
+    """No canonical compose.mariadb.yaml: refuse rather than write
     a partial bump."""
     rc = bumper.bump(tmp_path, "11.9")
     assert rc == 1
