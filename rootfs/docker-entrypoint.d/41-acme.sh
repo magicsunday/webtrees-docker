@@ -13,8 +13,6 @@ set -eu
 DIR=/etc/nginx/acme
 DOMAIN=${ACME_DOMAIN:-}
 
-mkdir -p "$DIR"
-rm -f "$DIR/http.conf" "$DIR/server.conf"
 [ -n "$DOMAIN" ] || exit 0
 
 case $DOMAIN in
@@ -25,8 +23,10 @@ case $DOMAIN in
 esac
 
 # nginx looks up the address of the authority itself and needs the name server for it.
+# It asks for no IPv6 address, because a network of Compose has no IPv6 by default.
 resolvers=$(awk '$1 == "nameserver" { printf "%s ", ($2 ~ /:/ ? "[" $2 "]" : $2) }' /etc/resolv.conf)
 
+mkdir -p "$DIR"
 cat >"$DIR/http.conf" <<EOF_CONF
 resolver ${resolvers}ipv6=off;
 

@@ -26,7 +26,7 @@ Install with `--domain tree.example.org` or answer the first question of the ins
 
 nginx of webtrees gets the certificate from Let's Encrypt and renews it, and with that you accept the terms of service of Let's Encrypt. The certificate, its key and the account lie in a volume, not in the folder. Until the first certificate has arrived, which takes a moment after the first start, the browser cannot open a secure connection. When the site does not answer, look at `docker compose logs nginx`.
 
-To try the setup without using up the limits of Let's Encrypt, write `ACME_DIRECTORY=https://acme-staging-v02.api.letsencrypt.org/directory` into `.env`. No browser trusts the certificates of this staging authority. Remove the line afterwards and remove the volume with the test certificate with `docker compose down` and `docker volume rm <name of the installation>_acme`, then start again with `docker compose up -d --wait`.
+To try the setup without using up the limits of Let's Encrypt, write `ACME_DIRECTORY=https://acme-staging-v02.api.letsencrypt.org/directory` into `.env` and run `docker compose up -d --wait`. No browser trusts the certificates of this staging authority. Remove the line afterwards and remove the volume with the test certificate with `docker compose down` and `docker volume rm <name of the installation>_acme`, then start again with `docker compose up -d --wait`.
 
 To switch an installation in the home network to a domain, write `DOMAIN=tree.example.org` into `.env`, change `compose.selfsigned.yaml` to `compose.https.yaml` in the line `COMPOSE_FILE`, remove a line `WEBTREES_BASE_URL` with the former address and run `docker compose up -d --wait`.
 

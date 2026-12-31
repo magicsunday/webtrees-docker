@@ -12,7 +12,7 @@ services:
 
     nginx:
         environment:
-            # A public site is never served over plain HTTP, whatever .env says.
+            # A line ENFORCE_HTTPS in .env does not switch the redirect to https off.
             - ENFORCE_HTTPS=TRUE
             - ACME_DOMAIN=${DOMAIN:?Set DOMAIN in .env}
             # Another authority than Let's Encrypt, for example its staging one
