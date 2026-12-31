@@ -44,7 +44,7 @@ DIY stack has to set.
 | `WEBTREES_REWRITE_URLS` | no (default `0`) | `1` activates webtrees' pretty-URLs feature. It needs `WEBTREES_BASE_URL`. |
 | `WEBTREES_BASE_URL` | no (default unset) | Public base URL such as `https://wt.example.com`, written to `base_url` in `config.ini.php`. Must start with `http://` or `https://`. |
 
-The container writes `config.ini.php`, brings the tables up to date and makes sure that webtrees has an administrator at every start. The browser setup wizard of webtrees is not used, so set `WT_ADMIN_USER` and its password for the first start. This works on webtrees 2.2 and 2.1.
+The browser setup wizard of webtrees is not used, so set `WT_ADMIN_USER` and its password for the first start, see [What a start does](#what-a-start-does). This works on webtrees 2.2 and 2.1.
 
 | Variable | Required | Purpose |
 |---|---|---|
@@ -94,7 +94,7 @@ The `phpfpm` and `nginx` containers use these volumes and folders. The nginx sid
 | `./data` | `/var/www/data` (rw) | — | `config.ini.php`, the pictures in `media/`, the cache and, for SQLite, the database. Keep and back up this folder. |
 | `./modules` | `/var/www/modules` (rw) | — | Your own modules. |
 | `tls` | — | `/etc/nginx/tls` | The certificate that nginx makes with `SELF_SIGNED_HOST`. |
-| `secrets` | `/run/secrets` (ro) | — | Files holding DB password, admin password, etc. The stack provides them (one file per secret, mode 0444 recommended). |
+| `secrets` | `/run/secrets` (ro) | — | Files holding DB password, admin password, etc. The stack provides them, one file per secret. Mode 0400 is enough, because the containers read them as root. |
 
 Docker creates a missing `data` or `modules` folder for root, and the container then gives it to the web server. If you create a folder yourself, set `LOCAL_USER_ID` and `LOCAL_GROUP_ID` to its owner. Mount nothing inside the code volume, because it is replaced with each new image.
 
@@ -191,6 +191,7 @@ services:
         depends_on:
             db:
                 condition: service_healthy
+                restart: true
         restart: unless-stopped
         environment:
             WEBTREES_AUTO_SEED: "true"
@@ -219,6 +220,7 @@ services:
         depends_on:
             phpfpm:
                 condition: service_healthy
+                restart: true
         restart: unless-stopped
         environment:
             SELF_SIGNED_HOST: "<address of the server>"
@@ -259,6 +261,8 @@ The compose `secrets:` mechanism mounts each file under
 points at that path, so no password stands in the YAML or in the output of
 `docker inspect`. The entrypoint reads the file into an environment variable
 of the container, which the pages of webtrees cannot read.
+
+webtrees reads the administrator password at the first start only. Read it with `cat secrets/admin_password`, sign in as `admin` and keep the password in a safe place or change it. After that you can remove `WT_ADMIN_USER`, `WT_ADMIN_PASSWORD_FILE` and the `admin_password` secret from the compose file, run `docker compose up -d` and then delete `secrets/admin_password`.
 
 After the stack is healthy, webtrees is reachable at
 `https://<address of the server>:8443/`. The browser warns once, because nginx made the certificate itself. Pretty-URLs (`WEBTREES_REWRITE_URLS=1`),

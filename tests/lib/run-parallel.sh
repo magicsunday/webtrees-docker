@@ -13,7 +13,7 @@
 
 set -o errexit -o nounset -o pipefail
 
-logs=$(mktemp -d)
+logs=""
 BASH_ENV="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null && pwd)/exit-on-interrupt.sh"
 export BASH_ENV
 
@@ -27,11 +27,13 @@ cleanup() {
         kill -INT -- "-$pid" 2>/dev/null || true
     done
     wait
-    rm -rf -- "$logs"
+    [[ -z "$logs" ]] || rm -rf -- "$logs"
 }
 trap cleanup EXIT
 # A runner below make can get the signal of an abort twice as well.
 trap 'trap "" HUP INT TERM; cleanup; trap - EXIT; exit 143' HUP INT TERM
+# After the traps, so that no signal finds a directory that nothing removes.
+logs=$(mktemp -d)
 
 commands=("$@")
 pids=()

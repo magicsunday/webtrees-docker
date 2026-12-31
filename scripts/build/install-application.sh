@@ -39,7 +39,7 @@ check_lock_file() {
 
     if [[ "${status}" -ne 0 ]]; then
         printf '%s\n' "${output}" >&2
-        log_error "Composer cannot install ${lock} with ${manifest##*/}. Nothing was changed. Follow \"Updating an older instance\" in docs/developing.md."
+        log_error "Composer cannot install ${lock} with ${manifest##*/}. The manifest and the packages were not changed. Follow \"Updating an older instance\" in docs/developing.md."
         exit 1
     fi
 }

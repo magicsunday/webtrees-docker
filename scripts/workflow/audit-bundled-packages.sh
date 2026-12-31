@@ -26,13 +26,15 @@ if [ -z "$digest" ]; then
     exit 1
 fi
 
-image="webtrees-audit:${edition}-${webtrees}-php${php}"
+# The image is named by its id, so that another run cannot swap it under a tag.
+id_file=$(mktemp)
+trap 'rm -f -- "$id_file"' EXIT
 docker build \
     --target "$target" \
     --build-arg "PHP_VERSION=$php" \
     --build-arg "PHP_DIGEST_REF=@$digest" \
     --build-arg "WEBTREES_VERSION=$webtrees" \
-    --tag "$image" \
+    --iidfile "$id_file" \
     .
-docker run --rm --workdir /opt/webtrees-dist/html "$image" \
+docker run --rm --workdir /opt/webtrees-dist/html "$(<"$id_file")" \
     composer audit --locked --no-scripts --no-plugins --no-interaction

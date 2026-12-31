@@ -230,11 +230,7 @@ Open a PR, close the tracking issue on merge.
     `gh workflow run build.yml --ref main`, and also when you close the PR
     without a merge.
 
-    The build moves the rolling tags before the merge. Do not start a
-    build for another branch or push a release tag from the start of the
-    workflow until the PR is merged. Do not rerun a manifest job of an
-    older run either, because it moves the tags back to its images. Start
-    a new run instead.
+    The build moves the rolling tags before the merge. Do not start a build for another branch or push a release tag from the start of the workflow until the PR is merged. If it happened, run `gh workflow run build.yml --ref main` after the merge. Do not rerun a manifest job of an older run either, because it moves the tags back to its images. Start a new run instead.
 
   * **New minor**: the workflow opens a tracking issue only. Read the PHP
     release notes for ABI changes and check that the extensions are

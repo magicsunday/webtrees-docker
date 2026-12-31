@@ -138,8 +138,9 @@ check "the administrator can be written to" test "$(sql "SELECT setting_name, se
 check "the administrator signs in" signs_in 'Jane Doe' "$secret"
 check "the defaults of the account are set" test "$(sql "SELECT real_name, email FROM wt_user WHERE user_id > 0")" = 'Jane Doe|admin@example.org'
 check "the default user is there" test "$(sql 'SELECT count(*) FROM wt_user WHERE user_id = -1')" = 1
-rules=$(sql 'SELECT count(*) FROM wt_default_resn')
-check "the default privacy rules are there" test "$rules" -gt 0
+default_rules() { sql "SELECT ifnull(xref, ''), tag_type, resn FROM wt_default_resn ORDER BY 1, 2, 3"; }
+rules=$(default_rules)
+check "the default privacy rules are there" test -n "$rules"
 sql 'DELETE FROM wt_default_resn'
 before=$(accounts)
 check "the next start completes" setup "${all[@]}" -- config database admin mail
@@ -198,7 +199,7 @@ sql 'DROP TRIGGER refuse'
 
 # Default rows of an installation that lacks them
 check "the default rows are added" setup -- defaults
-check "all default rules are back" test "$(sql 'SELECT count(*) FROM wt_default_resn')" = "$rules"
+check "all default rules are back" test "$(default_rules)" = "$rules"
 check "no tree means no warning" silent_about SSN
 sql "INSERT INTO wt_gedcom (gedcom_id, gedcom_name, sort_order) VALUES (7, 'tree', 0)"
 check "a tree without rules is no error" setup -- defaults

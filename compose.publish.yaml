@@ -1,4 +1,5 @@
-# Opens a plain HTTP port of the host, for a proxy of your own that does the encryption.
+# Opens a plain HTTP port of the host, for a proxy of your own that does the encryption
+# or for a development setup without HTTPS.
 # Not together with compose.traefik.yaml in an installation, there only Traefik
 # is reachable.
 

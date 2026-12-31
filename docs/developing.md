@@ -35,7 +35,7 @@ of `make` targets drive those containers with host-side coreutils:
 | `docker` | Every CI target and the dev stack itself. |
 | Docker Compose plugin (`docker compose`) | `ci-compose-chains-lockstep` and the dev stack. |
 | `bash` (5.1 or later), `git` | `ci-shellcheck`, `ci-lockstep-tests`, the bundled scripts under `tests/` and `scripts/`. |
-| `cat`, `grep`, `sed`, `find`, `xargs`, `sort`, `comm`, `head`, `tail`, `wc`, `tr`, `printf`, `cp`, `mkdir`, `mktemp`, `tar`, `column` | GNU coreutils as shipped on Linux/macOS/WSL — driven by the same Make recipes, `make help`'s own pipeline, and the bundled shell scripts. |
+| `cat`, `grep`, `sed`, `find`, `xargs`, `sort`, `comm`, `head`, `tail`, `wc`, `tr`, `printf`, `cp`, `mkdir`, `mktemp`, `tar`, `column`, `timeout` | GNU coreutils as shipped on Linux/macOS/WSL — driven by the same Make recipes, `make help`'s own pipeline, and the bundled shell scripts. |
 | `perl` | Lets the stages that run in parallel react to an aborted run. |
 | `awk` | The lockstep checkers that parse workflow / markdown structure (`ci-notify-needs-lockstep`, `ci-cron-poll-perms-lockstep`, and others). POSIX awk; gawk / mawk both work. |
 | `gh` (optional) | Auto-detected by the root Makefile to set `COMPOSER_AUTH`; without it, composer's anonymous rate limit applies. |
@@ -164,10 +164,7 @@ for example because a newer webtrees release already contains the change.
 the manifest no longer accepts. Follow
 [Updating an older instance](#updating-an-older-instance) then.
 
-`make install` replaces `app/composer.json` and `app/patches` with the files of
-`setup/`. Run it for the first installation only. Once you have required a
-module or added an entry of your own, use `make composer-install`, because
-another `make install` drops them from the manifest.
+`make install` replaces `app/composer.json` and `app/patches` with the files of `setup/`. Run it for the first installation only. Once you have required a module or added an entry of your own, use `make composer-install`, because another `make install` drops them from the manifest. See [Requiring a module with Composer](#requiring-a-module-with-composer).
 
 ### Pictures
 
@@ -267,9 +264,7 @@ Composer replaces the webtrees package in
 `app/vendor/fisharebest/webtrees` when its version or its list of patches
 changes, and sometimes without either. These files lie inside the package:
 
-- `data/` with `config.ini.php` and, for SQLite, the database. A
-  `composer require` that installs at once can delete it. The make target
-  below puts it aside while Composer runs.
+- `data/` with `config.ini.php` and, for SQLite, the database. A `composer require` that installs at once can delete it. The make target below puts it aside while Composer runs, so do not open webtrees in the browser during that time, the setup wizard included.
 - The language files. Without them webtrees answers a request in any
   language other than American English with an error.
   `make update-languages` downloads them again.
@@ -297,13 +292,7 @@ If the module needs newer versions of packages that are already
 installed, add `--with-all-dependencies` to the `composer require`
 command. This option can update webtrees itself within its line.
 
-webtrees requires some packages in a version with a security advisory, and
-Composer refuses such a package unless `app/composer.json` lists the
-advisory under `config.policy`. The manifests in `setup/` carry this list.
-`composer audit` reports the packages as ignored, and they stay affected
-until a webtrees release requires a fixed version. If Composer refuses a
-package that webtrees does not hold back, update that package and add no
-exception.
+webtrees can require a package in a version with a security advisory, and Composer refuses such a package unless `app/composer.json` lists the advisory under `config.policy`. The manifests in `setup/` carry such a list. `composer audit` reports these packages as ignored, and they stay affected until a webtrees release requires a fixed version. If Composer refuses a package that webtrees does not hold back, update that package and add no exception.
 
 #### Updating an older instance
 

@@ -175,11 +175,7 @@ ships a machine-readable vulnerability surface:
   to the GitHub job summary, so the bundled-dependency advisory state is
   discoverable without reading raw build logs.
 
-There is **no hard gate** on advisories: the build must faithfully reproduce the
-released webtrees version even when an upstream-pinned dependency carries a CVE,
-so the scan never blocks a build. Images are continuously rebuilt to follow
-upstream releases and base-image / digest movement; consume the attached SBOM
-with your own scanner for the up-to-date advisory state.
+The image build has **no hard gate** on advisories: it must faithfully reproduce the released webtrees version even when an upstream-pinned dependency carries a CVE, so the scan never blocks a build. A scheduled check of the repository does fail on an advisory that the manifests in `setup/` do not list. Images are continuously rebuilt to follow upstream releases and base-image / digest movement; consume the attached SBOM with your own scanner for the up-to-date advisory state.
 
 ## License
 

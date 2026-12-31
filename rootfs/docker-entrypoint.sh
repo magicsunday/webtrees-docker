@@ -121,7 +121,7 @@ setup_php() {
 # The markers live in a volume that www-data can change, so a link there would
 # redirect a read or a write. This stops a link that exists at the check.
 # write_marker never writes through one that appears later.
-# refuse_linked_marker <marker> <what a start does after the link is removed>
+# refuse_linked_marker <marker> <what to do about the link and what follows>
 refuse_linked_marker() {
     [[ -L "$1" ]] || return 0
     log_error "Marker $1 is a symlink. $2"
@@ -315,7 +315,7 @@ prepare_mounts() {
 # recreate doesn't trigger a re-seed against an already-populated volume:
 #
 #   marker absent + tree absent  → seed, then write marker
-#   marker absent + tree present → refuse (pre-existing install, no version info)
+#   marker absent + tree present → warn and leave it (pre-existing install, no version info)
 #   marker present + matches     → verify tree intact, then skip
 #   marker present + mismatch    → log warning (upgrade pending), skip
 #   marker present + tree broken → fail fast (volume needs operator attention)
@@ -348,7 +348,7 @@ setup_webtrees_dist() {
     local front_controller="$app_dir/public/index.php"
 
     refuse_linked_marker "$marker" \
-        "Remove the link and start again. Until then the installed version of webtrees is unknown." || return 1
+        "Remove the link and start again. After that the installed version of webtrees is unknown." || return 1
 
     if [[ -f "$marker" ]]; then
         local installed_version
@@ -476,9 +476,8 @@ setup_webtrees() {
         fi
     fi
 
-    # An empty marker asks for the default rows. An early image left one, and the
-    # restore guide empties it. The line that write_marker leaves in it keeps the
-    # repair to one time.
+    # An empty marker, which an early image left, asks for the default rows. The
+    # line that write_marker leaves in it keeps the repair to one time.
     if [[ -f "$marker" && ! -s "$marker" ]]; then
         if run_webtrees_setup defaults; then
             write_marker "$marker" "" || log_warn "Cannot write marker ${marker}, the next start adds the default rows again"

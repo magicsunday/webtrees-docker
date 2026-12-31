@@ -44,7 +44,7 @@ for volume in "${name}_app" "${name}_database" "${name}_media"; do
     device=$(docker volume inspect --format '{{index .Options "device"}}' "$volume")
     [[ "$device" != "$PWD"/* && "$device" != "$physical"/* ]] || continue
     [[ "$volume" == "${name}_media" ]] || refuse "the volume $volume"
-    # The pictures can lie outside of the folder, in the one that .env names.
+    # The pictures can lie outside of the folder, in the one that MEDIA_DIR names.
     [[ "$device" == "$media" ]] && continue
     # Only the volume of a folder keeps the pictures when it is removed.
     [[ "$device" == /* ]] || refuse "the volume $volume"

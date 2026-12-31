@@ -28,7 +28,7 @@ cat > /stand-in/docker <<'DOCKER'
 # The input belongs to the installer, so a call that reads it breaks the test.
 cat > /dev/null
 echo "$*" >> /tmp/calls
-[[ -z "${COMPOSE_FILE:-}${APP_PORT:-}${MARIADB_HOST:-}${WEBTREES_TAG:-}${SELF_SIGNED_HOST:-}${ENFORCE_HTTPS:-}${NGINX_TRUSTED_PROXIES:-}" || "$1" != compose || "$2" == version ]] \
+[[ -z "${COMPOSE_FILE:-}${APP_PORT:-}${MARIADB_HOST:-}${WEBTREES_TAG:-}${SELF_SIGNED_HOST:-}${ENFORCE_HTTPS:-}${NGINX_TRUSTED_PROXIES:-}${ENVIRONMENT:-}${DEV_DOMAIN:-}" || "$1" != compose || "$2" == version ]] \
     || { echo "made-up other installation" >&2; exit 1; }
 [[ -z "${QUERY_FAILS:-}" || "$*" != "$QUERY_FAILS"* ]] || exit 1
 echo "$* ${WT_ADMIN_USER:-} ${WT_ADMIN_EMAIL:-} ${WT_ADMIN_PASSWORD-unset}" >> /tmp/passed
@@ -69,7 +69,7 @@ run() {
     done
     : > /tmp/calls
     : > /tmp/passed
-    env COMPOSE_FILE=other.yaml APP_PORT=1 MARIADB_HOST=other WEBTREES_TAG=other SELF_SIGNED_HOST=other ENFORCE_HTTPS=other NGINX_TRUSTED_PROXIES=other ${settings[@]+"${settings[@]}"} bash -s -- "$@" < /repo/install > /tmp/out 2>&1
+    env COMPOSE_FILE=other.yaml APP_PORT=1 MARIADB_HOST=other WEBTREES_TAG=other SELF_SIGNED_HOST=other ENFORCE_HTTPS=other NGINX_TRUSTED_PROXIES=other ENVIRONMENT=other DEV_DOMAIN=other ${settings[@]+"${settings[@]}"} bash -s -- "$@" < /repo/install > /tmp/out 2>&1
 }
 refused() { ! run "$@"; }
 says() { grep -qF -- "$1" /tmp/out; }
@@ -282,6 +282,9 @@ folder "COMPOSE_FILE=compose.yaml:compose.mariadb.yaml:compose.override.yaml"
 check "a chain without an access file ends well" run --yes
 check "no half address is shown" bash -c "! grep -qE 'https?://( |$)' /tmp/out"
 check "the missing file is named" says "names no access file"
+folder "COMPOSE_FILE=compose.yaml:compose.mariadb.yaml:compose.traefik.yaml:compose.override.yaml"
+check "a chain for Traefik without a domain ends well" run --yes
+check "the missing domain is named" says "unknown, because .env names no DOMAIN"
 
 # The project takes the name that Docker Compose accepts.
 rm -rf /home/_My.Tree

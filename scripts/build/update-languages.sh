@@ -42,7 +42,8 @@ run_git() {
 download_languages() (
     log_success "Downloading language files"
 
-    checkout=$(mktemp -d)
+    # Absolute, because the clean-up can run from inside the checkout.
+    checkout=$(realpath "$(mktemp -d)")
     trap 'rm -rf -- "${checkout}"' EXIT
 
     run_git clone --quiet --no-checkout --depth=1 --filter=tree:0 \

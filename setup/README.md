@@ -22,7 +22,11 @@ instead of synthesised at build time.
 | `stage-dist.sh` | Turns the finished `composer install` into the code tree of the image. Compiles the translations, moves the bundled modules to `bundled_modules/` and writes the id of the code. | `Dockerfile` (both build stages) |
 | `setup.php` | Sets webtrees up from the environment (configuration, tables, administrator, mail) with classes that both lines have. Tests: `tests/test-setup-php.sh` and `tests/test-start-setup.sh`. | `Dockerfile` (stage `php-base`), `rootfs/docker-entrypoint.sh` |
 | `public/index.php` | Front-controller wrapper that bootstraps autoload and calls the entry point of the installed line. The 2.2.x line goes through `Webtrees::new()->run(PHP_SAPI)`. The 2.1.x line serves web requests only and has no command line. | Copied into the image at `/var/www/html/public/index.php` |
-| `vendor/fisharebest/webtrees/data/config.ini.php` | Empty `config.ini.php` scaffold the entrypoint copies into `data/` for the browser-setup-wizard path. Real values are written at first boot. | `scripts/configuration` (dev bootstrap), entrypoint |
+| `vendor/fisharebest/webtrees/data/config.ini.php` | Empty `config.ini.php` scaffold that the development bootstrap copies into `data/` for an existing database. | `scripts/configuration` (dev bootstrap) |
+
+Composer compares only the description and the file name of each patch, so a changed patch file under the same description is not applied again to an installed `app/`. Give a changed patch a new description.
+
+When a backport is dropped, raise `require["fisharebest/webtrees"]` to the first release that contains the change, so that no older release is installed without it.
 
 ## Manifest selection
 

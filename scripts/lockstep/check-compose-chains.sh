@@ -9,6 +9,10 @@
 source "$(dirname "$0")/../lib/lockstep.sh"
 lockstep_init "$@"
 
+# Settings of the caller, for example a profile or an env file, would decide
+# what Compose accepts.
+unset "${!COMPOSE_@}"
+
 # Compose reads the .env next to the compose files, so the check runs on
 # copies and never sees the .env of the checkout. .env.dist leaves the passwords
 # empty, which the files refuse, so the check supplies them.

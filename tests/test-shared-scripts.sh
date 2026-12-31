@@ -202,9 +202,10 @@ run_test \
 
 # Issue does not exist → gh issue create invoked
 reset_stubs
+# The body arrives on stdin, so the stand-in reads it there to check it.
 # shellcheck disable=SC2016
 stub gh 'if [ "$1" = "issue" ] && [ "$2" = "list" ]; then echo 0; exit 0; fi
-if [ "$1" = "issue" ] && [ "$2" = "create" ]; then cat >/dev/null; echo "https://github.com/test/issue/1"; exit 0; fi'
+if [ "$1" = "issue" ] && [ "$2" = "create" ]; then [ "$(cat)" = body ] || exit 1; echo "https://github.com/test/issue/1"; exit 0; fi'
 run_test \
     "file-bump-issue: new issue → gh issue create called" \
     "TITLE='Test issue' BODY='body' ./scripts/workflow/file-bump-issue.sh" \
@@ -401,6 +402,10 @@ run_test \
     "($batch_run) >/dev/null && printf 'calls:' && $batch_calls" \
     0 "calls:commit|build ref=auto-bump/webtrees-2.2.8|pr create|pr merge|issue create|"
 run_test \
+    "batch-bump-webtrees-versions: the branch is pushed to the address with the token" \
+    "grep -cxF 'git push https://x-access-token:stub@github.com/o/r.git HEAD:refs/heads/auto-bump/webtrees-2.2.8' $batch_dir/gh.log" \
+    0 "1"
+run_test \
     "batch-bump-webtrees-versions: the merge is requested with --auto and --squash" \
     "grep -cF 'gh pr merge --auto --squash ' $batch_dir/gh.log" \
     0 "1"
@@ -487,11 +492,11 @@ payload_dir=$(mktemp -d /tmp/wt-payload.XXXXXX)
 head -c 200000 /dev/zero | tr '\0' 'x' > "$payload_dir/large"
 run_test \
     "auto-bump-lib: a file above the argument limit reaches the commit" \
-    "cd $payload_dir && STUB_STAGED=large STUB_PAYLOAD=$payload_dir/payload.json GITHUB_REPOSITORY=o/r AUTO_BUMP_SIGNOFF=x bash -c 'source $repo_root/scripts/lib/auto-bump-lib.sh; auto_bump_signed_commit b title' >/dev/null && jq -r '.variables.input.fileChanges.additions[0].contents | @base64d | length' $payload_dir/payload.json" \
+    "cd $payload_dir && STUB_STAGED=large STUB_PAYLOAD=$payload_dir/payload.json GH_TOKEN=stub GITHUB_REPOSITORY=o/r AUTO_BUMP_SIGNOFF=x bash -c 'source $repo_root/scripts/lib/auto-bump-lib.sh; auto_bump_signed_commit b title' >/dev/null && jq -r '.variables.input.fileChanges.additions[0].contents | @base64d | length' $payload_dir/payload.json" \
     0 "200000"
 run_test \
     "auto-bump-lib: a staged file that cannot be read → no commit is sent" \
-    "rm -f $payload_dir/payload.json; cd $payload_dir && ! STUB_STAGED=missing STUB_PAYLOAD=$payload_dir/payload.json GITHUB_REPOSITORY=o/r AUTO_BUMP_SIGNOFF=x bash -c 'set -euo pipefail; source $repo_root/scripts/lib/auto-bump-lib.sh; auto_bump_signed_commit b title' >/dev/null 2>&1 && test ! -e $payload_dir/payload.json && echo unsent" \
+    "rm -f $payload_dir/payload.json; cd $payload_dir && ! STUB_STAGED=missing STUB_PAYLOAD=$payload_dir/payload.json GH_TOKEN=stub GITHUB_REPOSITORY=o/r AUTO_BUMP_SIGNOFF=x bash -c 'set -euo pipefail; source $repo_root/scripts/lib/auto-bump-lib.sh; auto_bump_signed_commit b title' >/dev/null 2>&1 && test ! -e $payload_dir/payload.json && echo unsent" \
     0 "unsent"
 rm -rf "$payload_dir"
 
@@ -546,6 +551,10 @@ run_test \
     "batch-bump-webtrees-versions: failed gh pr create → deletes the branch" \
     "$batch_calls" \
     0 "git push --delete auto-bump/webtrees-2.2.8|"
+run_test \
+    "batch-bump-webtrees-versions: failed gh pr create → the delete goes to the address with the token" \
+    "grep -cxF 'git push https://x-access-token:stub@github.com/o/r.git --delete auto-bump/webtrees-2.2.8' $batch_dir/gh.log" \
+    0 "1"
 
 batch_setup
 run_test \
@@ -618,6 +627,16 @@ mkdir "$stub_dir/finished"
 run_test \
     "run-parallel: a finished run leaves no logs behind" \
     "TMPDIR=$stub_dir/finished ./tests/lib/run-parallel.sh 'echo one' && rmdir $stub_dir/finished" 0
+# The signal arrives while the log directory is made.
+mkdir "$stub_dir/early" "$stub_dir/early-mktemp"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\ndirectory=$(%s "$@")\nkill -TERM "$PPID"\necho "$directory"\n' "$(command -v mktemp)" \
+    >"$stub_dir/early-mktemp/mktemp"
+chmod +x "$stub_dir/early-mktemp/mktemp"
+run_test \
+    "run-parallel: a signal right after mktemp leaves no logs behind" \
+    "PATH=\"$stub_dir/early-mktemp:\$PATH\" TMPDIR=$stub_dir/early ./tests/lib/run-parallel.sh 'echo one'; test \$? -eq 143 && rmdir $stub_dir/early" \
+    0
 # The first command ends last, so the order of the arguments differs from the
 # order in which the commands end.
 run_test \
@@ -1694,6 +1713,8 @@ run_test \
 # the script has to find out first.
 seed_locked_install() {
     seed_install_data
+    rm -rf "$install_sandbox/app/patches" "$install_sandbox/app/public/index.php" "$install_sandbox/probe"
+    mkdir "$install_sandbox/probe"
     echo "new manifest" > "$install_sandbox/setup/composer-core-2.2.json"
     echo "old manifest" > "$install_sandbox/app/composer.json"
     echo "old lock" > "$install_sandbox/app/composer.lock"
@@ -1711,6 +1732,16 @@ run_test \
     "install-application.sh: Composer checks the lock file against the new manifest" \
     "seed_locked_install && cd '$install_sandbox' && COMPOSER_LOCK_RC=4 ./scripts/build/install-application.sh 2>&1 | tr '\n' ' '" \
     1 "composer checked new manifest old lock"
+seed_locked_install
+run_test \
+    "install-application.sh: the refusal says what was left alone" \
+    "cd '$install_sandbox' && COMPOSER_LOCK_RC=4 ./scripts/build/install-application.sh" \
+    1 "The manifest and the packages were not changed."
+seed_locked_install
+run_test \
+    "install-application.sh: a refused lock file leaves no patches, front controller or temporary directory" \
+    "cd '$install_sandbox' && ! TMPDIR=\"\$PWD/probe\" COMPOSER_LOCK_RC=4 ./scripts/build/install-application.sh && test ! -e app/patches && test ! -e app/public/index.php && test -z \"\$(ls -A probe)\"" \
+    0
 run_test \
     "install-application.sh: a lock file that fits the new manifest is installed" \
     "seed_locked_install && cd '$install_sandbox' && COMPOSER_LOG=composer.log ./scripts/build/install-application.sh && test \"\$(cat app/composer.json)\" = 'new manifest' && grep -qxF 'install -d $install_sandbox/app --no-ansi --no-interaction' composer.log" \
@@ -1753,6 +1784,18 @@ run_test \
     "seed_install_data && cd '$install_sandbox' && ln -s /nonexistent/index.php $install_data/index.php; status=0; APP_DIR=\"\$PWD/app\" COMPOSER_SHIPS=index.php ./scripts/build/composer-install.sh || status=\$?; test \$status -ne 0 && test -f app/webtrees-data.kept/media/kept" \
     0
 
+# A copy that breaks off leaves a part of the file behind. Only the copy into the
+# parked directory fails, as this stand-in writes it.
+mkdir "$stub_dir/broken-copy"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\ncase "$2" in */webtrees-data.kept/) printf part >"$2${1##*/}"; exit 1 ;; esac\nexec %s "$@"\n' \
+    "$(command -v cp)" >"$stub_dir/broken-copy/cp"
+chmod +x "$stub_dir/broken-copy/cp"
+run_test \
+    "composer-install.sh: a copy that breaks off leaves no part of the file" \
+    "seed_install_data && cd '$install_sandbox' && status=0; PATH=\"$stub_dir/broken-copy:\$PATH\" APP_DIR=\"\$PWD/app\" COMPOSER_SHIPS=index.php ./scripts/build/composer-install.sh || status=\$?; test \$status -ne 0 && test -d app/webtrees-data.kept && test ! -e app/webtrees-data.kept/index.php" \
+    0
+
 # This directory is the whole search path, so the program patch is missing.
 mkdir -p "$stub_dir/without-patch"
 ln -s "$(command -v bash)" "$stub_dir/composer" "$stub_dir/without-patch/"
@@ -1784,8 +1827,10 @@ stub timeout "shift; exec '$real_timeout' 1 \"\$@\""
 stub setfacl ''
 # shellcheck disable=SC2016  # expansions belong to the generated git stub
 stub git '[ "$1" != "${GIT_HANGS:-}" ] || exec sleep 20
+[ "$1" != "${GIT_FAILS:-}" ] || exit 1
 [ "$1" != clone ] || mkdir -p "${@: -1}/resources/lang/de"
-[ "$1" != checkout ] || touch resources/lang/de/messages.po'
+[ "$1" != sparse-checkout ] || [ "$*" != "sparse-checkout set --no-cone /resources/lang" ] || touch sparse
+[ "$1" != checkout ] || [ ! -f sparse ] || touch resources/lang/de/messages.po'
 mkdir "$install_sandbox/tmp" "$install_sandbox/webtrees-languages"
 touch "$install_sandbox/webtrees-languages/kept"
 languages_run="rm -rf '$install_sandbox/$install_data/../resources' && cd '$install_sandbox' && TMPDIR=\"\$PWD/tmp\" APP_DIR=./app LOCAL_GROUP_NAME=staff"
@@ -1797,6 +1842,23 @@ run_test \
     0
 run_test \
     "update-languages.sh: a directory webtrees-languages stays, the checkout goes" \
+    "$languages_left" \
+    0
+run_test \
+    "update-languages.sh: a failed git sparse-checkout ends the run" \
+    "$languages_run GIT_FAILS=sparse-checkout ./scripts/build/update-languages.sh" \
+    1
+run_test \
+    "update-languages.sh: a failed git sparse-checkout leaves no checkout behind" \
+    "$languages_left" \
+    0
+# The run fails inside the checkout, from where a relative path does not lead to it.
+run_test \
+    "update-languages.sh: a failed run with a relative TMPDIR ends" \
+    "$languages_run TMPDIR=./tmp GIT_HANGS=checkout ./scripts/build/update-languages.sh" \
+    1 "git checkout failed or took longer than"
+run_test \
+    "update-languages.sh: a relative TMPDIR keeps no checkout" \
     "$languages_left" \
     0
 for git_step in clone checkout; do
@@ -1873,8 +1935,15 @@ reset_stubs
 audit_log="$stub_dir/audit.log"
 php_digest=$(sed -n 's/^8\.5=//p' dev/php_digests.lock)
 
-# Records every call of docker. AUDIT_FAIL names the docker command that fails.
-stub docker "printf '%s\n' \"\$*\" >> '$audit_log'; [ \"\$1\" != \"\${AUDIT_FAIL:-}\" ]"
+# Records every call of docker. AUDIT_FAIL names the docker command that fails. A
+# build writes the id of its image into the file that --iidfile names.
+stub docker "printf '%s\n' \"\$*\" >> '$audit_log'
+previous=
+for argument; do
+    [ \"\$previous\" != --iidfile ] || echo sha256:built >\"\$argument\"
+    previous=\$argument
+done
+[ \"\$1\" != \"\${AUDIT_FAIL:-}\" ]"
 
 run_test "audit: accepts a cell without an open advisory" \
     "./scripts/workflow/audit-bundled-packages.sh core 2.2.6 8.5" \
@@ -1883,7 +1952,7 @@ run_test "audit: builds the core stage for the exact releases of the cell" \
     "grep '^build ' '$audit_log' | grep -- '--target webtrees-build ' | grep -- '--build-arg PHP_VERSION=8.5 ' | grep -- '--build-arg WEBTREES_VERSION=2.2.6 '" \
     0 "PHP_DIGEST_REF=@$php_digest "
 run_test "audit: audits the lock file of the image that it built" \
-    "tag=\$(sed -nE 's/^build .*--tag ([^ ]+).*/\\1/p' '$audit_log'); grep '^run ' '$audit_log' | grep -- '--workdir /opt/webtrees-dist/html ' | grep -F -- \"\$tag composer audit --locked\"" \
+    "grep '^run ' '$audit_log' | grep -- '--workdir /opt/webtrees-dist/html ' | grep -F -- ' sha256:built composer audit --locked'" \
     0
 
 : > "$audit_log"

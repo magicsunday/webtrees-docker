@@ -24,9 +24,8 @@ env=scripts/lib/images.env
 # same `NAME=value` shape for sort+diff. The Make form uses ` := `
 # with mandatory single space; the env form uses `=` with no
 # surrounding whitespace. Both sides strip surrounding quotes.
-# A pin in any other form stays in the list as written, so that it fails
-# one of the checks below instead of passing unseen.
-# Also an exported or indented line, so that it shows up as a line of its own.
+# A line that starts with CI_IMAGE_, also exported or indented, stays in the list
+# when it has another form, so that it fails one of the checks below.
 pin_line='^[[:space:]]*(export[[:space:]]+)?CI_IMAGE_'
 
 mk_pairs=$(grep -E "$pin_line" "$mk" \
