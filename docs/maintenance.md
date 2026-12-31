@@ -214,14 +214,6 @@ make ci-pytest ci-lockstep-tests
 
 Open a PR, close the tracking issue on merge.
 
-## Bumping the Caddy pin
-
-`compose.https.yaml` names the Caddy image with its minor, for example `caddy:2.11-alpine`, so patch releases of the minor arrive with the next pull. No workflow polls for a new minor, so the bump is a manual PR:
-
-1. Read the [release notes](https://github.com/caddyserver/caddy/releases) and change the tag in `compose.https.yaml`.
-2. Run `make ci-test`.
-3. After `build.yml` has published the images, an installation gets the new tag with `./webtrees update`.
-
 ## Bumping a PHP minor
 
 `check-php.yml` distinguishes two cases:
