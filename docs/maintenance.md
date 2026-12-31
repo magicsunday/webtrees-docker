@@ -311,8 +311,6 @@ bump is a manual PR:
 
    `git status` only runs when the pipeline succeeded. No bundle may
    change, and in the catalogs no more than the source references.
-
-   The chart library `magicsunday/webtrees-chart-lib` is built in the buildbox. Run `npm ci` and `npm run ci:test` in a fresh clone of it inside the buildbox of step 2.
 4. After the merge, start `gh workflow run build.yml --ref main`. It
    publishes all images, among them the tags of the new Node major. The
    tags of the previous major stay on their last build.
