@@ -9,8 +9,7 @@
 #   ./scripts/bump/bump-mariadb.sh <new-minor>
 #   e.g. ./scripts/bump/bump-mariadb.sh 11.9
 #
-# Bumps the mariadb pin across the sed'd compose sites (standalone + traefik
-# templates and the compose files of the repository).
+# Bumps the mariadb pin in the compose files of the repository and their mirrors.
 
 set -euo pipefail
 

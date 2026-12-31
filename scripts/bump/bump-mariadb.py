@@ -7,7 +7,7 @@ driven MariaDB minor bump). The lockstep test
 a future site is added but this script is not updated.
 
 Behaviour:
-  1. Read the canonical (standalone template) to learn the current pin.
+  1. Read compose.mariadb.yaml to learn the current pin.
   2. Refuse if the new minor equals the current minor.
   3. sed-replace every `mariadb:<OLD>` literal in the mirror sites
      enforced by `test_mariadb_pin_lockstep._PIN_SITES`.

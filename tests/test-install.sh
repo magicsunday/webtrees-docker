@@ -216,7 +216,7 @@ done
 folder
 check "the domain can be an option" run --domain tree.example.org --yes
 check "it is written down" test "$(value DOMAIN)" = tree.example.org
-check "it takes the proxy of its own" grep -q "^COMPOSE_FILE=.*compose.https.yaml" .env
+check "it takes the file for a public site" grep -q "^COMPOSE_FILE=.*compose.https.yaml" .env
 folder
 check "an address in place of a domain is taken apart" run --domain https://tree.example.org/ --yes
 check "only the name is written" test "$(value DOMAIN)" = tree.example.org
@@ -267,7 +267,7 @@ check "another domain ends well" run --domain tree.example.org --yes
 check "it counts" test "$(value DOMAIN)" = tree.example.org
 check "it is the address" says "https://tree.example.org"
 folder "COMPOSE_FILE=compose.yaml:compose.mariadb.yaml:compose.https.yaml" DOMAIN=tree.example.org
-check "a prepared chain with Caddy ends well" run --yes
+check "a prepared chain for a public site ends well" run --yes
 check "it stays" test "$(value COMPOSE_FILE)" = compose.yaml:compose.mariadb.yaml:compose.https.yaml
 check "its ports are checked" called "-p 443:80"
 folder "COMPOSE_FILE=compose.yaml:compose.mariadb.yaml:compose.traefik.yaml" DOMAIN=tree.example.org
@@ -436,7 +436,7 @@ check "--yes asks nothing" answers '' --yes
 check "no question is shown" bash -c "! grep -q 'Where should' /tmp/out"
 check "the way to the internet ends well" answers '2\ntree.example.org\neva\neva@example.org\n'
 check "the domain is asked for and written" grep -qx "DOMAIN=tree.example.org" /tree/.env
-check "with its own proxy" grep -q "^COMPOSE_FILE=.*compose.https.yaml" /tree/.env
+check "with the file for a public site" grep -q "^COMPOSE_FILE=.*compose.https.yaml" /tree/.env
 refused_answers() { ! answers "$@"; }
 check "no domain is refused" refused_answers "2\\n\\n"
 check "it writes nothing then" test -z "$(ls -A /tree)"

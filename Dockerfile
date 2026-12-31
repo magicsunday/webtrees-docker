@@ -674,7 +674,7 @@ RUN mkdir -p /etc/nginx/conf.d/custom
 RUN apk add --no-cache openssl
 
 # The ACME module of the base image, which /docker-entrypoint.d/41-acme.sh configures.
-# nginx takes a module only from the top of its main file.
+# load_module belongs to the main context, which the files in conf.d are not part of.
 RUN sed -i '1i load_module modules/ngx_http_acme_module.so;' /etc/nginx/nginx.conf
 
 # Validate config at build time so syntax errors fail the build.
