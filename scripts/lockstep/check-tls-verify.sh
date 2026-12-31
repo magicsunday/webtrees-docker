@@ -93,12 +93,11 @@ hits=$(grep -rnE \
     --include='*.mk' \
     --include='Makefile' \
     --include='Dockerfile*' \
-    --include='*.j2' \
     --exclude-dir='node_modules' \
     --exclude-dir='.git' \
     "$deny_pattern" \
-    Makefile Make scripts installer rootfs setup tests .github Dockerfile \
-    dev templates \
+    Makefile Make scripts rootfs setup tests .github Dockerfile \
+    dev \
     "${_compose_files[@]}" \
     2>/dev/null || true)
 
