@@ -10,22 +10,32 @@
 #       future "cleanup" cannot silently re-open the LAN bypass.
 #   (c) The values of ENFORCE_HTTPS that switch the redirect on and off.
 #   (d) The certificate and port 443 that SELF_SIGNED_HOST adds.
+#   (e) The public certificate that ACME_DOMAIN makes nginx get, from a test
+#       authority.
 #
 # Usage:
 #   ./tests/test-nginx-config.sh
-#   TEST_NGINX_IMAGE=ghcr.io/magicsunday/webtrees-nginx:1.30-r2 ./tests/test-nginx-config.sh
+#   TEST_NGINX_IMAGE=ghcr.io/magicsunday/webtrees-nginx:1.30-r3 ./tests/test-nginx-config.sh
 
 set -o errexit -o nounset -o pipefail
 
-NGINX_IMAGE="${TEST_NGINX_IMAGE:-ghcr.io/magicsunday/webtrees-nginx:1.30-r2}"
+NGINX_IMAGE="${TEST_NGINX_IMAGE:-ghcr.io/magicsunday/webtrees-nginx:1.30-r3}"
 ROOTFS_NGINX="$(cd "$(dirname "$0")/.." && pwd)/rootfs/etc/nginx"
 
 pass=0
 fail=0
 results=()
 
+PEBBLE_IMAGE="ghcr.io/letsencrypt/pebble:2.10.3"
+
 cleanup_dir=""
+acme_name=""
 cleanup() {
+    if [[ -n "$acme_name" ]]; then
+        docker rm -f "$acme_name-ca" "$acme_name-web" >/dev/null 2>&1 || true
+        docker network rm "$acme_name" >/dev/null 2>&1 || true
+        docker volume rm "$acme_name" >/dev/null 2>&1 || true
+    fi
     [[ -n "$cleanup_dir" ]] && rm -rf "$cleanup_dir"
 }
 trap cleanup EXIT
@@ -408,6 +418,96 @@ test_self_signed() {
     docker volume rm "$volume" >/dev/null
 }
 
+# Runs a container of the image that gets the certificate of tree.acme.test.
+start_acme() {
+    docker run -d --name "$acme_name-web" --network "$acme_name" --network-alias tree.acme.test \
+        --add-host=phpfpm:127.0.0.1 \
+        -e ENFORCE_HTTPS=TRUE \
+        -e ACME_DOMAIN=tree.acme.test \
+        -e ACME_DIRECTORY=https://pebble:14000/dir \
+        -v "$cleanup_dir/ca.pem:/etc/ssl/certs/ca-certificates.crt:ro" \
+        -v "$acme_name:/var/lib/nginx-acme" \
+        -v "$ROOTFS_NGINX/templates:/etc/nginx/templates:ro" \
+        "$NGINX_IMAGE" >/dev/null
+    for _ in {1..40}; do
+        ! docker exec "$acme_name-web" curl -s -o /dev/null http://127.0.0.1/ || break
+        sleep 0.5
+    done
+}
+
+# The status of a request for the domain that accepts the given root only.
+ask_acme() {
+    docker exec "$acme_name-web" curl -s --cacert "$1" -o /dev/null -w '%{http_code}' \
+        https://tree.acme.test/ 2>/dev/null || true
+}
+
+test_acme() {
+    local ca source status output
+    acme_name=wt-acme-test-$$
+    docker network create --internal "$acme_name" >/dev/null
+
+    # The test authority signs its own address with a root that nginx has to trust.
+    source=$(docker create "$PEBBLE_IMAGE")
+    docker cp "$source:/test/certs/pebble.minica.pem" "$cleanup_dir/ca.pem"
+    docker rm "$source" >/dev/null
+    cat >"$cleanup_dir/pebble.json" <<'EOF_PEBBLE'
+{
+    "pebble": {
+        "listenAddress": "0.0.0.0:14000",
+        "managementListenAddress": "0.0.0.0:15000",
+        "certificate": "test/certs/localhost/cert.pem",
+        "privateKey": "test/certs/localhost/key.pem",
+        "httpPort": 80,
+        "tlsPort": 443
+    }
+}
+EOF_PEBBLE
+    chmod 644 "$cleanup_dir/ca.pem" "$cleanup_dir/pebble.json"
+    ca="$acme_name-ca"
+    docker run -d --name "$ca" --network "$acme_name" --network-alias pebble \
+        -e PEBBLE_VA_NOSLEEP=1 -v "$cleanup_dir/pebble.json:/test/config/pebble-config.json:ro" \
+        "$PEBBLE_IMAGE" >/dev/null
+
+    start_acme
+    # The root that signs the certificates, new with every start of the authority.
+    for _ in {1..40}; do
+        ! docker exec "$acme_name-web" curl -sf --cacert /etc/ssl/certs/ca-certificates.crt \
+            -o /tmp/root.pem https://pebble:15000/roots/0 || break
+        sleep 0.5
+    done
+    status=
+    for _ in {1..120}; do
+        status=$(ask_acme /tmp/root.pem)
+        [[ "$status" == 000 || -z "$status" ]] || break
+        sleep 0.5
+    done
+    expect "ACME: https answers with a certificate for the domain" 404 "$status"
+    expect "ACME: a plain request is sent to https" "301 https://tree.acme.test/a?b=1" \
+        "$(docker exec "$acme_name-web" curl -s -o /dev/null -w '%{http_code} %{redirect_url}' 'http://tree.acme.test/a?b=1' || true)"
+    expect "ACME: the connection offers HTTP/2" 2 \
+        "$(docker exec "$acme_name-web" curl -s --cacert /tmp/root.pem -o /dev/null -w '%{http_version}' https://tree.acme.test/ || true)"
+    expect "ACME: only the owner reads the keys" "600 600" \
+        "$(docker exec "$acme_name-web" sh -c 'stat -c %a /var/lib/nginx-acme/*.key' | tr '\n' ' ' || true)"
+
+    # A new container without the authority serves what the volume holds.
+    docker cp "$acme_name-web:/tmp/root.pem" "$cleanup_dir/root.pem"
+    docker rm -f "$acme_name-web" "$ca" >/dev/null
+    start_acme
+    docker cp "$cleanup_dir/root.pem" "$acme_name-web:/tmp/root.pem"
+    expect "ACME: a new container keeps the certificate" 404 "$(ask_acme /tmp/root.pem)"
+    docker rm -f "$acme_name-web" >/dev/null
+
+    status=0
+    output=$(docker run --rm --network none --add-host=phpfpm:127.0.0.1 -e 'ACME_DOMAIN=a;b' \
+        -v "$ROOTFS_NGINX/templates:/etc/nginx/templates:ro" "$NGINX_IMAGE" nginx -t 2>&1) || status=$?
+    expect "ACME: a domain that is no name is named" "DOMAIN takes" "$output"
+    expect "ACME: and it stops the start" "status 1" "status $status"
+
+    docker network rm "$acme_name" >/dev/null
+    docker volume rm "$acme_name" >/dev/null
+    acme_name=""
+}
+
 main() {
     if ! docker image inspect "$NGINX_IMAGE" >/dev/null 2>&1; then
         printf "Image %s not found locally — build it first (make build).\n" "$NGINX_IMAGE" >&2
@@ -425,6 +525,7 @@ main() {
     test_enforce_https_values
     test_visitor_address
     test_self_signed
+    test_acme
 
     for line in "${results[@]}"; do
         printf "%s\n" "$line"

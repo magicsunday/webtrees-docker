@@ -88,7 +88,7 @@ installation() {
     check "$name: code, data and modules are mounts of their own" '
         [.services.phpfpm.volumes[].target] | contains(["/var/www/html", "/var/www/data", "/var/www/modules"])'
     check "$name: nginx sees the code only, and only reads it" '
-        [.services.nginx.volumes[] | select(.target != "/etc/nginx/tls")]
+        [.services.nginx.volumes[] | select(.target != "/etc/nginx/tls" and .target != "/var/lib/nginx-acme")]
         | length == 1 and .[0].target == "/var/www/html" and .[0].read_only'
     check "$name: the code follows the image" '.services.phpfpm.environment.WEBTREES_AUTO_SEED == "true"'
     check "$name: only nginx knows the HTTPS switch" '.services.phpfpm.environment | has("ENFORCE_HTTPS") | not'
@@ -175,21 +175,28 @@ else
 fi
 
 if merged=$(merge compose.yaml:compose.sqlite.yaml:compose.https.yaml "${domain[@]}"); then
-    check "own domain: the proxy has http and https, nginx no port" '
-        ([.services.https.ports[] | "\(.published)/\(.protocol)"] | sort) == ["443/tcp", "443/udp", "80/tcp"]
-        and (.services.nginx | has("ports") | not)'
-    check "own domain: the proxy serves the domain from nginx" \
-        '.services.https.command == ["caddy", "reverse-proxy", "--from", "tree.example.org", "--to", "nginx:80"]'
-    check "own domain: the certificates stay in a volume, the proxy comes back after a reboot" '
-        .services.https | .restart == "unless-stopped"
-        and (.volumes[] | select(.target == "/data") | .source == "caddy")'
-    check "own domain: nginx enforces https and trusts the networks of Docker" '
-        .services.nginx.environment | .ENFORCE_HTTPS == "TRUE" and .NGINX_TRUSTED_PROXIES == "192.168.0.0/16"'
+    check "own domain: nginx has http and https, and nothing else runs in front" '
+        ([.services.nginx.ports[] | "\(.published):\(.target)/\(.protocol)"] | sort) == ["443:443/tcp", "80:80/tcp"]
+        and (.services | has("https") | not)'
+    check "own domain: nginx gets the certificate of the domain from the default authority" '
+        .services.nginx.environment | .ACME_DOMAIN == "tree.example.org" and .ACME_DIRECTORY == ""'
+    check "own domain: the certificates stay in a volume, nginx comes back after a reboot" '
+        .services.nginx | .restart == "unless-stopped"
+        and (.volumes[] | select(.target == "/var/lib/nginx-acme") | .type == "volume" and .source == "acme")'
+    check "own domain: nginx enforces https and trusts no further network" '
+        .services.nginx.environment | .ENFORCE_HTTPS == "TRUE" and .NGINX_TRUSTED_PROXIES == ""'
     check "own domain: links in mails use the domain" \
         '.services.phpfpm.environment.WEBTREES_BASE_URL == "https://tree.example.org"'
     run_checks
 else
     fail "own domain: Compose accepts the files"
+fi
+
+if merged=$(merge compose.yaml:compose.sqlite.yaml:compose.https.yaml "${domain[@]}" ENFORCE_HTTPS=FALSE); then
+    check "own domain: .env cannot switch https off" '.services.nginx.environment.ENFORCE_HTTPS == "TRUE"'
+    run_checks
+else
+    fail "own domain: Compose accepts a line that switches https off"
 fi
 
 if merged=$(merge compose.yaml:compose.sqlite.yaml:compose.publish.yaml APP_PORT=8080 \

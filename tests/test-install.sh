@@ -28,7 +28,7 @@ cat > /stand-in/docker <<'DOCKER'
 # The input belongs to the installer, so a call that reads it breaks the test.
 cat > /dev/null
 echo "$*" >> /tmp/calls
-[[ -z "${COMPOSE_FILE:-}${APP_PORT:-}${MARIADB_HOST:-}${WEBTREES_TAG:-}${SELF_SIGNED_HOST:-}${ENFORCE_HTTPS:-}${NGINX_TRUSTED_PROXIES:-}${ENVIRONMENT:-}${DEV_DOMAIN:-}" || "$1" != compose || "$2" == version ]] \
+[[ -z "${COMPOSE_FILE:-}${APP_PORT:-}${MARIADB_HOST:-}${WEBTREES_TAG:-}${SELF_SIGNED_HOST:-}${ENFORCE_HTTPS:-}${NGINX_TRUSTED_PROXIES:-}${ACME_DIRECTORY:-}${ENVIRONMENT:-}${DEV_DOMAIN:-}" || "$1" != compose || "$2" == version ]] \
     || { echo "made-up other installation" >&2; exit 1; }
 [[ -z "${QUERY_FAILS:-}" || "$*" != "$QUERY_FAILS"* ]] || exit 1
 echo "$* ${WT_ADMIN_USER:-} ${WT_ADMIN_EMAIL:-} ${WT_ADMIN_PASSWORD-unset}" >> /tmp/passed
@@ -69,7 +69,7 @@ run() {
     done
     : > /tmp/calls
     : > /tmp/passed
-    env COMPOSE_FILE=other.yaml APP_PORT=1 MARIADB_HOST=other WEBTREES_TAG=other SELF_SIGNED_HOST=other ENFORCE_HTTPS=other NGINX_TRUSTED_PROXIES=other ENVIRONMENT=other DEV_DOMAIN=other ${settings[@]+"${settings[@]}"} bash -s -- "$@" < /repo/install > /tmp/out 2>&1
+    env COMPOSE_FILE=other.yaml APP_PORT=1 MARIADB_HOST=other WEBTREES_TAG=other SELF_SIGNED_HOST=other ENFORCE_HTTPS=other NGINX_TRUSTED_PROXIES=other ACME_DIRECTORY=other ENVIRONMENT=other DEV_DOMAIN=other ${settings[@]+"${settings[@]}"} bash -s -- "$@" < /repo/install > /tmp/out 2>&1
 }
 refused() { ! run "$@"; }
 says() { grep -qF -- "$1" /tmp/out; }
@@ -205,7 +205,7 @@ check "http and https are checked" called "-p 80:80"
 check "and https" called "-p 443:80"
 check "no port is written down" test -z "$(value APP_PORT)"
 check "no own certificate is asked for" test -z "$(value SELF_SIGNED_HOST)"
-check "the user is told what the certificate needs" says "docker compose logs https"
+check "the user is told what the certificate needs" says "docker compose logs nginx"
 chain "a domain in quotes" compose.mariadb.yaml:compose.https.yaml 'DOMAIN="tree.example.org" # mine'
 check "the address has no quotes" says "https://tree.example.org"
 for setting in TRAEFIK_NETWORK=proxy TRAEFIK_CERTRESOLVER=made-up; do

@@ -23,7 +23,7 @@ echo 'TRAEFIK_CERTRESOLVER=letsencrypt' >> .env
 curl -fsSL https://raw.githubusercontent.com/magicsunday/webtrees-docker/main/install | bash
 ```
 
-Without the line `TRAEFIK_CERTRESOLVER` Traefik takes a certificate from its files, or shows its own one, of which browsers warn. Then `.env` needs a line `TRAEFIK_NETWORK=traefik` with the name of the network, because `DOMAIN` alone selects the proxy that comes along. The router of webtrees does not take a default resolver that your Traefik sets on the entry point.
+Without the line `TRAEFIK_CERTRESOLVER` Traefik takes a certificate from its files, or shows its own one, of which browsers warn. Then `.env` needs a line `TRAEFIK_NETWORK=traefik` with the name of the network, because `DOMAIN` alone selects `compose.https.yaml`, where nginx of webtrees serves the domain itself. The router of webtrees does not take a default resolver that your Traefik sets on the entry point.
 
 If the network of your Traefik has another name, add it before:
 
@@ -31,7 +31,7 @@ If the network of your Traefik has another name, add it before:
 TRAEFIK_NETWORK=proxy
 ```
 
-With `TRAEFIK_CERTRESOLVER` or `TRAEFIK_NETWORK` the installer takes `compose.traefik.yaml`. A line `DOMAIN` alone selects the proxy that comes along, see [`https-certs.md`](https-certs.md#own-domain). webtrees opens no port of its own. It answers at the `websecure` entry point of Traefik, so `http` leads to `https` only when your Traefik redirects it.
+With `TRAEFIK_CERTRESOLVER` or `TRAEFIK_NETWORK` the installer takes `compose.traefik.yaml`. A line `DOMAIN` alone selects `compose.https.yaml`, see [`https-certs.md`](https-certs.md#own-domain). webtrees opens no port of its own. It answers at the `websecure` entry point of Traefik, so `http` leads to `https` only when your Traefik redirects it.
 
 ## An installation that has a port already
 

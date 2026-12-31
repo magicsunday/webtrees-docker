@@ -411,7 +411,7 @@ main() {
     address=${HOST_LAN_IP-$(lan_address)}
     # Docker Compose would take a value of the shell in place of the line in .env.
     unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES APP_PORT DOMAIN SQLITE_DBNAME \
-        SELF_SIGNED_HOST ENFORCE_HTTPS NGINX_TRUSTED_PROXIES ENVIRONMENT DEV_DOMAIN \
+        SELF_SIGNED_HOST ENFORCE_HTTPS NGINX_TRUSTED_PROXIES ACME_DIRECTORY ENVIRONMENT DEV_DOMAIN \
         "${!LOCAL_@}" "${!MARIADB_@}" "${!TRAEFIK_@}" "${!WEBTREES_@}"
 
     if [[ -z "$installed" ]]; then
@@ -483,7 +483,7 @@ QUESTION
     [[ -n "$domain" || -n "$address" ]] || say "           From another device use the address of this computer in place of localhost."
     case "$access" in
         selfsigned) say "           The browser warns once, because webtrees made the certificate itself. Confirm the exception." ;;
-        https) say "           The certificate needs the DNS entry of $domain to point here and ports 80 and 443 to be open. See: docker compose logs https" ;;
+        https) say "           The certificate needs the DNS entry of $domain to point here and ports 80 and 443 to be open. See: docker compose logs nginx" ;;
     esac
     [[ -z "$account" ]] || say "$account"
     say "Folder:    $PWD"

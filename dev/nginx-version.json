@@ -1,5 +1,5 @@
 {
     "nginx_base": "1.30",
-    "config_revision": 2,
-    "tag": "1.30-r2"
+    "config_revision": 3,
+    "tag": "1.30-r3"
 }

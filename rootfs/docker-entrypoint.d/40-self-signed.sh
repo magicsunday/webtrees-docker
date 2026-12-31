@@ -3,7 +3,7 @@
 # the site, for a home network where no public certificate exists.
 #
 # Key and certificate stay in /etc/nginx/tls, which is a volume, so that a browser keeps
-# its exception. Without the variable nginx does not listen on 443.
+# its exception. Without the variable this script adds no listener on 443.
 
 set -eu
 
