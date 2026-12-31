@@ -91,7 +91,7 @@ in the commit message if it is non-obvious.
 - Interpolation: `${{ ... }}` expressions go through an `env:` step
   scope, never directly into a `run: |` scalar. Direct interpolation
   is a shell-injection vector when the value is user-controlled.
-- Lockstep contracts: every drift-prone literal (alpine pin, port
+- Lockstep contracts: every drift-prone literal (port
   default, badge URL, image digest) gets a `ci-*-lockstep` Make target
   and a failure-path test in `tests/lockstep/` that injects the
   violation.
@@ -186,6 +186,6 @@ the latest patch diff.
 - [`README.md`](README.md) — self-host install instructions.
 - [`docs/developing.md`](docs/developing.md) — maintainer workflows.
 - [`docs/env-vars.md`](docs/env-vars.md) — every environment variable
-  the wizard and runtime consume.
+  the installer and runtime consume.
 - [`docs/https-certs.md`](docs/https-certs.md) — TLS / cert
   troubleshooting (including the `ci-tls-verify-lockstep` scope note).

@@ -10,7 +10,7 @@ lockstep_init "$@"
 missing=""
 # check_sites <name in install> <file>...
 check_sites() {
-    local port file
+    local port file content
     port=$(sed -nE "s/^readonly $1=([0-9]+)$/\1/p" install)
     [ -n "$port" ] || {
         echo "::error::Could not read $1 from install" >&2
@@ -19,7 +19,10 @@ check_sites() {
     echo "  canonical $1: $port"
     shift
     for file in "$@"; do
-        grep -qFw "$port" "$file" 2>/dev/null \
+        content=$(cat "$file" 2>/dev/null) || content=""
+        # In a compose file only a setting counts, not a comment about it.
+        [[ "$file" != *.yaml ]] || content=$(sed -E 's/(^|[[:space:]])#.*//' <<<"$content")
+        grep -qFw "$port" <<<"$content" \
             || missing="$missing $file($port)"
     done
 }

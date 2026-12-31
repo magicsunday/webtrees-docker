@@ -266,7 +266,7 @@ refused "an external database without a host is refused" "Set MARIADB_HOST in .e
 refused "an external database without a password is refused" "Set MARIADB_PASSWORD in .env" \
     compose.yaml:compose.external-db.yaml MARIADB_HOST=192.0.2.7
 
-# The wizard writes external last, a .env can have development last as well.
+# A .env can name external last, and development last as well.
 development=(PHP_VERSION=8.5 WEBTREES_VERSION=2.2.7 WEBTREES_NGINX_VERSION=1.30-r1
     DOCKER_SERVER=example.invalid/ns DEV_DOMAIN=tree.example.org
     MARIADB_USER=webtrees MARIADB_DATABASE=webtrees "${database[@]}")

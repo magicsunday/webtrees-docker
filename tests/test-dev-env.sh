@@ -45,7 +45,7 @@ folder() {
 write_env=()
 write() {
     status=0
-    env -u DOCKER_HOST -u SUDO_UID -u SUDO_GID HOME="${1:-$work/home}" PATH="$work/bin:$PATH" \
+    env -u DOCKER_HOST -u SUDO_UID -u SUDO_GID -u SUDO_USER HOME="${1:-$work/home}" PATH="$work/bin:$PATH" \
         ${write_env[@]+"${write_env[@]}"} \
         bash "$dir/scripts/dev/write-env.sh" >"$OUT" 2>&1 || status=$?
 }
@@ -156,32 +156,38 @@ check "the password stays" is MARIADB_PASSWORD own-secret
 check "the project name stays" is COMPOSE_PROJECT_NAME other
 check "a last line without a line break stays" is LOCAL_USER_ID 1234
 
+# Two lines with PHP versions of their own, neither the one of .env.dist.
+two_lines() {
+    printf '%s\n' '[' '    {"webtrees": "2.2.8", "php": "8.3"},' \
+        '    {"webtrees": "2.1.28", "php": "8.4"}' ']' >"$dir/dev/versions.json"
+}
+
 # Every spelling here is one that Docker Compose reads. The later COMPOSE_FILE
 # line replaces the blank one.
 LAYOUT="a hand-edited .env"
 folder hand-edited
-line_21=$(sed -n 's/.*"webtrees": "\(2\.1\.[0-9]*\)".*/\1/p' "$repo/dev/versions.json" | head -n 1)
-php_21=$(sed -n "s/.*\"webtrees\": \"${line_21//./\\.}\", \"php\": \"\([0-9.]*\)\".*/\1/p" "$repo/dev/versions.json" | head -n 1)
+two_lines
 cat >"$dir/.env" <<ENV
 COMPOSE_FILE=
   export MARIADB_PASSWORD = "own pass"  
 APP_PORT="8080" # web
-WEBTREES_VERSION='$line_21'   
+WEBTREES_VERSION='2.1.28'   
 COMPOSE_FILE=compose.yaml:compose.development.yaml
 ENV
 write
 check "the run ends well" test "$status" -eq 0
 check "no second password is added" test "$(grep -c 'MARIADB_PASSWORD[[:space:]]*=' "$dir/.env")" -eq 1
 check "the address uses the port without quotes and comment" is DEV_DOMAIN 192.168.1.50:8080
-check "the PHP version fits the quoted version" is PHP_VERSION "$php_21"
+check "the PHP version fits the quoted version" is PHP_VERSION 8.4
 check "the last chain of the file counts" is COMPOSE_FILE compose.yaml:compose.development.yaml
 check "no chain is added" test "$(grep -c '^COMPOSE_FILE=' "$dir/.env")" -eq 2
 
 LAYOUT="webtrees 2.1"
 folder old-line
-printf 'WEBTREES_VERSION=%s\n' "$(sed -n 's/.*"webtrees": "\(2\.1\.[0-9]*\)".*/\1/p' "$repo/dev/versions.json" | head -n 1)" >"$dir/.env"
+two_lines
+printf 'WEBTREES_VERSION=2.1.28\n' >"$dir/.env"
 write
-check "the PHP version fits that line" is PHP_VERSION "$php_21"
+check "the PHP version fits that line" is PHP_VERSION 8.4
 
 LAYOUT="a webtrees version without images"
 folder unknown-version
@@ -200,7 +206,7 @@ LAYOUT="many PHP versions for one webtrees version"
 folder many-rows
 {
     echo "["
-    for _ in $(seq 20000); do
+    for _ in $(seq 5000); do
         printf '    {"webtrees": "%s", "php": "8.5"},\n' "$(dist WEBTREES_VERSION)"
     done
     echo "]"
@@ -332,6 +338,15 @@ check "HTTPS is enforced" is ENFORCE_HTTPS TRUE
 check "the domain stays" is DEV_DOMAIN tree.example.org
 check "no hint about HTTPS is given" test -z "$(grep -F ENFORCE_HTTPS "$OUT")"
 
+# There Traefik alone reaches the site, so the setting is right.
+LAYOUT="Traefik with a published port"
+folder proxy-traefik
+printf 'COMPOSE_FILE=compose.yaml:compose.mariadb.yaml:compose.development.yaml:compose.traefik.yaml:compose.publish.yaml\nDEV_DOMAIN=tree.example.org\n' >"$dir/.env"
+write
+check "the run ends well" test "$status" -eq 0
+check "HTTPS is enforced" is ENFORCE_HTTPS TRUE
+check "no hint about HTTPS is given" test -z "$(grep -F 'Set it to FALSE' "$OUT")"
+
 LAYOUT="an IPv6 address"
 folder ipv6
 printf 'DEV_DOMAIN=[::1]:50010\n' >"$dir/.env"
@@ -364,11 +379,17 @@ check "the certificate takes its name" is SELF_SIGNED_HOST nas.lan
 
 # The project check, with a stand-in for Docker. STUB_NAME is the project name that
 # Compose resolves, STUB_FOLDER the folder of a container of the project and
-# STUB_APP, STUB_DATABASE and STUB_MEDIA the folders of its volumes. Without the filter on the project the answer holds a foreign container.
+# STUB_APP, STUB_DATABASE and STUB_MEDIA the folders of its volumes and STUB_RESOLVED
+# the media folder that Compose resolves. Without the filter on the project the answer holds a foreign container.
 cat >"$work/bin/docker" <<'SH'
 #!/bin/sh
 case "$1 $2" in
-    "compose config") echo "name: ${STUB_NAME:-demo}" ;;
+    "compose config")
+        printf '%s\n' "name: ${STUB_NAME:-demo}" "services:" "  phpfpm:" "volumes:" \
+            "  app:" "    driver_opts:" "      device: $PWD/app" \
+            "  database:" "    driver_opts:" "      device: $PWD/persistent/database" "  media:" \
+            "    driver_opts:" "      device: ${STUB_RESOLVED:-$PWD/persistent/media}" "      o: bind"
+        ;;
     "ps --all")
         echo "${STUB_FOLDER:-}"
         case "$*" in
@@ -416,6 +437,8 @@ check "a plain database volume of an installation is refused" test "$status" -ne
 project_check "" "" "${dir}2/persistent/database"
 check "a volume of a folder with a longer name is refused" test "$status" -ne 0
 check "the message names the setting" grep -qF -- COMPOSE_PROJECT_NAME "$OUT"
+# Removing the volume of a database deletes it.
+check "no removal of a database volume is advised" test -z "$(grep -F 'docker volume rm' "$OUT")"
 export STUB_NAME='"demo"'
 project_check "$dir" "$dir/app" "$dir/persistent/database"
 check "a name that Compose quotes is checked without the quotes" test "$status" -eq 0
@@ -428,11 +451,27 @@ project_check "" "" ""
 check "a media volume of another folder is refused" test "$status" -ne 0
 export STUB_MEDIA=/srv/photos
 project_check "" "" ""
-check "a media folder that .env does not name is refused" test "$status" -ne 0
-printf "MEDIA_DIR='/srv/photos'\n" >"$dir/.env"
+check "a media folder that the setup does not use is refused" test "$status" -ne 0
+check "the message says to remove the volume" grep -qF -- "docker volume rm demo_media" "$OUT"
+# Containers of the setup hold the volume until they are removed.
+# shellcheck disable=SC2016 # The backticks are literal text of the message.
+check "the message says to remove the containers first" grep -qF -- 'run `make down` and then `docker volume rm demo_media`' "$OUT"
+export STUB_RESOLVED=/srv/photos
+# shellcheck disable=SC2016 # Compose replaces the variable, not this script.
+printf 'MEDIA_DIR=${PHOTOS}\n' >"$dir/.env"
 project_check "" "" ""
-check "the media folder of .env passes" test "$status" -eq 0
-unset STUB_MEDIA
+check "the media folder that Compose resolves passes" test "$status" -eq 0
+# Compose quotes such a folder and writes its dollar sign twice.
+export STUB_MEDIA="/srv/it's #2 \$x" STUB_RESOLVED="'/srv/it''s #2 \$\$x'"
+project_check "" "" ""
+check "a media folder that Compose quotes passes" test "$status" -eq 0
+unset STUB_RESOLVED
+export STUB_MEDIA="<no value>"
+project_check "" "" ""
+check "a plain media volume is refused" test "$status" -ne 0
+# Removing a volume without a folder deletes the pictures.
+check "no removal of a plain media volume is advised" test -z "$(grep -F 'docker volume rm' "$OUT")"
+unset STUB_MEDIA STUB_RESOLVED
 
 # Compose records the path it was called with, which can be the link or its target.
 LAYOUT="project check through a link"

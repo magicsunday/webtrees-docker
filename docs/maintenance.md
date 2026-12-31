@@ -226,7 +226,9 @@ Open a PR, close the tracking issue on merge.
     When the build fails, the PR is open without auto-merge. Fix the
     cause on its branch, start `gh workflow run build.yml --ref <branch>`,
     and merge the PR only after that run has succeeded. Its checks can be
-    green without it.
+    green without it. After the merge run
+    `gh workflow run build.yml --ref main`, and also when you close the PR
+    without a merge.
 
     The build moves the rolling tags before the merge. Do not start a
     build for another branch or push a release tag from the start of the

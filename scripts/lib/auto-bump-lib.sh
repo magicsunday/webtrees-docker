@@ -56,11 +56,11 @@
 #
 # Args:
 #   $1  branch name to create
-#   $2  tokenised push remote (from auto_bump_push_remote)
-#   $3  commit headline
+#   $2  commit headline
 auto_bump_signed_commit() {
-    local branch=$1 push_remote=$2 headline=$3
-    local base_oid staged path contents additions="[]"
+    local branch=$1 headline=$2
+    local push_remote base_oid staged path contents additions="[]"
+    push_remote=$(auto_bump_push_remote)
 
     base_oid=$(git rev-parse HEAD)
     git push "$push_remote" "HEAD:refs/heads/${branch}"
@@ -197,11 +197,11 @@ auto_bump_current_main_guard() {
 #
 # Args:
 #   $1  branch name
-#   $2  tokenised push remote (from auto_bump_push_remote)
-#   $3  title
-#   $4  body
+#   $2  title
+#   $3  body
 auto_bump_create_pr() {
-    local branch=$1 push_remote=$2 title=$3 body=$4
+    local branch=$1 title=$2 body=$3 push_remote
+    push_remote=$(auto_bump_push_remote)
     gh pr create --title "$title" --body "$body" --base main --head "$branch" && return
     echo "::error::gh pr create failed for $branch, deleting the branch so that the next cron starts again" >&2
     git push "$push_remote" --delete "$branch" >&2 \
@@ -225,9 +225,9 @@ auto_bump_create_pr() {
 #
 # Args:
 #   $1  branch name
-#   $2  tokenised push remote (from auto_bump_push_remote)
 auto_bump_orphan_branch_guard() {
-    local branch=$1 push_remote=$2
+    local branch=$1 push_remote
+    push_remote=$(auto_bump_push_remote)
 
     local ls_rc=0
     git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1 || ls_rc=$?
@@ -298,7 +298,7 @@ auto_bump_build() {
         build_run="none"
     fi
 
-    repair="fix the cause on this branch, start \`gh workflow run build.yml --ref ${branch}\`, wait for it, run any failed check of this pull request again and merge it."
+    repair="fix the cause on this branch, start \`gh workflow run build.yml --ref ${branch}\`, wait for it, run any failed check of this pull request again and merge only after a successful build."
     case "$build_result" in
         success)
             build_status="The images are published by this run: ${build_run}."

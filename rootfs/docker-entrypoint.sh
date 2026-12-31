@@ -121,9 +121,10 @@ setup_php() {
 # The markers live in a volume that www-data can change, so a link there would
 # redirect a read or a write. This stops a link that exists at the check.
 # write_marker never writes through one that appears later.
+# refuse_linked_marker <marker> <what a start does after the link is removed>
 refuse_linked_marker() {
     [[ -L "$1" ]] || return 0
-    log_error "Marker $1 is a symlink. Remove the link and start again."
+    log_error "Marker $1 is a symlink. $2"
     return 1
 }
 
@@ -209,7 +210,8 @@ replace_webtrees_code() {
         return 1
     fi
 
-    refuse_linked_marker "$id_file" || return 1
+    refuse_linked_marker "$id_file" \
+        "It holds the id of the code. Remove the link and use an empty code volume, because without the id the next start refuses the files there." || return 1
 
     if [[ -f "$id_file" ]]; then
         installed_id=$(cat "$id_file") || return 1
@@ -345,7 +347,8 @@ setup_webtrees_dist() {
     local bundled_version="$WEBTREES_VERSION"
     local front_controller="$app_dir/public/index.php"
 
-    refuse_linked_marker "$marker" || return 1
+    refuse_linked_marker "$marker" \
+        "Remove the link and start again. Until then the installed version of webtrees is unknown." || return 1
 
     if [[ -f "$marker" ]]; then
         local installed_version
@@ -460,7 +463,8 @@ setup_webtrees() {
     fi
 
     if [[ -n "${WT_ADMIN_USER:-}" ]]; then
-        refuse_linked_marker "$marker" || return 1
+        refuse_linked_marker "$marker" \
+            "Remove the link and start again. The start then sets webtrees up again." || return 1
 
         if [[ ! -f "$marker" ]]; then
             run_webtrees_setup config database named-admin || return 1

@@ -11,12 +11,6 @@
 # opens a PR against `main` and enables auto-merge (squash), after a failed
 # build no auto-merge.
 #
-# Replaces a direct `git push HEAD:main`, which `main`'s branch
-# protection rejects now that `ci-test aggregate` is a required status
-# check — the bot's pushed commit carries no such status, so the push
-# is declined and every cron iteration fails (GH-166/167). Routing the
-# bump through a PR lets the required check run on the PR before merge.
-#
 # TOKEN REQUIREMENT: GH_TOKEN MUST be a classic PAT with `repo` +
 # `workflow` scope (or a fine-grained PAT with contents + pull-requests
 # + actions write). It CANNOT be the default GITHUB_TOKEN: (a) the "Allow
@@ -47,8 +41,8 @@
 #
 # Exit codes:
 #   0  Bump landed via PR + auto-merge, OR a no-op skip (an open
-#      auto-bump PR already exists, the branch already carries PR
-#      history, or the lockfile is already canonical).
+#      auto-bump PR already exists, or the branch already carries PR
+#      history).
 #   1  Hard failure (missing env, gh/git broken, the build did not succeed,
 #      or auto-merge could not be enabled). After a failed build the PR is
 #      open without auto-merge. notify-on-failure picks up the alarm.
@@ -73,8 +67,6 @@ new_digests=${NEW_DIGESTS:-/tmp/new_digests}
     exit 1
 }
 
-push_remote=$(auto_bump_push_remote)
-
 auto_bump_open_pr_guard
 auto_bump_current_main_guard
 
@@ -90,26 +82,18 @@ branch="auto-bump/php-digests-${digest_hash}"
 # The shared guard captures the ls-remote exit code explicitly so a
 # transient network/auth failure bails loud instead of masquerading as
 # "branch absent".
-auto_bump_orphan_branch_guard "$branch" "$push_remote"
+auto_bump_orphan_branch_guard "$branch"
 
 git checkout -b "$branch"
 mv "$new_digests" dev/php_digests.lock
 git add dev/php_digests.lock
-
-# Defensive: lockfile_dirty gated this script, but if main drifted to
-# the new content between the probe and now, there is nothing to
-# commit. Exit 0 — notify-on-failure should NOT fire.
-if git diff --cached --quiet; then
-    echo "::notice::dev/php_digests.lock already canonical; nothing to commit"
-    exit 0
-fi
 
 if [ "$HAS_CHANGES" = "true" ]; then
     commit_msg="Update dev/php_digests.lock for PHP patch-level rebuild"
 else
     commit_msg="Seed dev/php_digests.lock for new PHP minor"
 fi
-auto_bump_signed_commit "$branch" "$push_remote" "$commit_msg"
+auto_bump_signed_commit "$branch" "$commit_msg"
 
 # Only a moved digest needs a build. The seed of a new minor is reviewed
 # through its bump issue.
@@ -118,13 +102,12 @@ pr_body="Automated PHP-digest lockfile bump opened by \`check-php.yml\`. "
 if [ "$HAS_CHANGES" = "true" ]; then
     auto_bump_build "$branch"
     pr_body="${pr_body}A tracked \`php:X.Y-fpm-alpine\` tag moved to a new digest. ${build_status}"
-    [ "$build_result" != "success" ] || pr_body="${pr_body} Auto-merge (squash) is requested, so the pull request merges when the CI is green."
 else
     echo "Seed mode: skipping build dispatch (the new-minor seed is gated by its bump issue)"
-    pr_body="${pr_body}A freshly-tracked PHP minor needed a baseline digest seed. No rebuild is dispatched, the minor-bump issue gates the human review. Auto-merge (squash) is enabled so the seed lands once CI is green."
+    pr_body="${pr_body}A freshly-tracked PHP minor needed a baseline digest seed. No rebuild is dispatched, the minor-bump issue gates the human review."
 fi
 
-pr_url=$(auto_bump_create_pr "$branch" "$push_remote" "$commit_msg" "$pr_body")
+pr_url=$(auto_bump_create_pr "$branch" "$commit_msg" "$pr_body")
 echo "Opened PR: $pr_url"
 
 if [ "$build_result" != "success" ]; then

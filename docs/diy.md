@@ -33,38 +33,29 @@ DIY stack has to set.
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `WEBTREES_VERSION` | yes | Image-baked version. On boot the entrypoint compares this string against the `app:` volume's marker file. A mismatch logs a warning and continues — the value drives the seed state machine, it is not an authorisation check. |
-| `WEBTREES_AUTO_SEED` | no (default `false`) | When `true`, first boot extracts `/var/www/html` from the image into the `app:` volume. Required only for the very first boot; subsequent boots short-circuit via the marker file. With `/var/www/data` and `/var/www/modules` as mounts of their own, each boot replaces `/var/www/html` when the image holds other code. |
+| `WEBTREES_AUTO_SEED` | yes (`true`) | Puts the code of the image into the code volume, and replaces it at each start when the image holds other code. `/var/www/data` and `/var/www/modules` have to be mounts of their own. |
 | `MARIADB_HOST` | no (default `db`) | Hostname of the MariaDB / MySQL server (compose service name for bundled, FQDN/IP for external). The default matches the bundled-DB service name; set it when your stack deviates. |
 | `MARIADB_USER` | no (default `webtrees`) | DB user webtrees connects as. |
 | `MARIADB_DATABASE` | no (default `webtrees`) | Database name. The image does NOT run `CREATE DATABASE` — pre-create it. |
 | `MARIADB_PASSWORD_FILE` | yes | Path inside the container to a file containing the password. Trailing newlines are removed, embedded newlines are kept. Use this in preference to `MARIADB_PASSWORD`, so that the password stands neither in the compose file nor in the output of `docker inspect`. |
 | `MARIADB_PORT` | no (default `3306`) | Override for non-standard ports. |
+| `LOCAL_USER_ID`, `LOCAL_GROUP_ID` | no | User of the host that owns the data folder, needed when you create it yourself. |
 | `ENVIRONMENT` | no (default `production`) | Sets webtrees' debug behaviour. Use `development` only behind firewalls. |
-| `WEBTREES_REWRITE_URLS` | no (default `0`) | `1` activates webtrees' pretty-URLs feature. It needs `WEBTREES_BASE_URL`. With one volume it takes effect only when `WT_ADMIN_USER` is set. |
-| `WEBTREES_BASE_URL` | no (default unset) | Public base URL such as `https://wt.example.com`, written to `base_url` in `config.ini.php`. With one volume it takes effect only when `WT_ADMIN_USER` is set. Must start with `http://` or `https://`. |
+| `WEBTREES_REWRITE_URLS` | no (default `0`) | `1` activates webtrees' pretty-URLs feature. It needs `WEBTREES_BASE_URL`. |
+| `WEBTREES_BASE_URL` | no (default unset) | Public base URL such as `https://wt.example.com`, written to `base_url` in `config.ini.php`. Must start with `http://` or `https://`. |
 
-Headless admin-bootstrap (writes `config.ini.php`, runs the schema
-migration, creates an admin user). Setting
-`WT_ADMIN_USER` is the **switch** that turns the headless bootstrap
-on; leave it unset to let webtrees' own browser-based setup wizard
-take over after first boot. All of this works on webtrees 2.2 and 2.1.
-
-With `/var/www/data` and `/var/www/modules` as mounts of their own the
-browser wizard is not used. The container starts only when webtrees has an
-administrator, so set `WT_ADMIN_USER` and its password for the first start.
+The container writes `config.ini.php`, brings the tables up to date and makes sure that webtrees has an administrator at every start. The browser setup wizard of webtrees is not used, so set `WT_ADMIN_USER` and its password for the first start. This works on webtrees 2.2 and 2.1.
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `WT_ADMIN_USER` | optional, required with `/var/www/data` as a mount of its own | Username for the first admin account. Setting this also enables the headless config.ini.php + schema-migration chain. Without it and with one volume the browser wizard writes the configuration and sets up the DB schema. |
+| `WT_ADMIN_USER` | for the first start | Username of the first administrator. |
 | `WT_ADMIN_EMAIL` | optional | Email for the first admin account. |
-| `WT_ADMIN_PASSWORD_FILE` | optional | Path inside the container to a file containing the admin password. Trailing newlines are removed. |
+| `WT_ADMIN_PASSWORD_FILE` | for the first start | Path inside the container to a file containing the admin password. Trailing newlines are removed. |
 
 Optional SMTP — covered in full in `env-vars.md` under the `WT_SMTP_*`
 prefix. Set `WT_SMTP_HOST` to activate; the entrypoint writes the
 corresponding rows into webtrees' `site_setting` table on every boot.
-A wrong port or a login name without a password stops the start, also
-before the browser wizard has finished.
+A wrong port or a login name without a password stops the start.
 
 ### `nginx` (image: `ghcr.io/magicsunday/webtrees-nginx`)
 
@@ -77,12 +68,12 @@ before the browser wizard has finished.
 ### SQLite (no separate service)
 
 For the lightest install — single-tree, low traffic, NAS — webtrees
-writes to a single SQLite file inside the `app` volume. The stack
+writes to a single SQLite file in the data folder. The stack
 then needs phpfpm and nginx only.
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `SQLITE_DBNAME` | yes (when no `MARIADB_*`) | Basename of the SQLite database (NOT a path): letters, digits, `.`, `_` and `-`, starting with a letter, a digit or `_`. Webtrees resolves it to `data/<value>.sqlite` under its own `ROOT_DIR`, which the image redirects to `/var/www/html/data/` via a symlink. With `SQLITE_DBNAME: webtrees` the file is `/var/www/html/data/webtrees.sqlite` inside the `app` volume so it survives container restarts. The entrypoint switches `config.ini.php` to `dbtype = sqlite` when this variable is present. |
+| `SQLITE_DBNAME` | yes (when no `MARIADB_*`) | Basename of the SQLite database (NOT a path): letters, digits, `.`, `_` and `-`, starting with a letter, a digit or `_`. Webtrees resolves it to `data/<value>.sqlite` under its own `ROOT_DIR`, which the image redirects to `/var/www/html/data/` via a symlink. With `SQLITE_DBNAME: webtrees` the file is `/var/www/data/webtrees.sqlite`, which `/var/www/html/data` links to. The entrypoint switches `config.ini.php` to `dbtype = sqlite` when this variable is present. |
 
 DO NOT also set `MARIADB_*` envs alongside `SQLITE_DBNAME` — the
 entrypoint picks the sqlite branch the moment `SQLITE_DBNAME` is
@@ -95,19 +86,17 @@ mariadb / mysql tag works. An installation uses `mariadb:11.8`.
 
 ## Volumes
 
-The `phpfpm` and `nginx` containers use these volumes. The nginx side
-mounts the code and the pictures read-only.
+The `phpfpm` and `nginx` containers use these volumes and folders. The nginx side mounts the code read-only.
 
-| Volume | Mounted at (phpfpm) | Mounted at (nginx) | Purpose |
+| Volume or folder | Mounted at (phpfpm) | Mounted at (nginx) | Purpose |
 |---|---|---|---|
-| `app` | `/var/www/html` (rw) | `/var/www/html` (ro) | Webtrees code + `data/config.ini.php` + tree cache. Seeded on first boot from the image; preserve across upgrades. |
-| `media` | `/var/www/html/data/media` (rw) | `/var/www/html/data/media` (ro) | User-uploaded images / GEDCOM media. Persistent across the entire install lifetime. |
+| `code` | `/var/www/html` (rw) | `/var/www/html` (ro) | The code of webtrees. The image puts it there again after every change, so nothing in it needs a backup. |
+| `./data` | `/var/www/data` (rw) | — | `config.ini.php`, the pictures in `media/`, the cache and, for SQLite, the database. Keep and back up this folder. |
+| `./modules` | `/var/www/modules` (rw) | — | Your own modules. |
 | `tls` | — | `/etc/nginx/tls` | The certificate that nginx makes with `SELF_SIGNED_HOST`. |
-| `secrets` | `/secrets` (ro) | — | Files holding DB password, admin password, etc. The stack provides them (one file per secret, mode 0444 recommended). |
+| `secrets` | `/run/secrets` (ro) | — | Files holding DB password, admin password, etc. The stack provides them (one file per secret, mode 0444 recommended). |
 
-The `app:` volume is internal-state-only — never bind-mount a host
-directory there unless you understand the seed-vs-upgrade dance the
-entrypoint runs.
+Docker creates a missing `data` or `modules` folder for root, and the container then gives it to the web server. If you create a folder yourself, set `LOCAL_USER_ID` and `LOCAL_GROUP_ID` to its owner. Mount nothing inside the code volume, because it is replaced with each new image.
 
 ## Healthchecks
 
@@ -122,9 +111,9 @@ phpfpm:
         interval: 5s
         timeout: 3s
         retries: 3
-        # 45s grace: the entrypoint runs seed + config-ini + schema
-        # migrate + (optional) admin-bootstrap before php-fpm execs.
-        start_period: 45s
+        # The first start copies the code and creates the tables before
+        # php-fpm runs, which takes minutes on a slow disk.
+        start_period: 10m
 
 nginx:
     healthcheck:
@@ -132,8 +121,7 @@ nginx:
         interval: 10s
         timeout: 5s
         retries: 3
-        # 60s grace: covers cold-cache first boot on NAS hardware.
-        start_period: 60s
+        start_period: 5m
 ```
 
 The `X-Forwarded-Proto: https` header in the nginx probe bypasses the
@@ -156,48 +144,13 @@ the specific CIDR of your proxy). Wildcards like `0.0.0.0/0` are
 explicitly rejected at startup — the trust gate refuses to trust
 everyone. Full reasoning in [`https-certs.md`](https-certs.md).
 
-## First-boot seed
+## What a start does
 
-What the `phpfpm` entrypoint actually does on each boot, in order
-(call sequence from `main()` in `rootfs/docker-entrypoint.sh`):
+The `phpfpm` entrypoint does these steps at each start, in this order (see `main()` in `rootfs/docker-entrypoint.sh`):
 
-1. **Seed** (gated on `WEBTREES_AUTO_SEED=true`): unpack
-   `/var/www/html` from the image into the `app:` volume and record
-   the version in the marker file
-   `/var/www/html/.webtrees-bundled-version`. A second boot whose
-   marker matches `WEBTREES_VERSION` short-circuits this step; a
-   mismatch logs a warning and continues with the existing code.
-   Do not remove the app volume. For an installation that was made with an earlier installer, see [Installations of an earlier version](upgrade.md#installations-of-an-earlier-version).
-2. **Headless bootstrap** (gated on `WT_ADMIN_USER` being set):
-   write `data/config.ini.php` from the `MARIADB_*` envs, create the
-   tables of webtrees, and create the admin account with
-   the password from `WT_ADMIN_PASSWORD_FILE`, stored as a hash.
-   Without `WT_ADMIN_USER` this entire step is a no-op — webtrees'
-   built-in browser setup wizard takes over for the schema + admin
-   creation. With `/var/www/data` and `/var/www/modules` as mounts of
-   their own this step runs on every boot, and it stops the start while
-   webtrees has no administrator and `WT_ADMIN_USER` is not set.
-3. **Default rows** (gated on an empty marker file
-   `/var/www/html/.webtrees-bootstrapped`, which the headless
-   bootstrap of an early image left, or which you emptied after
-   restoring a backup of such an installation): add the default rows of
-   webtrees once. See the marker section of
-   [`env-vars.md`](env-vars.md).
-4. **SMTP rows** (gated on `WT_SMTP_HOST` being set, AND on
-   `data/config.ini.php` existing): write the `WT_SMTP_*` values
-   into webtrees' `site_setting` table. On the headless-bootstrap
-   path config.ini.php already exists from step 2, so SMTP rows
-   land on first boot. On the browser-setup path config.ini.php
-   doesn't exist until the operator finishes the wizard, so the
-   first SMTP write is deferred to the boot AFTER that. The
-   `WT_SMTP_HOST` env can be present from day one, if the values are
-   valid.
-
-Do not wipe the `app:` volume to force a fresh seed. It also holds
-`data/` with `config.ini.php` and, for a SQLite installation, the
-database. The marker file `.webtrees-bundled-version` controls the seed.
-Without it the entrypoint leaves a volume that already holds webtrees as it
-is, but no longer knows which version the volume carries.
+1. **Code**: compares the id of the code in the image with the one in the code volume and replaces the code when they differ. It then links `data/` and the modules folder of webtrees to `/var/www/data` and `/var/www/modules`. It refuses a code volume that holds files of another layout, for example an installation with its data, see [Installations of an earlier version](upgrade.md#installations-of-an-earlier-version).
+2. **Setup**: writes `data/config.ini.php` from the environment, creates or updates the tables and makes sure that there is an administrator. The start fails while webtrees has none and `WT_ADMIN_USER` is not set.
+3. **SMTP rows** (with `WT_SMTP_HOST`): writes the `WT_SMTP_*` values into the `site_setting` table of webtrees.
 
 ## Minimal hand-written compose example
 
@@ -207,8 +160,7 @@ before `docker compose up`.
 
 ```yaml
 volumes:
-    app:
-    media:
+    code:
     database:
     tls:
 
@@ -231,7 +183,8 @@ services:
             interval: 10s
             timeout: 5s
             retries: 5
-            start_period: 10s
+            # The first start creates the database, which takes minutes on a slow disk.
+            start_period: 5m
 
     phpfpm:
         image: ghcr.io/magicsunday/webtrees-php:<webtrees version>-php<PHP version>
@@ -240,23 +193,26 @@ services:
                 condition: service_healthy
         restart: unless-stopped
         environment:
-            WEBTREES_VERSION: "<webtrees version>"
             WEBTREES_AUTO_SEED: "true"
             MARIADB_HOST: db
             MARIADB_USER: webtrees
             MARIADB_PASSWORD_FILE: /run/secrets/mariadb_user
             MARIADB_DATABASE: webtrees
+            WT_ADMIN_USER: admin
+            WT_ADMIN_PASSWORD_FILE: /run/secrets/admin_password
         volumes:
-            - app:/var/www/html
-            - media:/var/www/html/data/media
+            - code:/var/www/html
+            - ./data:/var/www/data
+            - ./modules:/var/www/modules
         secrets:
             - mariadb_user
+            - admin_password
         healthcheck:
             test: ["CMD-SHELL", "pgrep php-fpm > /dev/null || exit 1"]
             interval: 5s
             timeout: 3s
             retries: 3
-            start_period: 45s
+            start_period: 10m
 
     nginx:
         image: ghcr.io/magicsunday/webtrees-nginx:1.30-r2
@@ -269,21 +225,22 @@ services:
         ports:
             - "8443:443"
         volumes:
-            - app:/var/www/html:ro
-            - media:/var/www/html/data/media:ro
+            - code:/var/www/html:ro
             - tls:/etc/nginx/tls
         healthcheck:
             test: ["CMD-SHELL", "curl -sf -H 'X-Forwarded-Proto: https' 'http://localhost/index.php?route=/login' -o /dev/null || exit 1"]
             interval: 10s
             timeout: 5s
             retries: 3
-            start_period: 60s
+            start_period: 5m
 
 secrets:
     mariadb_root:
         file: ./secrets/mariadb_root
     mariadb_user:
         file: ./secrets/mariadb_user
+    admin_password:
+        file: ./secrets/admin_password
 ```
 
 Bring it up with:
@@ -292,18 +249,20 @@ Bring it up with:
 mkdir -p secrets
 openssl rand -hex 24 | tr -d '\n' > secrets/mariadb_root
 openssl rand -hex 24 | tr -d '\n' > secrets/mariadb_user
+openssl rand -hex 12 | tr -d '\n' > secrets/admin_password
 chmod 0400 secrets/*
 docker compose up -d
 ```
 
 The compose `secrets:` mechanism mounts each file under
 `/run/secrets/<name>` inside the container; `MARIADB_PASSWORD_FILE`
-points at that path. No password ever lives in an environment
-variable or in the YAML.
+points at that path, so no password stands in the YAML or in the output of
+`docker inspect`. The entrypoint reads the file into an environment variable
+of the container, which the pages of webtrees cannot read.
 
 After the stack is healthy, webtrees is reachable at
 `https://<address of the server>:8443/`. The browser warns once, because nginx made the certificate itself. Pretty-URLs (`WEBTREES_REWRITE_URLS=1`),
-HTTPS termination, admin bootstrap, SMTP, BYOD external-db etc. all
+HTTPS termination, SMTP, BYOD external-db etc. all
 map to the variables in [`env-vars.md`](env-vars.md).
 
 ## Cross-references

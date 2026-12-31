@@ -28,7 +28,7 @@ cat > /stand-in/docker <<'DOCKER'
 # The input belongs to the installer, so a call that reads it breaks the test.
 cat > /dev/null
 echo "$*" >> /tmp/calls
-[[ -z "${COMPOSE_FILE:-}${APP_PORT:-}${MARIADB_HOST:-}${WEBTREES_TAG:-}${SELF_SIGNED_HOST:-}" || "$1" != compose || "$2" == version ]] \
+[[ -z "${COMPOSE_FILE:-}${APP_PORT:-}${MARIADB_HOST:-}${WEBTREES_TAG:-}${SELF_SIGNED_HOST:-}${ENFORCE_HTTPS:-}${NGINX_TRUSTED_PROXIES:-}" || "$1" != compose || "$2" == version ]] \
     || { echo "made-up other installation" >&2; exit 1; }
 [[ -z "${QUERY_FAILS:-}" || "$*" != "$QUERY_FAILS"* ]] || exit 1
 echo "$* ${WT_ADMIN_USER:-} ${WT_ADMIN_EMAIL:-} ${WT_ADMIN_PASSWORD-unset}" >> /tmp/passed
@@ -69,7 +69,7 @@ run() {
     done
     : > /tmp/calls
     : > /tmp/passed
-    env COMPOSE_FILE=other.yaml APP_PORT=1 MARIADB_HOST=other WEBTREES_TAG=other SELF_SIGNED_HOST=other ${settings[@]+"${settings[@]}"} bash -s -- "$@" < /repo/install > /tmp/out 2>&1
+    env COMPOSE_FILE=other.yaml APP_PORT=1 MARIADB_HOST=other WEBTREES_TAG=other SELF_SIGNED_HOST=other ENFORCE_HTTPS=other NGINX_TRUSTED_PROXIES=other ${settings[@]+"${settings[@]}"} bash -s -- "$@" < /repo/install > /tmp/out 2>&1
 }
 refused() { ! run "$@"; }
 says() { grep -qF -- "$1" /tmp/out; }
@@ -253,6 +253,42 @@ check "the user is told to remove it" says "remove it there"
 folder
 check "an account that was there ends well" run "SETUP=The administrator already exists" --yes
 check "no password is shown for it" bash -c "! grep -q Password: /tmp/out"
+
+# The certificate name of .env counts, not the present address of the computer.
+folder SELF_SIGNED_HOST=nas.lan
+check "a stored certificate name ends well" run --yes
+check "it stays" test "$(value SELF_SIGNED_HOST)" = nas.lan
+check "it is the address" says "https://nas.lan:28443"
+folder SELF_SIGNED_HOST=fd00::5
+check "an IPv6 address ends well" run --yes
+check "it is shown in brackets" says "https://[fd00::5]:28443"
+folder DOMAIN=old.example.org
+check "another domain ends well" run --domain tree.example.org --yes
+check "it counts" test "$(value DOMAIN)" = tree.example.org
+check "it is the address" says "https://tree.example.org"
+folder "COMPOSE_FILE=compose.yaml:compose.mariadb.yaml:compose.https.yaml" DOMAIN=tree.example.org
+check "a prepared chain with Caddy ends well" run --yes
+check "it stays" test "$(value COMPOSE_FILE)" = compose.yaml:compose.mariadb.yaml:compose.https.yaml
+check "its ports are checked" called "-p 443:80"
+folder "COMPOSE_FILE=compose.yaml:compose.mariadb.yaml:compose.traefik.yaml" DOMAIN=tree.example.org
+check "a prepared chain with Traefik ends well" run --yes
+check "it stays" test "$(value COMPOSE_FILE)" = compose.yaml:compose.mariadb.yaml:compose.traefik.yaml
+check "Traefik holds its ports" never "-p 443:80"
+folder
+check "a port for a domain is refused" refused --domain tree.example.org --port 8080 --yes
+check "the message names the option" says "--port"
+check "nothing is written" nothing_there
+folder "COMPOSE_FILE=compose.yaml:compose.mariadb.yaml:compose.override.yaml"
+check "a chain without an access file ends well" run --yes
+check "no half address is shown" bash -c "! grep -qE 'https?://( |$)' /tmp/out"
+check "the missing file is named" says "names no access file"
+
+# The project takes the name that Docker Compose accepts.
+rm -rf /home/_My.Tree
+mkdir /home/_My.Tree
+cd /home/_My.Tree || exit 1
+check "a folder with capitals, a dot and an underscore ends well" run --yes
+check "the project name is normalised" test "$(value COMPOSE_PROJECT_NAME)" = mytree
 
 # The folder.
 folder

@@ -89,11 +89,9 @@ plain=$(printf ' and %s' "${new[@]}")
 plain=${plain# and }
 
 branch="auto-bump/webtrees-${suffix}"
-push_remote=$(auto_bump_push_remote)
-
 auto_bump_open_pr_guard
 auto_bump_current_main_guard
-auto_bump_orphan_branch_guard "$branch" "$push_remote"
+auto_bump_orphan_branch_guard "$branch"
 
 # The files that the lockstep checks tie to a release. The defaults in
 # .env.dist and in the Dockerfile name the release with 'latest' only.
@@ -109,20 +107,18 @@ python3 scripts/rewrite-readme-badges.py
 title="Move the images to webtrees ${plain}"
 git checkout -b "$branch"
 git add dev/versions.json .env.dist Dockerfile README.md
-auto_bump_signed_commit "$branch" "$push_remote" "$title"
+auto_bump_signed_commit "$branch" "$title"
 
 auto_bump_build "$branch"
-merge_note=""
-[ "$build_result" != "success" ] || merge_note=" Auto-merge (squash) is requested, so the pull request merges when the CI is green."
 
 released="Upstream released webtrees $(name_releases "${new[@]}")."
 pr_body="${released} The files that the lockstep checks tie to a release move from $(name_releases "${old[@]}").
 
-${build_status}${merge_note}
+${build_status}
 
 The build moves the rolling tags, for example \`latest\`, before the merge. Do not start a build for another branch while this pull request is open, because it moves them back."
 
-pr_url=$(auto_bump_create_pr "$branch" "$push_remote" "$title" "$pr_body")
+pr_url=$(auto_bump_create_pr "$branch" "$title" "$pr_body")
 
 # Collect the failures, so that one failed step does not swallow the next.
 status=0

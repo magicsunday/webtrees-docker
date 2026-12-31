@@ -361,7 +361,8 @@ batch_setup() {
     # The answers go through the filter of the call, and a failed call prints
     # its error body, as gh does. The run has no conclusion at the first
     # query. RUN_RESULT is the one after it, null is a run that never ends.
-    # RELEASES are the tags of the upstream releases.
+    # RELEASES are the tags of the upstream releases. $* and ${@: -1} belong
+    # to the stub, which expands them when it runs.
     # shellcheck disable=SC2016
     stub gh 'echo "gh $*" >> "$STUB_LOG"
 case "$*" in
@@ -486,11 +487,11 @@ payload_dir=$(mktemp -d /tmp/wt-payload.XXXXXX)
 head -c 200000 /dev/zero | tr '\0' 'x' > "$payload_dir/large"
 run_test \
     "auto-bump-lib: a file above the argument limit reaches the commit" \
-    "cd $payload_dir && STUB_STAGED=large STUB_PAYLOAD=$payload_dir/payload.json GITHUB_REPOSITORY=o/r AUTO_BUMP_SIGNOFF=x bash -c 'source $repo_root/scripts/lib/auto-bump-lib.sh; auto_bump_signed_commit b remote title' >/dev/null && jq -r '.variables.input.fileChanges.additions[0].contents | @base64d | length' $payload_dir/payload.json" \
+    "cd $payload_dir && STUB_STAGED=large STUB_PAYLOAD=$payload_dir/payload.json GITHUB_REPOSITORY=o/r AUTO_BUMP_SIGNOFF=x bash -c 'source $repo_root/scripts/lib/auto-bump-lib.sh; auto_bump_signed_commit b title' >/dev/null && jq -r '.variables.input.fileChanges.additions[0].contents | @base64d | length' $payload_dir/payload.json" \
     0 "200000"
 run_test \
     "auto-bump-lib: a staged file that cannot be read → no commit is sent" \
-    "rm -f $payload_dir/payload.json; cd $payload_dir && ! STUB_STAGED=missing STUB_PAYLOAD=$payload_dir/payload.json GITHUB_REPOSITORY=o/r AUTO_BUMP_SIGNOFF=x bash -c 'set -euo pipefail; source $repo_root/scripts/lib/auto-bump-lib.sh; auto_bump_signed_commit b remote title' >/dev/null 2>&1 && test ! -e $payload_dir/payload.json && echo unsent" \
+    "rm -f $payload_dir/payload.json; cd $payload_dir && ! STUB_STAGED=missing STUB_PAYLOAD=$payload_dir/payload.json GITHUB_REPOSITORY=o/r AUTO_BUMP_SIGNOFF=x bash -c 'set -euo pipefail; source $repo_root/scripts/lib/auto-bump-lib.sh; auto_bump_signed_commit b title' >/dev/null 2>&1 && test ! -e $payload_dir/payload.json && echo unsent" \
     0 "unsent"
 rm -rf "$payload_dir"
 
@@ -520,6 +521,10 @@ run_test \
     "$batch_calls" \
     0 "|issue create|"
 
+run_test \
+    "batch-bump-webtrees-versions: failed auto-merge → the pull request announces no merge" \
+    "grep -cF 'Auto-merge (squash)' $batch_dir/gh.log || true" \
+    0 "0"
 run_test \
     "batch-bump-webtrees-versions: failed auto-merge → comment on the pull request" \
     "grep -cF 'gh pr comment https://example.invalid/pr/1 ' $batch_dir/gh.log" \
@@ -569,6 +574,18 @@ run_test \
     "batch-bump-webtrees-versions: open auto-bump PR → no commit and no build" \
     "export OPEN_PR=\$'42\t2999-01-01T00:00:00Z\tauto-bump/php-digests-abc\n'; ($batch_run) && printf 'calls:%s.' \"\$($batch_calls)\"" \
     0 "calls:."
+
+# The first guard that applies names the reason of the skip.
+batch_setup
+run_test \
+    "batch-bump-webtrees-versions: an open auto-bump PR is named before a moved main" \
+    "export MAIN_OID=def456 OPEN_PR=\$'42\t2999-01-01T00:00:00Z\tauto-bump/php-digests-abc\n'; $batch_run" \
+    0 "an open auto-bump PR already exists"
+batch_setup
+run_test \
+    "batch-bump-webtrees-versions: a moved main is named before an existing branch" \
+    "export MAIN_OID=def456 BRANCH_RC=0; $batch_run" \
+    0 "main has moved"
 
 batch_setup
 run_test \
@@ -762,10 +779,8 @@ run_test \
 # ──────────────────────────────────────────────────────────────────────
 # scripts/workflow/land-php-digest-bump.sh
 #
-# Lands the probe step's digest file on `main` via a PR +
-# auto-merge (squash) instead of a direct `git push HEAD:main`, which
-# branch protection's required `ci-test aggregate` check rejects
-# (GH-166/167). Tests cover the env `:?` guards, the open-PR /
+# Lands the probe step's digest file on `main` via a PR + auto-merge
+# (squash). Tests cover the env `:?` guards, the open-PR /
 # branch-history idempotency skips, and the dispatch ↔ auto-merge gate.
 # The orphan-delete recreate path is tested on scripts/lib/auto-bump-lib.sh.
 #
@@ -919,6 +934,10 @@ for failure in 'RUN_RESULT=\"failure\"|failure' "RUN_RESULT=null|timeout" "DISPA
         "grep -c '^gh pr merge' $stub_dir/gh.log || true" \
         0 "0"
     run_test \
+        "land-php-digest-bump: build result '${failure#*|}' → the pull request says to merge only after success" \
+        "grep -cF 'merge only after a successful build' $stub_dir/gh.log || true" \
+        0 "1"
+    run_test \
         "land-php-digest-bump: build result '${failure#*|}' → the pull request names the build command" \
         "grep -cE 'gh workflow run build.yml --ref auto-bump/php-digests-[0-9a-f]+' $stub_dir/gh.log" \
         0 "1"
@@ -929,6 +948,10 @@ run_test \
     "land-php-digest-bump: failed auto-merge → ::error:: + exit 1" \
     "export MERGE_RC=1 HAS_CHANGES=true STUB_LOG=$stub_dir/gh.log; $land_run" \
     1 "gh pr merge --auto failed"
+run_test \
+    "land-php-digest-bump: failed auto-merge → the pull request announces no merge" \
+    "grep -cF 'Auto-merge (squash)' $stub_dir/gh.log || true" \
+    0 "0"
 run_test \
     "land-php-digest-bump: failed auto-merge → comment on the pull request" \
     "grep -cF 'gh pr comment https://github.com/o/r/pull/7 ' $stub_dir/gh.log" \
@@ -977,6 +1000,10 @@ run_test \
     "land-php-digest-bump: HAS_CHANGES=false → no build, auto-merge" \
     "export HAS_CHANGES=false STUB_LOG=$stub_dir/gh.log; ($land_run) >/dev/null && printf 'calls:' && $land_calls" \
     0 "calls:commit|pr create|pr merge|"
+run_test \
+    "land-php-digest-bump: HAS_CHANGES=false → the pull request announces no merge" \
+    "grep -cF 'Auto-merge (squash)' $stub_dir/gh.log || true" \
+    0 "0"
 
 # An open pull request of a version bump blocks the digest bump as well, so
 # its images and rolling tags stay. The answer goes through the filter of the
@@ -1063,6 +1090,10 @@ run_test \
     "publish-manifest: a platform count of zero → ::error:: + exit 1" \
     "STUB_LOG=$stub_dir/docker.log ./scripts/workflow/publish-manifest.sh ghcr.io/o/img $digest_dir 0 2.2.8-php8.5" \
     1 "::error::platform count"
+run_test \
+    "publish-manifest: a platform count of zero → no tag moves" \
+    "test ! -e $stub_dir/docker.log && echo untouched" \
+    0 "untouched"
 
 publish_stubs
 run_test \
@@ -1343,7 +1374,7 @@ reset_stubs
 stub git 'case "$1" in ls-remote) exit 128 ;; *) exit 0 ;; esac'
 run_test \
     "auto-bump-lib: orphan guard ls-remote error (128) → ::error:: + exit 1" \
-    "source ./scripts/lib/auto-bump-lib.sh; auto_bump_orphan_branch_guard br https://x" \
+    "source ./scripts/lib/auto-bump-lib.sh; auto_bump_orphan_branch_guard br" \
     1 "::error::git ls-remote failed"
 
 # Orphan guard: branch absent (ls-remote exit 2) → proceed (return 0).
@@ -1352,7 +1383,7 @@ reset_stubs
 stub git 'case "$1" in ls-remote) exit 2 ;; *) exit 0 ;; esac'
 run_test \
     "auto-bump-lib: orphan guard branch absent (exit 2) → proceed (exit 0)" \
-    "source ./scripts/lib/auto-bump-lib.sh; auto_bump_orphan_branch_guard br https://x && echo PROCEED" \
+    "source ./scripts/lib/auto-bump-lib.sh; auto_bump_orphan_branch_guard br && echo PROCEED" \
     0 "PROCEED"
 
 # Orphan guard: branch exists WITH a PR (any state) → preserve history.
@@ -1362,7 +1393,7 @@ stub git 'case "$1" in ls-remote) exit 0 ;; *) exit 0 ;; esac'
 stub gh 'echo 1'
 run_test \
     "auto-bump-lib: orphan guard branch+PR → skip (exit 0, preserve)" \
-    "source ./scripts/lib/auto-bump-lib.sh; auto_bump_orphan_branch_guard br https://x" \
+    "source ./scripts/lib/auto-bump-lib.sh; auto_bump_orphan_branch_guard br" \
     0 "preserve PR history"
 
 # Orphan guard: branch exists but the `gh pr list --head` probe fails →
@@ -1377,7 +1408,7 @@ stub git 'case "$1" in ls-remote) exit 0 ;; *) exit 0 ;; esac'
 stub gh 'exit 1'
 run_test \
     "auto-bump-lib: orphan guard --head probe failure → ::error:: + exit 1" \
-    "source ./scripts/lib/auto-bump-lib.sh; auto_bump_orphan_branch_guard br https://x" \
+    "source ./scripts/lib/auto-bump-lib.sh; auto_bump_orphan_branch_guard br" \
     1 "::error::gh pr list failed for br"
 
 # Orphan guard: branch exists with NO PR → delete orphan + proceed.
@@ -1387,7 +1418,7 @@ stub git 'case "$1" in ls-remote) exit 0 ;; push) echo "deleted $*"; exit 0 ;; *
 stub gh 'echo 0'
 run_test \
     "auto-bump-lib: orphan guard branch, no PR → delete + proceed" \
-    "source ./scripts/lib/auto-bump-lib.sh; auto_bump_orphan_branch_guard br https://x && echo PROCEED" \
+    "source ./scripts/lib/auto-bump-lib.sh; auto_bump_orphan_branch_guard br && echo PROCEED" \
     0 "PROCEED"
 
 # Open-PR guard: no matching open PR → proceed (return 0).
@@ -1477,7 +1508,7 @@ stub git 'case "$1" in ls-remote) exit 0 ;; push) exit 1 ;; *) exit 0 ;; esac'
 stub gh 'echo 0'
 run_test \
     "auto-bump-lib: orphan-delete push failure → ::warning:: + exit 1" \
-    "source ./scripts/lib/auto-bump-lib.sh; auto_bump_orphan_branch_guard br https://x" \
+    "source ./scripts/lib/auto-bump-lib.sh; auto_bump_orphan_branch_guard br" \
     1 "failed to delete orphan branch"
 
 # Token-leak guard: the orphan-delete failure branch must report the
@@ -1494,7 +1525,7 @@ stub gh 'echo 0'
 # exit 1 (FAIL) only if the token sentinel leaked into the output.
 run_test \
     "auto-bump-lib: orphan-delete failure never echoes the token" \
-    "source ./scripts/lib/auto-bump-lib.sh; o=\$(auto_bump_orphan_branch_guard br 'https://x-access-token:SECRETTOKEN@github.com/o/r.git' 2>&1) || true; if grep -q SECRETTOKEN <<<\"\$o\"; then exit 1; fi" \
+    "source ./scripts/lib/auto-bump-lib.sh; o=\$(GH_TOKEN=SECRETTOKEN GITHUB_REPOSITORY=o/r auto_bump_orphan_branch_guard br 2>&1) || true; if grep -q SECRETTOKEN <<<\"\$o\"; then exit 1; fi" \
     0 ""
 
 # Malformed createdAt must degrade to epoch 0 (treated as fresh, never
@@ -1714,6 +1745,12 @@ done
 run_test \
     "composer-install.sh: a restore that fails ends it with an error" \
     "seed_install_data && cd '$install_sandbox' && status=0; COMPOSER_BLOCKS=1 APP_DIR=\"\$PWD/app\" ./scripts/build/composer-install.sh || status=\$?; test \$status -ne 0 && test -f app/webtrees-data.kept/media/kept" \
+    0
+
+# A link to a folder that does not exist stands for a copy that fails.
+run_test \
+    "composer-install.sh: a file of the package that cannot be copied ends it with an error" \
+    "seed_install_data && cd '$install_sandbox' && ln -s /nonexistent/index.php $install_data/index.php; status=0; APP_DIR=\"\$PWD/app\" COMPOSER_SHIPS=index.php ./scripts/build/composer-install.sh || status=\$?; test \$status -ne 0 && test -f app/webtrees-data.kept/media/kept" \
     0
 
 # This directory is the whole search path, so the program patch is missing.

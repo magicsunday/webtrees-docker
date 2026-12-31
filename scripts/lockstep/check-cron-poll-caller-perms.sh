@@ -63,7 +63,7 @@ required=$(perm_writes "$reusable")
 }
 
 # Local callers: workflows carrying `uses:` with `$/` or `./` on the path of the reusable.
-callers=$(grep -rlE 'uses:[[:space:]]*[$.]/\.github/workflows/cron-docker-hub-poll\.yml' .github/workflows/ || true)
+callers=$(grep -rlE "uses:[[:space:]]*[\"']?[\$.]/\.github/workflows/cron-docker-hub-poll\.yml" .github/workflows/ || true)
 [ -n "$callers" ] || {
     echo "::error::no caller of $reusable found — parser drift? (refusing to pass vacuously)" >&2
     exit 1

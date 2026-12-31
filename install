@@ -236,7 +236,7 @@ set_port() {
     case "$access" in
         selfsigned) port=${port:-$(setting APP_PORT)}; port=${port:-$PORT_HTTPS} ;;
         publish) port=${port:-$(setting APP_PORT)}; port=${port:-$PORT_PROXY} ;;
-        *) port="" ;;
+        *) [[ -z "$port" ]] || fail "--port only applies to a site in the home network or behind a proxy of your own. Nothing was changed." ;;
     esac
 }
 
@@ -411,7 +411,7 @@ main() {
     address=${HOST_LAN_IP-$(lan_address)}
     # Docker Compose would take a value of the shell in place of the line in .env.
     unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES APP_PORT DOMAIN SQLITE_DBNAME \
-        SELF_SIGNED_HOST \
+        SELF_SIGNED_HOST ENFORCE_HTTPS NGINX_TRUSTED_PROXIES \
         "${!LOCAL_@}" "${!MARIADB_@}" "${!TRAEFIK_@}" "${!WEBTREES_@}"
 
     if [[ -z "$installed" ]]; then
@@ -471,12 +471,13 @@ QUESTION
     case "$access" in
         selfsigned)
             host=$(setting SELF_SIGNED_HOST)
+            [[ "$host" != *:* ]] || host="[$host]"
             link="https://$host:$port" ;;
         publish) link="http://${address:-localhost}:$port" ;;
-        *) link="https://$domain" ;;
+        *) link=${domain:+https://$domain} ;;
     esac
     say "webtrees runs"
-    say "Address:   $link"
+    say "Address:   ${link:-unknown, because COMPOSE_FILE in .env names no access file}"
     [[ -n "$domain" || -n "$address" ]] || say "           From another device use the address of this computer in place of localhost."
     case "$access" in
         selfsigned) say "           The browser warns once, because webtrees made the certificate itself. Confirm the exception." ;;
