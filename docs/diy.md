@@ -262,7 +262,7 @@ points at that path, so no password stands in the YAML or in the output of
 `docker inspect`. The entrypoint reads the file into an environment variable
 of the container, which the pages of webtrees cannot read.
 
-The administrator password is needed for the first start only. After that you can remove `WT_ADMIN_USER`, `WT_ADMIN_PASSWORD_FILE` and the `admin_password` secret from the compose file and delete `secrets/admin_password`.
+webtrees reads the administrator password at the first start only. Read it with `cat secrets/admin_password`, sign in as `admin` and keep the password in a safe place or change it. After that you can remove `WT_ADMIN_USER`, `WT_ADMIN_PASSWORD_FILE` and the `admin_password` secret from the compose file and delete `secrets/admin_password`.
 
 After the stack is healthy, webtrees is reachable at
 `https://<address of the server>:8443/`. The browser warns once, because nginx made the certificate itself. Pretty-URLs (`WEBTREES_REWRITE_URLS=1`),
