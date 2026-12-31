@@ -576,7 +576,7 @@ main() {
     cd "$(dirname "${BASH_SOURCE[0]}")"
     # Docker Compose would take a value of the shell in place of the line in .env.
     unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES APP_PORT DOMAIN SQLITE_DBNAME \
-        SELF_SIGNED_HOST ENFORCE_HTTPS NGINX_TRUSTED_PROXIES \
+        SELF_SIGNED_HOST ENFORCE_HTTPS NGINX_TRUSTED_PROXIES ENVIRONMENT DEV_DOMAIN \
         "${!LOCAL_@}" "${!MARIADB_@}" "${!TRAEFIK_@}" "${!WEBTREES_@}"
     [[ -f .env ]] || fail "This folder holds no installation, the file .env is missing."
     log=$(mktemp)

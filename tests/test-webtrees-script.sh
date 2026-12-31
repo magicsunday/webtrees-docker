@@ -45,7 +45,7 @@ cat > /stand-in/docker <<'DOCKER'
 #!/usr/local/bin/bash
 call=$(printf '%s ' "$@" | tr '\n' ' ')
 echo "$call" >> /tmp/calls
-[[ -z "${!COMPOSE_@}${!MARIADB_@}${!TRAEFIK_@}${!WEBTREES_@}${!LOCAL_@}${APP_PORT:-}${DOMAIN:-}${SQLITE_DBNAME:-}${SELF_SIGNED_HOST:-}${ENFORCE_HTTPS:-}${NGINX_TRUSTED_PROXIES:-}" ]] || { echo "made-up other installation" >&2; exit 1; }
+[[ -z "${!COMPOSE_@}${!MARIADB_@}${!TRAEFIK_@}${!WEBTREES_@}${!LOCAL_@}${APP_PORT:-}${DOMAIN:-}${SQLITE_DBNAME:-}${SELF_SIGNED_HOST:-}${ENFORCE_HTTPS:-}${NGINX_TRUSTED_PROXIES:-}${ENVIRONMENT:-}${DEV_DOMAIN:-}" ]] || { echo "made-up other installation" >&2; exit 1; }
 [[ -z "${FAIL_ON:-}" || "$call" != *"$FAIL_ON"* ]] || { echo "made-up failure" >&2; exit 1; }
 case "$call" in
     *parse_ini_file*) printf '%s\n%s\n%s\n\n\n\n0\n' "${KIND:-mysql}" "${NAME:-webtrees}" "${PREFIX-wt_}" ;;
@@ -255,7 +255,7 @@ check "a restore without a terminal needs --yes" refused restore "$saved"
 check "the message names --yes" says "--yes"
 check "nothing is stopped without the answer" never "stop nginx phpfpm"
 for variable in COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES APP_PORT DOMAIN SQLITE_DBNAME \
-    SELF_SIGNED_HOST ENFORCE_HTTPS NGINX_TRUSTED_PROXIES LOCAL_USER_ID MARIADB_HOST TRAEFIK_NETWORK WEBTREES_TAG; do
+    SELF_SIGNED_HOST ENFORCE_HTTPS NGINX_TRUSTED_PROXIES LOCAL_USER_ID MARIADB_HOST TRAEFIK_NETWORK WEBTREES_TAG ENVIRONMENT DEV_DOMAIN; do
     check "a value of the shell for $variable does not count" run "$variable=other" backup --database-only
 done
 check "a restore ends well" run restore "$saved" --yes

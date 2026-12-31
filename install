@@ -411,7 +411,7 @@ main() {
     address=${HOST_LAN_IP-$(lan_address)}
     # Docker Compose would take a value of the shell in place of the line in .env.
     unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES APP_PORT DOMAIN SQLITE_DBNAME \
-        SELF_SIGNED_HOST ENFORCE_HTTPS NGINX_TRUSTED_PROXIES \
+        SELF_SIGNED_HOST ENFORCE_HTTPS NGINX_TRUSTED_PROXIES ENVIRONMENT DEV_DOMAIN \
         "${!LOCAL_@}" "${!MARIADB_@}" "${!TRAEFIK_@}" "${!WEBTREES_@}"
 
     if [[ -z "$installed" ]]; then
@@ -476,8 +476,10 @@ QUESTION
         publish) link="http://${address:-localhost}:$port" ;;
         *) link=${domain:+https://$domain} ;;
     esac
+    local unknown="COMPOSE_FILE in .env names no access file"
+    [[ -z "$access" ]] || unknown=".env names no DOMAIN"
     say "webtrees runs"
-    say "Address:   ${link:-unknown, because COMPOSE_FILE in .env names no access file}"
+    say "Address:   ${link:-unknown, because $unknown}"
     [[ -n "$domain" || -n "$address" ]] || say "           From another device use the address of this computer in place of localhost."
     case "$access" in
         selfsigned) say "           The browser warns once, because webtrees made the certificate itself. Confirm the exception." ;;
