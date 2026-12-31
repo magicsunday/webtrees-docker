@@ -44,7 +44,7 @@ ci-prereqs: .logo ## Verifies the host-side tools the ci-test pipeline, make hel
 	# starts shelling out to a tool not yet on this list, extend both the
 	# loop below AND the table in docs/developing.md in lockstep.
 	missing=""; \
-		for tool in docker bash git cat grep sed awk find xargs sort comm head tail wc tr printf cp mkdir mktemp tar column perl; do \
+		for tool in docker bash git cat grep sed awk find xargs sort comm head tail wc tr printf cp mkdir mktemp tar column perl timeout; do \
 			command -v "$$tool" >/dev/null 2>&1 || missing="$$missing $$tool"; \
 		done; \
 		if [ -n "$$missing" ]; then \
@@ -263,10 +263,7 @@ ci-shared-scripts-tests: .logo ## Failure-path tests for the scripts under scrip
 
 ci-launchers-tests: .logo ## Behaviour tests for scripts/configuration and the composer helpers.
 	echo -e "${FBLUE}▶ launcher tests${FRESET}"
-	# Pins the fixes of the operator helpers: scripts/configuration's sed-escaping,
-	# the required-var validation and the composer-* APP_DIR guard. A regression,
-	# such as dropping the escape, fails a test here instead of silently
-	# mis-serving operators.
+	# A regression in an operator helper fails here instead of mis-serving operators.
 	./tests/test-launchers.sh
 
 ci-webtrees-script: .logo ## Tests backup, restore and update with a stand-in for docker.

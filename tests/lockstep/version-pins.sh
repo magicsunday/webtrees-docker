@@ -498,6 +498,15 @@ assert_lockstep_fails \
     "CI image pins drifted"
 restore_worktree
 
+# The Python pin carries no digest either.
+echo "Setting up: the Python minor differs between the two pin files"
+sed -i -E '/^CI_IMAGE_PYTHON=/s/python:3\.[0-9]+/python:3.0/' "$worktree/scripts/lib/images.env"
+assert_lockstep_fails \
+    "ci-images-lockstep: Python drift between the pin files flagged" \
+    "ci-images-lockstep" \
+    "CI image pins drifted"
+restore_worktree
+
 echo "Setting up: an exported pin with a moving tag"
 echo 'export CI_IMAGE_EXTRA="alpine:latest"' >>"$worktree/scripts/lib/images.env"
 assert_lockstep_fails \

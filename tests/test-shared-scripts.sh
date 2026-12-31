@@ -618,6 +618,16 @@ mkdir "$stub_dir/finished"
 run_test \
     "run-parallel: a finished run leaves no logs behind" \
     "TMPDIR=$stub_dir/finished ./tests/lib/run-parallel.sh 'echo one' && rmdir $stub_dir/finished" 0
+# The signal arrives while the log directory is made.
+mkdir "$stub_dir/early" "$stub_dir/early-mktemp"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\ndirectory=$(%s "$@")\nkill -TERM "$PPID"\necho "$directory"\n' "$(command -v mktemp)" \
+    >"$stub_dir/early-mktemp/mktemp"
+chmod +x "$stub_dir/early-mktemp/mktemp"
+run_test \
+    "run-parallel: a signal right after mktemp leaves no logs behind" \
+    "PATH=\"$stub_dir/early-mktemp:\$PATH\" TMPDIR=$stub_dir/early ./tests/lib/run-parallel.sh 'echo one'; test \$? -eq 143 && rmdir $stub_dir/early" \
+    0
 # The first command ends last, so the order of the arguments differs from the
 # order in which the commands end.
 run_test \
@@ -1904,8 +1914,15 @@ reset_stubs
 audit_log="$stub_dir/audit.log"
 php_digest=$(sed -n 's/^8\.5=//p' dev/php_digests.lock)
 
-# Records every call of docker. AUDIT_FAIL names the docker command that fails.
-stub docker "printf '%s\n' \"\$*\" >> '$audit_log'; [ \"\$1\" != \"\${AUDIT_FAIL:-}\" ]"
+# Records every call of docker. AUDIT_FAIL names the docker command that fails. A
+# build writes the id of its image into the file that --iidfile names.
+stub docker "printf '%s\n' \"\$*\" >> '$audit_log'
+previous=
+for argument; do
+    [ \"\$previous\" != --iidfile ] || echo sha256:built >\"\$argument\"
+    previous=\$argument
+done
+[ \"\$1\" != \"\${AUDIT_FAIL:-}\" ]"
 
 run_test "audit: accepts a cell without an open advisory" \
     "./scripts/workflow/audit-bundled-packages.sh core 2.2.6 8.5" \
@@ -1914,7 +1931,7 @@ run_test "audit: builds the core stage for the exact releases of the cell" \
     "grep '^build ' '$audit_log' | grep -- '--target webtrees-build ' | grep -- '--build-arg PHP_VERSION=8.5 ' | grep -- '--build-arg WEBTREES_VERSION=2.2.6 '" \
     0 "PHP_DIGEST_REF=@$php_digest "
 run_test "audit: audits the lock file of the image that it built" \
-    "tag=\$(sed -nE 's/^build .*--tag ([^ ]+).*/\\1/p' '$audit_log'); grep '^run ' '$audit_log' | grep -- '--workdir /opt/webtrees-dist/html ' | grep -F -- \"\$tag composer audit --locked\"" \
+    "grep '^run ' '$audit_log' | grep -- '--workdir /opt/webtrees-dist/html ' | grep -F -- ' sha256:built composer audit --locked'" \
     0
 
 : > "$audit_log"

@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Prints the currently-pinned MariaDB X.Y minor from the canonical
 # site (`compose.mariadb.yaml`).
-# Every drift-prone pin gets a named, shellcheck-covered extraction
-# script so callers (cron workflows, lockstep tests) read the same
-# source.
+# The cron workflow and the lockstep tests read the pin through this script, so
+# that both see the same source.
 #
 # Output: the X.Y minor on stdout (no newline beyond `echo`'s default),
 # exit 0 on success.

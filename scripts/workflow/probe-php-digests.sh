@@ -6,7 +6,7 @@
 # Unique to `.github/workflows/check-php.yml` because PHP is the
 # only base image where the project tracks ROLLING-TAG mutations
 # (patch-level digest changes) in addition to new-minor
-# availability. Alpine/MariaDB/nginx only file an issue when a NEW
+# availability. MariaDB/nginx only file an issue when a NEW
 # minor lands; PHP triggers an automatic image rebuild the moment
 # `php:X.Y-fpm-alpine` moves to a new digest under the same minor.
 #

@@ -41,8 +41,8 @@
 #
 # Exit codes:
 #   0  Bump landed via PR + auto-merge, OR a no-op skip (an open
-#      auto-bump PR already exists, or the branch already carries PR
-#      history).
+#      auto-bump PR already exists, main has moved since the run was
+#      created, or the branch already carries PR history).
 #   1  Hard failure (missing env, gh/git broken, the build did not succeed,
 #      or auto-merge could not be enabled). After a failed build the PR is
 #      open without auto-merge. notify-on-failure picks up the alarm.

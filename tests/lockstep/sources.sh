@@ -494,12 +494,39 @@ PATH="$worktree_parent/bin:$PATH" assert_lockstep_fails \
     "ci-prereqs" \
     "::error::the Docker Compose plugin is missing"
 
-# A bash that fails the version test stands for one older than 5.1.
+# A stand-in that evaluates the version test with the version of STUB_BASH_MINOR.
 rm "$worktree_parent/bin/docker"
-# shellcheck disable=SC2016  # the variables are for the stub
-printf '#!/bin/sh\n[ "$1" != -c ] || exit 1\nexec /bin/bash "$@"\n' >"$worktree_parent/bin/bash"
+cat >"$worktree_parent/bin/bash" <<'STUB'
+#!/bin/bash
+if [ "$1" = -c ] && [[ "$2" == *BASH_VERSINFO* ]]; then
+    exec /bin/bash -c "version=(5 $STUB_BASH_MINOR); ${2//BASH_VERSINFO/version}"
+fi
+exec /bin/bash "$@"
+STUB
 chmod +x "$worktree_parent/bin/bash"
-PATH="$worktree_parent/bin:$PATH" assert_lockstep_fails \
-    "ci-prereqs: an old bash flagged" \
+STUB_BASH_MINOR=0 PATH="$worktree_parent/bin:$PATH" assert_lockstep_fails \
+    "ci-prereqs: bash 5.0 flagged" \
     "ci-prereqs" \
     "::error::bash 5.1 or later is needed"
+STUB_BASH_MINOR=1 PATH="$worktree_parent/bin:$PATH" assert_lockstep_passes \
+    "ci-prereqs: bash 5.1 accepted" \
+    "ci-prereqs"
+
+# A search path with every program that make needs, but without timeout.
+mkdir "$worktree_parent/tools"
+for tool in make sh env docker bash git cat grep sed awk find xargs sort comm head tail wc tr printf cp mkdir mktemp tar column perl; do
+    ln -s "$(command -v "$tool")" "$worktree_parent/tools/$tool"
+done
+PATH="$worktree_parent/tools" assert_lockstep_fails \
+    "ci-prereqs: a missing timeout flagged" \
+    "ci-prereqs" \
+    "missing required host tools: timeout"
+
+# ──────────────────────────────────────────────────────────────────────
+# ci-compose-chains-lockstep
+# ──────────────────────────────────────────────────────────────────────
+
+# Compose refuses the missing file, so this passes only without the variable.
+COMPOSE_ENV_FILES=/nonexistent assert_lockstep_passes \
+    "ci-compose-chains-lockstep: the Compose variables of the caller do not count" \
+    "ci-compose-chains-lockstep"
