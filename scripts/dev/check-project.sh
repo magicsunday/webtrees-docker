@@ -14,6 +14,14 @@ physical=$(pwd -P)
 # and the compose files. The output holds passwords, so it is never printed.
 config=$(docker compose config)
 media=$(sed -n '/^volumes:$/,$p' <<<"$config" | sed -n '/^  media:$/,/^  [^ ]/s/^      device: //p')
+# Compose puts a folder that YAML would read otherwise into single quotes and
+# writes a dollar sign twice.
+quote="'" dollar='$'
+if [[ "$media" == "$quote"*"$quote" ]]; then
+    media=${media:1:${#media}-2}
+    media=${media//"$quote$quote"/$quote}
+fi
+media=${media//"$dollar$dollar"/$dollar}
 name=$(sed -n 's/^name: //p' <<<"$config")
 name=${name:?the project name is missing}
 # Compose quotes a name that YAML would read as a number or a boolean.

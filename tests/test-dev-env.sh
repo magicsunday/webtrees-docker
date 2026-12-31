@@ -457,6 +457,11 @@ export STUB_RESOLVED=/srv/photos
 printf 'MEDIA_DIR=${PHOTOS}\n' >"$dir/.env"
 project_check "" "" ""
 check "the media folder that Compose resolves passes" test "$status" -eq 0
+# Compose quotes such a folder and writes its dollar sign twice.
+export STUB_MEDIA="/srv/it's #2 \$x" STUB_RESOLVED="'/srv/it''s #2 \$\$x'"
+project_check "" "" ""
+check "a media folder that Compose quotes passes" test "$status" -eq 0
+unset STUB_RESOLVED
 export STUB_MEDIA="<no value>"
 project_check "" "" ""
 check "a plain media volume is refused" test "$status" -ne 0
