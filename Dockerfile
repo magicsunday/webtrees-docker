@@ -1,7 +1,7 @@
 ARG PHP_VERSION=8.5
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
-ARG WEBTREES_VERSION=2.2.8
+ARG WEBTREES_VERSION=2.2.9
 # Optional digest suffix appended to the upstream php:<minor>-fpm-alpine
 # base reference; empty = pull by rolling tag. CI passes the value from
 # dev/php_digests.lock as `@sha256:…` (the leading `@` lets the FROM line
@@ -61,7 +61,7 @@ SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 
 # Re-declare with a default so an empty --build-arg from compose does not
 # collapse the JSON values when composer reads them.
-ARG WEBTREES_VERSION=2.2.8
+ARG WEBTREES_VERSION=2.2.9
 
 WORKDIR /build
 
@@ -206,7 +206,7 @@ FROM composer:2 AS webtrees-build-full
 # pipefail — same rationale as webtrees-build above.
 SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 
-ARG WEBTREES_VERSION=2.2.8
+ARG WEBTREES_VERSION=2.2.9
 
 WORKDIR /build
 
@@ -401,7 +401,7 @@ FROM php-base AS php-build
 ARG PHP_VERSION=8.5
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
-ARG WEBTREES_VERSION=2.2.8
+ARG WEBTREES_VERSION=2.2.9
 
 LABEL org.opencontainers.image.title="Webtrees PHP-FPM" \
       org.opencontainers.image.description="PHP-FPM runtime with bundled webtrees ${WEBTREES_VERSION}." \
@@ -430,7 +430,7 @@ FROM php-base AS php-build-full
 ARG PHP_VERSION=8.5
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
-ARG WEBTREES_VERSION=2.2.8
+ARG WEBTREES_VERSION=2.2.9
 
 LABEL org.opencontainers.image.title="Webtrees PHP-FPM (Magic-Sunday-Edition)" \
       org.opencontainers.image.description="PHP-FPM runtime with bundled webtrees ${WEBTREES_VERSION} + Magic-Sunday charts (fan, pedigree, descendants)." \
@@ -473,7 +473,7 @@ FROM php-build AS build-box
 ARG PHP_VERSION=8.5
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
-ARG WEBTREES_VERSION=2.2.8
+ARG WEBTREES_VERSION=2.2.9
 ARG DOCKER_SERVER=ghcr.io/magicsunday
 
 ENV COMPOSER_ALLOW_SUPERUSER=1
