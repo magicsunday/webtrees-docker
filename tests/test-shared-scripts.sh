@@ -202,9 +202,10 @@ run_test \
 
 # Issue does not exist → gh issue create invoked
 reset_stubs
+# The body arrives on stdin, so the stand-in reads it there to check it.
 # shellcheck disable=SC2016
 stub gh 'if [ "$1" = "issue" ] && [ "$2" = "list" ]; then echo 0; exit 0; fi
-if [ "$1" = "issue" ] && [ "$2" = "create" ]; then cat >/dev/null; echo "https://github.com/test/issue/1"; exit 0; fi'
+if [ "$1" = "issue" ] && [ "$2" = "create" ]; then [ "$(cat)" = body ] || exit 1; echo "https://github.com/test/issue/1"; exit 0; fi'
 run_test \
     "file-bump-issue: new issue → gh issue create called" \
     "TITLE='Test issue' BODY='body' ./scripts/workflow/file-bump-issue.sh" \
@@ -401,6 +402,10 @@ run_test \
     "($batch_run) >/dev/null && printf 'calls:' && $batch_calls" \
     0 "calls:commit|build ref=auto-bump/webtrees-2.2.8|pr create|pr merge|issue create|"
 run_test \
+    "batch-bump-webtrees-versions: the branch is pushed to the address with the token" \
+    "grep -cxF 'git push https://x-access-token:stub@github.com/o/r.git HEAD:refs/heads/auto-bump/webtrees-2.2.8' $batch_dir/gh.log" \
+    0 "1"
+run_test \
     "batch-bump-webtrees-versions: the merge is requested with --auto and --squash" \
     "grep -cF 'gh pr merge --auto --squash ' $batch_dir/gh.log" \
     0 "1"
@@ -487,11 +492,11 @@ payload_dir=$(mktemp -d /tmp/wt-payload.XXXXXX)
 head -c 200000 /dev/zero | tr '\0' 'x' > "$payload_dir/large"
 run_test \
     "auto-bump-lib: a file above the argument limit reaches the commit" \
-    "cd $payload_dir && STUB_STAGED=large STUB_PAYLOAD=$payload_dir/payload.json GITHUB_REPOSITORY=o/r AUTO_BUMP_SIGNOFF=x bash -c 'source $repo_root/scripts/lib/auto-bump-lib.sh; auto_bump_signed_commit b title' >/dev/null && jq -r '.variables.input.fileChanges.additions[0].contents | @base64d | length' $payload_dir/payload.json" \
+    "cd $payload_dir && STUB_STAGED=large STUB_PAYLOAD=$payload_dir/payload.json GH_TOKEN=stub GITHUB_REPOSITORY=o/rAUTO_BUMP_SIGNOFF=x bash -c 'source $repo_root/scripts/lib/auto-bump-lib.sh; auto_bump_signed_commit b title' >/dev/null && jq -r '.variables.input.fileChanges.additions[0].contents | @base64d | length' $payload_dir/payload.json" \
     0 "200000"
 run_test \
     "auto-bump-lib: a staged file that cannot be read → no commit is sent" \
-    "rm -f $payload_dir/payload.json; cd $payload_dir && ! STUB_STAGED=missing STUB_PAYLOAD=$payload_dir/payload.json GITHUB_REPOSITORY=o/r AUTO_BUMP_SIGNOFF=x bash -c 'set -euo pipefail; source $repo_root/scripts/lib/auto-bump-lib.sh; auto_bump_signed_commit b title' >/dev/null 2>&1 && test ! -e $payload_dir/payload.json && echo unsent" \
+    "rm -f $payload_dir/payload.json; cd $payload_dir && ! STUB_STAGED=missing STUB_PAYLOAD=$payload_dir/payload.json GH_TOKEN=stub GITHUB_REPOSITORY=o/rAUTO_BUMP_SIGNOFF=x bash -c 'set -euo pipefail; source $repo_root/scripts/lib/auto-bump-lib.sh; auto_bump_signed_commit b title' >/dev/null 2>&1 && test ! -e $payload_dir/payload.json && echo unsent" \
     0 "unsent"
 rm -rf "$payload_dir"
 
@@ -546,6 +551,10 @@ run_test \
     "batch-bump-webtrees-versions: failed gh pr create → deletes the branch" \
     "$batch_calls" \
     0 "git push --delete auto-bump/webtrees-2.2.8|"
+run_test \
+    "batch-bump-webtrees-versions: failed gh pr create → the delete goes to the address with the token" \
+    "grep -cxF 'git push https://x-access-token:stub@github.com/o/r.git --delete auto-bump/webtrees-2.2.8' $batch_dir/gh.log" \
+    0 "1"
 
 batch_setup
 run_test \
@@ -1773,6 +1782,18 @@ run_test \
 run_test \
     "composer-install.sh: a file of the package that cannot be copied ends it with an error" \
     "seed_install_data && cd '$install_sandbox' && ln -s /nonexistent/index.php $install_data/index.php; status=0; APP_DIR=\"\$PWD/app\" COMPOSER_SHIPS=index.php ./scripts/build/composer-install.sh || status=\$?; test \$status -ne 0 && test -f app/webtrees-data.kept/media/kept" \
+    0
+
+# A copy that breaks off leaves a part of the file behind. Only the copy into the
+# parked directory fails, as this stand-in writes it.
+mkdir "$stub_dir/broken-copy"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\ncase "$2" in */webtrees-data.kept/) printf part >"$2${1##*/}"; exit 1 ;; esac\nexec %s "$@"\n' \
+    "$(command -v cp)" >"$stub_dir/broken-copy/cp"
+chmod +x "$stub_dir/broken-copy/cp"
+run_test \
+    "composer-install.sh: a copy that breaks off leaves no part of the file" \
+    "seed_install_data && cd '$install_sandbox' && status=0; PATH=\"$stub_dir/broken-copy:\$PATH\" APP_DIR=\"\$PWD/app\" COMPOSER_SHIPS=index.php ./scripts/build/composer-install.sh || status=\$?; test \$status -ne 0 && test -d app/webtrees-data.kept && test ! -e app/webtrees-data.kept/index.php" \
     0
 
 # This directory is the whole search path, so the program patch is missing.
