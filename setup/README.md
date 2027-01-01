@@ -14,7 +14,6 @@ instead of synthesised at build time.
 | `composer-full-<major.minor>.json` | Composer manifest for the `php-full` variant of that webtrees line — webtrees plus the version-matched Magic-Sunday fan / pedigree / descendants charts. | `Dockerfile` (`webtrees-build-full` stage) |
 | `patches/disable-upgrade-prompt.patch` | Forces `UpgradeService::isUpgradeAvailable()` to return false. Referenced from every manifest (applies to every webtrees line). | `extra.patches` in all composer manifests |
 | `patches/block-upgrade-wizard.patch` | Answers every request of an administrator to the upgrade wizard with "not found". Referenced from every manifest. | `extra.patches` in all composer manifests |
-| `patches/validate-census-class.patch` | Backport of the webtrees check that lets the Census Assistant create only the census classes it offers. Referenced only from `composer-*-2.1.json`, webtrees 2.2.7 and later contain the check. | `extra.patches` in `composer-{core,full}-2.1.json` |
 | `patches/skip-empty-response-compression.patch` | Leaves an empty response uncompressed, because a compressed 204 response is a protocol error over HTTP/2. Referenced from every manifest (applies to every webtrees line). | `extra.patches` in all composer manifests |
 | `patches/add-vendor-module-service.patch` | Adds `app/Services/Composer/VendorModuleService.php` and a `vendorModules()` hook in `ModuleService`. Bridges Composer's `InstalledVersions` API to webtrees' module registry. Listed before `prefer-own-modules-<line>.patch`, because both add a method at the same place and the other order does not apply with `git apply`. | `extra.patches` in all composer manifests |
 | `patches/skip-cached-family-members.patch` | Backport of the webtrees change that loads only the members of a family that are not in the request cache yet. Referenced only from `composer-*-2.2.json`, the 2.1 line does not get it. | `extra.patches` in `composer-{core,full}-2.2.json` |
@@ -44,9 +43,9 @@ The lockstep allows the manifests to differ on these keys, and only
 these keys:
 
 * `name`, `description` — core vs full
-* `require["fisharebest/webtrees"]` — `~2.1.0` vs `~2.2.7`, the first 2.2 release that contains the census check
+* `require["fisharebest/webtrees"]` — `~2.1.29` vs `~2.2.7`, the first release of each line that contains the census check
 * `require["magicsunday/webtrees-*"]` — full carries chart deps, core does not
-* `extra.patches`: only 2.2 carries the family member entry, and only 2.1 carries the census class entry. The entry for own modules names the patch file of its line
+* `extra.patches`: only 2.2 carries the family member entry. The entry for own modules names the patch file of its line
 
 Every other key (authors, license, type, sort-packages, preferred-install, …)
 MUST match byte-identically across all four manifests.
@@ -69,15 +68,6 @@ Each invariant is enforced by a `ci-*-lockstep` Make target.
 * `block-upgrade-wizard.patch` is **permanent** for the same reason. The
   pages of the wizard do not ask `isUpgradeAvailable()`, so an address
   that somebody typed or saved would still start an upgrade in place.
-* `validate-census-class.patch` is **transitional**. A webtrees release
-  that contains the check no longer accepts the patch, so
-  `ci-patches-apply-lockstep` fails for its line. Drop the reference from
-  the manifests of that line then, together with the rows of its older
-  releases in `dev/versions.json`. Once no line needs the patch, remove
-  it with its `Dockerfile` guard, `tests/lib/census-check.php`, its part of
-  `tests/test-webtrees-patches.sh` and this entry. `ci-webtrees-patches`
-  runs the published image of every line, so a new release needs its image
-  build first.
 * `skip-empty-response-compression.patch` is **transitional**, for every
   line. It is no backport, so it can still apply to a webtrees release that
   solves the problem itself. With each new release remove the reference from
@@ -87,9 +77,7 @@ Each invariant is enforced by a `ci-*-lockstep` Make target.
   to the lines that still have it. Once no line needs the patch, remove it
   with its `Dockerfile` guard, `tests/lib/empty-response-check.php`, its
   call in `tests/test-webtrees-patches.sh` and this entry.
-* `skip-cached-family-members.patch` is **transitional** in the same way as
-  `validate-census-class.patch`, for the 2.2 line only. Its test is
-  `tests/lib/family-members-check.php`.
+* `skip-cached-family-members.patch` is **transitional**, for the 2.2 line only. A webtrees release that contains the change no longer accepts the patch, so `ci-patches-apply-lockstep` fails for its line. Drop the reference from the manifests of that line then, together with the rows of its older releases in `dev/versions.json`. Once no line needs the patch, remove it with its `Dockerfile` guard, `tests/lib/family-members-check.php`, its part of `tests/test-webtrees-patches.sh` and this entry. `ci-webtrees-patches` runs the published image of every line, so a new release needs its image build first. Its test is `tests/lib/family-members-check.php`.
 * `prefer-own-modules-<major.minor>.patch` is **permanent**, because the
   folder `bundled_modules/` exists in this image only. Its test is
   `tests/lib/own-modules-check.php`.
@@ -107,8 +95,7 @@ paragraph carries enough rationale that a reviewer can decide whether
 the patch should still exist without reading the diff. Sentinel strings
 the Dockerfile post-apply grep verifies (e.g. `Upgrade-lock: bundled
 image is immutable`) MUST be absent from the unpatched file, so the grep
-proves that the patch was applied. The census string is an exception on the
-2.2 line, where the release contains it.
+proves that the patch was applied.
 
 ### Adding a new patch
 

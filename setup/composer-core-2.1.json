@@ -76,7 +76,7 @@
         }
     },
     "require": {
-        "fisharebest/webtrees": "~2.1.0",
+        "fisharebest/webtrees": "~2.1.29",
         "cweagans/composer-patches": "^1.7"
     },
     "extra": {
@@ -84,7 +84,6 @@
             "fisharebest/webtrees": {
                 "Disable the in-app upgrade prompt (bundled image is immutable)": "patches/disable-upgrade-prompt.patch",
                 "Block the upgrade wizard (the image brings the code)": "patches/block-upgrade-wizard.patch",
-                "Accept only the offered census classes": "patches/validate-census-class.patch",
                 "Leave empty responses uncompressed": "patches/skip-empty-response-compression.patch",
                 "Add VendorModuleService for composer-installed modules": "patches/add-vendor-module-service.patch",
                 "Let an own module win over the bundled one": "patches/prefer-own-modules-2.1.patch"
