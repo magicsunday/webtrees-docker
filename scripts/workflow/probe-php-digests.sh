@@ -52,14 +52,14 @@ probe() {
     # digest; that's stable across architectures and is what we
     # want to detect rolling-tag movement.
     current=$(docker buildx imagetools inspect "docker.io/library/${image}" \
-        --format '{{ .Manifest.Digest }}' 2>/dev/null)
+        --format '{{ .Manifest.Digest }}' 2>/dev/null) || current=""
     [ -n "$current" ] || { echo "::error::failed to read digest for ${image}"; exit 1; }
     echo "${minor}=${current}" >> "$new_file"
     previous=$(grep "^${minor}=" "$lock_file" 2>/dev/null | cut -d= -f2- || echo "")
     if [ -n "$previous" ] && [ "$current" != "$previous" ]; then
         changes="${changes}${name} ($previous → $current)\n"
     elif [ -z "$previous" ]; then
-        # No baseline digest yet. Seed the lockfile silently — do NOT
+        # No baseline digest yet. Seed the lockfile silently and do NOT
         # dispatch a rebuild. The minor-bump issue is the place to gate
         # the human review.
         echo "Seeding new digest for ${name} (no prior baseline)"

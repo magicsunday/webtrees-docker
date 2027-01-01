@@ -225,7 +225,8 @@ Open a PR, close the tracking issue on merge.
   * **Patch bump**: the workflow opens a PR when the digest of a tracked
     `php:X.Y-fpm-alpine` tag has changed, or that of the `nginx:X.Y-alpine`
     tag of the minor in `dev/nginx-version.json`. The PR updates
-    `dev/php_digests.lock` and `dev/nginx_digests.lock`. The workflow builds the images from a new
+    the lock file of each moved digest, `dev/php_digests.lock` or `dev/nginx_digests.lock`.
+    The workflow builds the images from a new
     branch, waits for the build and then opens the PR with auto-merge.
 
     When the build fails, the PR is open without auto-merge. Fix the
