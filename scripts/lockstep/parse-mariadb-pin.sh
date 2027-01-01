@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Prints the currently-pinned MariaDB X.Y minor from the canonical
 # site (`compose.mariadb.yaml`).
-# The cron workflow and the lockstep tests read the pin through this script, so
-# that both see the same source.
+# The cron workflow reads the pin through this script. The Python lockstep test
+# matches the pin with a pattern of its own.
 #
 # Output: the X.Y minor on stdout (no newline beyond `echo`'s default),
 # exit 0 on success.

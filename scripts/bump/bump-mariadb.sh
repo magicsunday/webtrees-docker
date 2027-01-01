@@ -9,7 +9,7 @@
 #   ./scripts/bump/bump-mariadb.sh <new-minor>
 #   e.g. ./scripts/bump/bump-mariadb.sh 11.9
 #
-# Bumps the mariadb pin in the compose files of the repository and their mirrors.
+# Bumps the mariadb pin in compose.mariadb.yaml and compose.external-db.yaml.
 
 set -euo pipefail
 
