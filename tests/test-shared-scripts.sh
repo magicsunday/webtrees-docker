@@ -243,11 +243,14 @@ cp "$repo_root/scripts/workflow/probe-php-digests.sh" "$probe_dir/scripts/workfl
 # The scripts keep the digests here, so that two runs on one host do not
 # disturb each other.
 export NEW_DIGESTS="$probe_dir/new_digests"
+export NEW_NGINX_DIGEST="$probe_dir/new_nginx_digest"
+printf '{"nginx_base":"1.30"}' > "$probe_dir/dev/nginx-version.json"
 
 probe_setup() {
-    local versions_json=$1 digests_lock=$2
+    local versions_json=$1 digests_lock=$2 nginx_lock=${3-'1.30=sha256:aaa'}
     printf '%s' "$versions_json" > "$probe_dir/dev/versions.json"
     printf '%s' "$digests_lock" > "$probe_dir/dev/php_digests.lock"
+    printf '%s\n' "$nginx_lock" > "$probe_dir/dev/nginx_digests.lock"
     : > "$probe_dir/gh_output"
 }
 
@@ -274,7 +277,7 @@ run_test \
 # New version with no baseline → silent seed, no changes, lockfile_dirty=true
 reset_stubs
 stub docker 'echo "sha256:ccc"'
-probe_setup '[{"php":"8.5"}]' ''
+probe_setup '[{"php":"8.5"}]' '' '1.30=sha256:ccc'
 run_test \
     "probe-php-digests: missing baseline → seed silently (no changes block)" \
     "cd $probe_dir && GITHUB_OUTPUT=$probe_dir/gh_output ./scripts/workflow/probe-php-digests.sh && grep -qF 'lockfile_dirty=true' $probe_dir/gh_output && ! grep -qF 'changes<<EOF' $probe_dir/gh_output" \
@@ -288,6 +291,36 @@ run_test \
     "probe-php-digests: empty digest from docker inspect → ::error:: + exit 1" \
     "cd $probe_dir && GITHUB_OUTPUT=$probe_dir/gh_output ./scripts/workflow/probe-php-digests.sh" \
     1 "::error::failed to read digest for php:8.5"
+
+# The nginx image of the pinned minor moved while PHP stayed, which is a
+# patch release of nginx.
+reset_stubs
+stub docker 'case "$*" in *nginx:1.30-alpine*) echo sha256:ddd ;; *) echo sha256:aaa ;; esac'
+probe_setup '[{"php":"8.5"}]' '8.5=sha256:aaa
+'
+run_test \
+    "probe-php-digests: nginx digest changed → lockfile_dirty=true + changes emitted" \
+    "cd $probe_dir && GITHUB_OUTPUT=$probe_dir/gh_output ./scripts/workflow/probe-php-digests.sh && grep -qF 'lockfile_dirty=true' $probe_dir/gh_output && grep -qF 'nginx 1.30 (sha256:aaa → sha256:ddd)' $probe_dir/gh_output && grep -qxF '1.30=sha256:ddd' $probe_dir/new_nginx_digest" \
+    0 ""
+
+# A new pinned minor has no line yet, and the line of the old minor goes.
+reset_stubs
+stub docker 'echo "sha256:aaa"'
+probe_setup '[{"php":"8.5"}]' '8.5=sha256:aaa
+' '1.28=sha256:zzz'
+run_test \
+    "probe-php-digests: nginx without baseline → seed silently and drop the old minor" \
+    "cd $probe_dir && GITHUB_OUTPUT=$probe_dir/gh_output ./scripts/workflow/probe-php-digests.sh && grep -qF 'lockfile_dirty=true' $probe_dir/gh_output && ! grep -qF 'changes<<EOF' $probe_dir/gh_output && [ \"\$(cat $probe_dir/new_nginx_digest)\" = 1.30=sha256:aaa ]" \
+    0 "Seeding new digest for nginx 1.30"
+
+reset_stubs
+stub docker 'case "$*" in *nginx*) : ;; *) echo sha256:aaa ;; esac'
+probe_setup '[{"php":"8.5"}]' '8.5=sha256:aaa
+'
+run_test \
+    "probe-php-digests: empty nginx digest → ::error:: + exit 1" \
+    "cd $probe_dir && GITHUB_OUTPUT=$probe_dir/gh_output ./scripts/workflow/probe-php-digests.sh" \
+    1 "::error::failed to read digest for nginx:1.30-alpine"
 
 # Missing GITHUB_OUTPUT env bails via :? guard
 reset_stubs
@@ -817,10 +850,13 @@ cp "$repo_root/scripts/workflow/land-php-digest-bump.sh" "$land_dir/scripts/work
 cp "$repo_root/scripts/lib/auto-bump-lib.sh" "$land_dir/scripts/lib/" 2>/dev/null || true
 
 export NEW_DIGESTS="$land_dir/new_digests"
+export NEW_NGINX_DIGEST="$land_dir/new_nginx_digest"
 
 land_setup() {
     printf '8.4=sha256:aaa\n8.5=sha256:bbb\n' > "$NEW_DIGESTS"
     printf '8.4=sha256:old\n8.5=sha256:old\n' > "$land_dir/dev/php_digests.lock"
+    printf '1.30=sha256:nnn\n' > "$NEW_NGINX_DIGEST"
+    printf '1.30=sha256:old\n' > "$land_dir/dev/nginx_digests.lock"
 }
 
 # Missing GH_TOKEN bails out before any git/gh work
@@ -983,8 +1019,31 @@ run_test \
 land_stubs
 run_test \
     "land-php-digest-bump: bump commit is created through createCommitOnBranch with the staged lockfile" \
-    "cd $land_dir && STUB_PAYLOAD=$stub_dir/payload.json STUB_LOG=$stub_dir/git.log GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=true ./scripts/workflow/land-php-digest-bump.sh >/dev/null && jq -e '.variables.input as \$in | \$in.branch.repositoryNameWithOwner == \"o/r\" and (\$in.branch.branchName | startswith(\"auto-bump/php-digests-\")) and \$in.expectedHeadOid == \"abc123\" and (\$in.fileChanges.additions | length) == 1 and \$in.fileChanges.additions[0].path == \"dev/php_digests.lock\" and (\$in.fileChanges.additions[0].contents | @base64d) == \"8.4=sha256:aaa\\n8.5=sha256:bbb\\n\"' $stub_dir/payload.json >/dev/null && jq -e '.variables.input.message | .headline == \"Update dev/php_digests.lock for PHP patch-level rebuild\" and .body == \"Signed-off-by: Test User <test@example.invalid>\"' $stub_dir/payload.json >/dev/null && echo payload-ok" \
+    "cd $land_dir && STUB_PAYLOAD=$stub_dir/payload.json STUB_LOG=$stub_dir/git.log GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=true ./scripts/workflow/land-php-digest-bump.sh >/dev/null && jq -e '.variables.input as \$in | \$in.branch.repositoryNameWithOwner == \"o/r\" and (\$in.branch.branchName | startswith(\"auto-bump/php-digests-\")) and \$in.expectedHeadOid == \"abc123\" and (\$in.fileChanges.additions | length) == 1 and \$in.fileChanges.additions[0].path == \"dev/php_digests.lock\" and (\$in.fileChanges.additions[0].contents | @base64d) == \"8.4=sha256:aaa\\n8.5=sha256:bbb\\n\"' $stub_dir/payload.json >/dev/null && jq -e '.variables.input.message | .headline == \"Update the base image digests for a rebuild\" and .body == \"Signed-off-by: Test User <test@example.invalid>\"' $stub_dir/payload.json >/dev/null && echo payload-ok" \
     0 "payload-ok"
+
+land_stubs
+run_test \
+    "land-php-digest-bump: a moved nginx digest is committed with the PHP one" \
+    "cd $land_dir && export STUB_STAGED=\$'dev/nginx_digests.lock\\ndev/php_digests.lock' && STUB_PAYLOAD=$stub_dir/payload.json GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=true ./scripts/workflow/land-php-digest-bump.sh >/dev/null && jq -e '[.variables.input.fileChanges.additions[] | {path, contents: (.contents | @base64d)}] | .[0] == {path: \"dev/nginx_digests.lock\", contents: \"1.30=sha256:nnn\\n\"} and .[1].path == \"dev/php_digests.lock\"' $stub_dir/payload.json >/dev/null && echo both-ok" \
+    0 "both-ok"
+
+# A patch release of nginx alone gets a branch of its own. A name made from the
+# PHP digests alone would meet the branch of an earlier bump, which is skipped.
+land_branch="jq -r .variables.input.branch.branchName $stub_dir/payload.json"
+land_named="cd $land_dir && STUB_PAYLOAD=$stub_dir/payload.json GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=true ./scripts/workflow/land-php-digest-bump.sh >/dev/null"
+land_stubs
+run_test \
+    "land-php-digest-bump: a moved nginx digest alone gives another branch name" \
+    "($land_named) && first=\$($land_branch) && printf '8.4=sha256:aaa\\n8.5=sha256:bbb\\n' > $NEW_DIGESTS && printf '1.30=sha256:mmm\\n' > $NEW_NGINX_DIGEST && ($land_named) && [ \"\$first\" != \"\$($land_branch)\" ] && echo two-names" \
+    0 "two-names"
+
+land_stubs
+command rm -f "$NEW_NGINX_DIGEST"
+run_test \
+    "land-php-digest-bump: missing nginx digest file → ::error:: + exit 1" \
+    "$land_run" \
+    1 "new_nginx_digest not found"
 
 # No local commit and no push of a commit. The branch is pushed at the base
 # commit only, and the mutation adds the commit on top.
