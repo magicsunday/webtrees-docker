@@ -225,9 +225,11 @@ Today's bundle:
   `ci-repository-checks`, which holds the lockstep, patch, script, launcher and
   nginx checks. It prints the output of `ci-repository-checks` first and then that
   of `ci-entrypoint`, each in one piece.
-- `make ci-webtrees-patches` tests the code that the webtrees patches change,
-  for every webtrees version in `dev/versions.json`. The patches that the
-  manifest of the version references are applied first.
+- `make ci-webtrees-patches` tests the code that the webtrees patches change
+  and the census check of webtrees, for every webtrees version in
+  `dev/versions.json`. The patches that the manifest of the version references
+  are applied first, except for the census check, which runs on the code of
+  the image.
 - `make ci-entrypoint` runs the entrypoint state-machine integration tests
   and the health check of an external database, against the canonical
   published php image (tag resolved from `dev/versions.json`).

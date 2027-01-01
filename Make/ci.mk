@@ -202,7 +202,7 @@ ci-composer-patches-lockstep: .logo ## Asserts setup/composer-core-<major.minor>
 ci-patches-apply-lockstep: .logo ## Asserts setup/patches/*.patch applies cleanly to every webtrees version in dev/versions.json.
 	$(call lockstep,patches apply lockstep,check-patches-apply.sh)
 
-ci-webtrees-patches: .logo ## Tests the code that the webtrees patches change, for every webtrees version in dev/versions.json.
+ci-webtrees-patches: .logo ## Tests the webtrees patches and the census check, for every webtrees version in dev/versions.json.
 	echo -e "${FBLUE}▶ webtrees patch tests${FRESET}"
 	tags=$$($(CI_RUN_JQ) \
 		-r 'group_by(.webtrees)[] | .[0] | "\(.webtrees)-php\(.php)"' versions.json) && \
