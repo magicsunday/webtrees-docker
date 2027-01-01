@@ -144,6 +144,17 @@ assert_lockstep_fails \
     "TLS-verify bypass detected"
 restore_worktree
 
+# The scripts without a file extension are executable files too.
+for script in install webtrees scripts/configuration; do
+    echo "Setting up: inject 'curl --insecure' into $script"
+    printf '\n# pretend bypass\ncurl --insecure https://example.com\n' >> "$worktree/$script"
+    assert_lockstep_fails \
+        "ci-tls-verify-lockstep: bypass in $script flagged" \
+        "ci-tls-verify-lockstep" \
+        "TLS-verify bypass detected"
+    restore_worktree
+done
+
 # verify=False (Python requests / urllib3 idiom).
 echo "Setting up: inject 'verify=False' into a Python module"
 printf '\n# pretend bypass\n_resp = requests.get("https://example.com", verify=False)\n' \

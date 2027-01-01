@@ -73,9 +73,9 @@ deny_patterns=(
 # Build a single alternation from the array.
 deny_pattern=$(IFS='|'; echo "(${deny_patterns[*]})")
 
-# Restrict the sweep to executable file types. The recursive grep
-# below uses --include globs; plain `Dockerfile` (no extension) is
-# added explicitly because no glob would match it.
+# Restrict the sweep to executable file types. A script without an
+# extension needs an --include entry with its name and, outside the
+# swept directories, its path.
 # Top-level compose*.yaml expands at glob time. `nullglob` keeps the
 # script working in a checkout that happens to be missing one of
 # them (e.g. partial worktree). Saved + restored locally so the
@@ -93,10 +93,14 @@ hits=$(grep -rnE \
     --include='*.mk' \
     --include='Makefile' \
     --include='Dockerfile*' \
+    --include='install' \
+    --include='webtrees' \
+    --include='configuration' \
     --exclude-dir='node_modules' \
     --exclude-dir='.git' \
     "$deny_pattern" \
     Makefile Make scripts rootfs setup tests .github Dockerfile \
+    install webtrees \
     dev \
     "${_compose_files[@]}" \
     2>/dev/null || true)
