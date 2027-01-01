@@ -67,7 +67,7 @@ new_digests=${NEW_DIGESTS:-/tmp/new_digests}
 new_nginx_digest=${NEW_NGINX_DIGEST:-/tmp/new_nginx_digest}
 for file in "$new_digests" "$new_nginx_digest"; do
     [ -f "$file" ] || {
-        echo "::error::$file not found — the probe step must run before this script"
+        echo "::error::$file not found. The probe step must run before this script."
         exit 1
     }
 done

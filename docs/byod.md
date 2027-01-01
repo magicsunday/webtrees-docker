@@ -41,7 +41,9 @@ dbcert="client.pem"
 dbca="ca.pem"
 ```
 
-The installer keeps them and adds the other settings.
+The installer keeps them and adds the other settings. Add the line `dbverify="1"` to check the certificate of the server too.
+
+The user of webtrees has to be able to read the certificate files. That is the user in `LOCAL_USER_ID`, or the user id 82 without that line.
 
 ## Your own folder for pictures
 

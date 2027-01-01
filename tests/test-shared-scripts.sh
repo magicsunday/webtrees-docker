@@ -230,9 +230,8 @@ run_test \
 # ──────────────────────────────────────────────────────────────────────
 # scripts/workflow/probe-php-digests.sh
 #
-# Tests run in a tmp_dir holding a synthetic dev/versions.json +
-# dev/php_digests.lock so the script's relative-path I/O lands on
-# fixture data, not the real repo. GITHUB_OUTPUT points at a
+# Tests run in a tmp_dir holding a synthetic dev/ directory, so the
+# script's relative-path I/O lands on fixture data, not the real repo. GITHUB_OUTPUT points at a
 # throwaway file the test inspects after each run.
 # ──────────────────────────────────────────────────────────────────────
 
@@ -319,6 +318,15 @@ probe_setup '[{"php":"8.5"}]' '8.5=sha256:aaa
 '
 run_test \
     "probe-php-digests: empty nginx digest → ::error:: + exit 1" \
+    "cd $probe_dir && GITHUB_OUTPUT=$probe_dir/gh_output ./scripts/workflow/probe-php-digests.sh" \
+    1 "::error::failed to read digest for nginx:1.30-alpine"
+
+reset_stubs
+stub docker 'case "$*" in *nginx*) exit 1 ;; *) echo sha256:aaa ;; esac'
+probe_setup '[{"php":"8.5"}]' '8.5=sha256:aaa
+'
+run_test \
+    "probe-php-digests: a failing registry call is reported" \
     "cd $probe_dir && GITHUB_OUTPUT=$probe_dir/gh_output ./scripts/workflow/probe-php-digests.sh" \
     1 "::error::failed to read digest for nginx:1.30-alpine"
 
@@ -831,13 +839,13 @@ run_test \
 # ──────────────────────────────────────────────────────────────────────
 # scripts/workflow/land-php-digest-bump.sh
 #
-# Lands the probe step's digest file on `main` via a PR + auto-merge
+# Lands the probe step's digest files on `main` via a PR + auto-merge
 # (squash). Tests cover the env `:?` guards, the open-PR /
 # branch-history idempotency skips, and the dispatch ↔ auto-merge gate.
 # The orphan-delete recreate path is tested on scripts/lib/auto-bump-lib.sh.
 #
 # Happy-path tests run in a tmp working dir holding `dev/` so the
-# lockfile `mv` lands on a throwaway, and seed a `new_digests`
+# lockfile `mv` lands on a throwaway, and seed the new digest files
 # the script hashes for its content-addressed branch name.
 # ──────────────────────────────────────────────────────────────────────
 
@@ -1029,7 +1037,8 @@ run_test \
     0 "both-ok"
 
 # A patch release of nginx alone gets a branch of its own. A name made from the
-# PHP digests alone would meet the branch of an earlier bump, which is skipped.
+# PHP digests alone would meet a branch of an earlier bump that still
+# exists, and the run would be skipped.
 land_branch="jq -r .variables.input.branch.branchName $stub_dir/payload.json"
 land_named="cd $land_dir && STUB_PAYLOAD=$stub_dir/payload.json GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=true ./scripts/workflow/land-php-digest-bump.sh >/dev/null"
 land_stubs

@@ -30,7 +30,7 @@ conventions, audit-loop discipline) live in
 | `renovate.json` | Renovate config: extends the shared preset of the account and enables only the managers for GitHub Actions and npm. Image tags and digest pins move through the check workflows, the bump scripts or by hand, and the Python tool pins are bounded by hand, see `docs/maintenance.md` |
 | `.github/workflows/build.yml` | Image build + smoke matrix (manual / tag-triggered) |
 | `.github/workflows/check-versions.yml` | Daily cron polling upstream webtrees releases. For a new release it changes the files that the lockstep checks tie to it on a branch, builds and publishes the images from there and then opens a PR with auto-merge |
-| `.github/workflows/check-php.yml` | Daily cron polling Docker Hub for new PHP minors and for changed digests of the pinned PHP and nginx images (builds and publishes the images of a moved digest from a branch and then opens a PR that updates `dev/php_digests.lock` and `dev/nginx_digests.lock`) |
+| `.github/workflows/check-php.yml` | Daily cron polling Docker Hub for new PHP minors and for changed digests of the pinned PHP and nginx images (builds and publishes the images of a moved digest from a branch and then opens a PR that updates the lock file of each moved digest, `dev/php_digests.lock` or `dev/nginx_digests.lock`) |
 | `.github/workflows/check-nginx.yml` | Daily cron polling Docker Hub for new nginx minors |
 | `.github/workflows/check-mariadb.yml` | Daily cron polling Docker Hub for new MariaDB 11.x minors |
 | `docs/developing.md` | Module-maintainer guide |
