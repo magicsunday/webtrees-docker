@@ -77,7 +77,8 @@ Each invariant is enforced by a `ci-*-lockstep` Make target.
   to the lines that still have it. Once no line needs the patch, remove it
   with its `Dockerfile` guard, `tests/lib/empty-response-check.php`, its
   call in `tests/test-webtrees-patches.sh` and this entry.
-* `skip-cached-family-members.patch` is **transitional**, for the 2.2 line only. A webtrees release that contains the change no longer accepts the patch, so `ci-patches-apply-lockstep` fails for its line. Drop the reference from the manifests of that line then, together with the rows of its older releases in `dev/versions.json`. Once no line needs the patch, remove it with its `Dockerfile` guard, `tests/lib/family-members-check.php`, its part of `tests/test-webtrees-patches.sh` and this entry. `ci-webtrees-patches` runs the published image of every line, so a new release needs its image build first. Its test is `tests/lib/family-members-check.php`.
+* `skip-cached-family-members.patch` is **transitional**, for the 2.2 line only. A webtrees release that contains the change no longer accepts the patch, so `ci-patches-apply-lockstep` fails for its line. Drop the reference from the manifests of that line then, together with the rows of its older releases in `dev/versions.json`. Once no line needs the patch, remove it with its `Dockerfile` guard, `tests/lib/family-members-check.php`, its part of `tests/test-webtrees-patches.sh` and this entry. `ci-webtrees-patches` runs the published image of every line, so a new release needs its image build first.
+* The census check of webtrees needs no patch. The `Dockerfile` rejects a release without it, and `tests/lib/census-check.php` runs the census actions on the published image of every line.
 * `prefer-own-modules-<major.minor>.patch` is **permanent**, because the
   folder `bundled_modules/` exists in this image only. Its test is
   `tests/lib/own-modules-check.php`.

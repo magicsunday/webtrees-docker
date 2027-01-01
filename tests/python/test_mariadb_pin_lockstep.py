@@ -4,9 +4,10 @@ The MariaDB tag `mariadb:X.Y` is hardcoded in these files:
 
   * `compose.mariadb.yaml`
   * `compose.external-db.yaml` (the client for the backup)
+  * `docs/diy.md` (the compose file of the guide)
 
-The check-mariadb.yml cron workflow reads `compose.mariadb.yaml` as
-the canonical source — it would silently miss a drift in any of the
+The check-mariadb.yml cron workflow reads the pin of `compose.mariadb.yaml`
+as the canonical source — it would silently miss a drift in any of the
 others. This test enforces that all of them agree.
 """
 
@@ -18,8 +19,8 @@ from pathlib import Path
 import pytest
 
 
-# Pattern symmetric with the check-mariadb.yml workflow's
-# `^\s*image:\s*mariadb:[0-9]+\.[0-9]+` grep — both must accept the same
+# Pattern symmetric with the grep of
+# scripts/lockstep/parse-mariadb-pin.sh — both must accept the same
 # line shapes. The trailing portion is `(?:\s.*)?$` (not `\s*$`) so a
 # YAML inline comment like `image: mariadb:11.8  # rolling-minor` is
 # accepted by BOTH parsers; otherwise the workflow would parse a pin
@@ -33,6 +34,7 @@ _PIN_RE = re.compile(
 _PIN_SITES = (
     "compose.mariadb.yaml",
     "compose.external-db.yaml",
+    "docs/diy.md",
 )
 
 
@@ -68,7 +70,7 @@ def test_mariadb_pin_consistent_across_all_sites(
 
 
 def test_pin_regex_accepts_trailing_comment() -> None:
-    """Symmetry guard with the workflow grep: a trailing YAML comment on
+    """Symmetry guard with the grep of parse-mariadb-pin.sh: a trailing YAML comment on
     the image line is a valid (if unusual) shape that both parsers must
     accept. Without this case the lockstep test would report a missing
     pin while the workflow scans against it."""
@@ -99,9 +101,9 @@ def test_pin_regex_accepts_bare_eol_image_line() -> None:
 
 def test_pin_regex_rejects_patch_pinned_x_y_z() -> None:
     """Pin policy: X.Y rolling-minor only. A `mariadb:11.9.3` literal
-    would freeze on a specific patch while the workflow continues to
-    treat the pin as `11.9` (after the workflow's sed strip). Both
-    the workflow grep and this regex must REJECT the X.Y.Z shape so
+    would freeze on a specific patch while parse-mariadb-pin.sh would
+    have to treat the pin as `11.9`. Both
+    its grep and this regex must REJECT the X.Y.Z shape so
     a contributor switching to a patch-pin gets a loud lockstep
     failure pointing at the policy violation."""
     sample = "        image: mariadb:11.9.3"

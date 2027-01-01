@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bump the MariaDB image pin across all shipped compose sites.
+"""Bump the MariaDB image pin in the shipped compose files and the guide.
 
 Used to action a `check-mariadb.yml` tracking issue (or any operator-
 driven MariaDB minor bump). The lockstep test
@@ -30,6 +30,7 @@ _CANONICAL = pathlib.Path("compose.mariadb.yaml")
 _PIN_SITES: tuple[str, ...] = (
     "compose.mariadb.yaml",
     "compose.external-db.yaml",
+    "docs/diy.md",
 )
 
 _MINOR_RE = re.compile(r"^[0-9]+\.[0-9]+$")

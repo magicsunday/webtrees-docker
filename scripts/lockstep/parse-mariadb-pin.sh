@@ -24,8 +24,7 @@ canonical="${repo_root}/compose.mariadb.yaml"
 # `mariadb:X.Y` (e.g. the BYOD bind-mount explainer) cannot be
 # misread by `head -1`. The regex tolerates a trailing comment and
 # rejects X.Y.Z patch-pinned variants — the rolling-minor pin is the
-# project's contract. Symmetric with `_PIN_RE` in
-# tests/python/test_mariadb_pin_lockstep.py.
+# project's contract.
 #
 # `|| true` keeps the script alive under set -euo pipefail when grep
 # finds zero matches, so the `[ -z … ]` guard can produce the
