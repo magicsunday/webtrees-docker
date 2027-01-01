@@ -139,8 +139,7 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
  # Verify each patch actually applied, by a string that the patch adds.
  # COMPOSER_EXIT_ON_PATCH_FAILURE has stopped the build before when a patch
  # fails, so the guards catch a patch that the manifest does not reference.
- # A 2.2 release brings the census check itself, so there that guard only
- # rejects a release without the check.
+ # The census check has no patch. Its guard rejects a release without it.
  && grep -q "Upgrade-lock: bundled image is immutable" \
         vendor/fisharebest/webtrees/app/Services/UpgradeService.php \
  && { test "$(cat vendor/fisharebest/webtrees/app/Http/RequestHandlers/UpgradeWizard*.php \
@@ -148,7 +147,7 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
         || { echo "block-upgrade-wizard.patch does not cover every handler of the upgrade" >&2; exit 1; }; } \
  && { grep -q "Invalid census" \
         vendor/fisharebest/webtrees/app/Module/CensusAssistantModule.php \
-        || { echo "webtrees ${WEBTREES_VERSION} lacks the census check. The 2.2 line needs 2.2.7 or later (WEBTREES_VERSION in .env), the 2.1 line gets it by a patch." >&2; exit 1; }; } \
+        || { echo "webtrees ${WEBTREES_VERSION} lacks the census check. The 2.1 line needs 2.1.29 or later, the 2.2 line 2.2.7 or later (WEBTREES_VERSION in .env)." >&2; exit 1; }; } \
  && grep -q "An empty body would become a non-empty stream" \
         vendor/fisharebest/webtrees/app/Http/Middleware/CompressResponse.php \
  && grep -q 'bundledModules(\$own)' \
@@ -261,7 +260,7 @@ RUN test -n "${WEBTREES_VERSION}" || { echo "WEBTREES_VERSION cannot be empty" >
         || { echo "block-upgrade-wizard.patch does not cover every handler of the upgrade" >&2; exit 1; }; } \
  && { grep -q "Invalid census" \
         vendor/fisharebest/webtrees/app/Module/CensusAssistantModule.php \
-        || { echo "webtrees ${WEBTREES_VERSION} lacks the census check. The 2.2 line needs 2.2.7 or later (WEBTREES_VERSION in .env), the 2.1 line gets it by a patch." >&2; exit 1; }; } \
+        || { echo "webtrees ${WEBTREES_VERSION} lacks the census check. The 2.1 line needs 2.1.29 or later, the 2.2 line 2.2.7 or later (WEBTREES_VERSION in .env)." >&2; exit 1; }; } \
  && grep -q "An empty body would become a non-empty stream" \
         vendor/fisharebest/webtrees/app/Http/Middleware/CompressResponse.php \
  && grep -q 'bundledModules(\$own)' \

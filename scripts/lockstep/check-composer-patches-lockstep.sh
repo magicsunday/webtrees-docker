@@ -3,7 +3,7 @@
 # agree on every key OUTSIDE the documented divergence set:
 #   * `name`                                  — core vs full differ
 #   * `description`                           — core vs full differ
-#   * `require["fisharebest/webtrees"]`       — `~2.1.0` vs `~2.2.7`
+#   * `require["fisharebest/webtrees"]`       — `~2.1.29` vs `~2.2.7`
 #   * `require["magicsunday/webtrees-*"]`     — full carries chart deps, core does not
 #   * `extra.patches`                         — 2.1 and 2.2 need different patches
 #

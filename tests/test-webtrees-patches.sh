@@ -46,8 +46,6 @@ for tag in "$@"; do
         git -C "$source_dir" apply "$repo/setup/$patch"
     done <<<"$patches"
 
-    run_check "$tag" "$source_dir" census-check.php \
-        "only the offered census classes are accepted"
     run_check "$tag" "$source_dir" empty-response-check.php \
         "an empty response announces no content"
     run_check "$tag" "$source_dir" upgrade-wizard-check.php \
