@@ -13,9 +13,8 @@ services:
     nginx:
         environment:
             # A line ENFORCE_HTTPS in .env does not switch the redirect to https off.
-            # nginx skips it only for a request that a trusted sender marks with
-            # X-Forwarded-Proto, that is the host itself, a network in 172.16.0.0/12
-            # or fc00::/7, or one named in NGINX_TRUSTED_PROXIES.
+            # nginx skips it only for a request with X-Forwarded-Proto: https from a
+            # sender it trusts, see "HTTPS trust gate" in docs/customizing.md.
             - ENFORCE_HTTPS=TRUE
             - ACME_DOMAIN=${DOMAIN:?Set DOMAIN in .env}
             # Another authority than Let's Encrypt, for example its staging one
