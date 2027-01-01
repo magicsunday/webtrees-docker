@@ -32,7 +32,7 @@ The images of the old version take up space. Remove a folder in `backup/` that y
 
 Several installations on one computer share the downloaded images. After you went back to an older version in one of them, run `./webtrees update` in each of the others before you start it again.
 
-Stop an installation with `./webtrees stop` rather than `docker compose down`, because `./webtrees update` needs the containers. If you removed them and went back to an older version in another installation since, run `docker compose pull`, which downloads the images, before `./webtrees start`. This can bring a newer webtrees, which brings the database to its version without a backup.
+Stop an installation with `./webtrees stop` rather than `docker compose down`, because `./webtrees update` needs the containers. If you removed them and went back to an older version in another installation since, run `./webtrees backup` and `docker compose pull`, which downloads the images, before `./webtrees start`. This can bring a newer webtrees, which brings the database to its version without a backup.
 
 ## Which version you get
 

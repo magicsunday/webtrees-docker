@@ -29,7 +29,7 @@ webtrees reads the settings at every start. For a setting that webtrees stores, 
 | `MARIADB_DATABASE` | `webtrees` | Name of the database. |
 | `MARIADB_USER` | `webtrees` | User of webtrees in the database. |
 | `MARIADB_PASSWORD` | none, needed with a database server | Password of that user. The database takes it over only when it is created. |
-| `MARIADB_PASSWORD_FILE` | none | Path inside the container to a file whose content becomes `MARIADB_PASSWORD`. |
+| `MARIADB_PASSWORD_FILE` | none | Path inside the container to a file whose content becomes `MARIADB_PASSWORD`. The database that comes with the installation needs `MARIADB_PASSWORD` itself. |
 | `MARIADB_ROOT_PASSWORD` | none, needed with the database that comes with the installation | Root password of that database. It counts only when the database is created. |
 | `MARIADB_ROOT_PASSWORD_FILE` | none | Path to a file whose content becomes `MARIADB_ROOT_PASSWORD`, in a compose file of your own. |
 | `SQLITE_DBNAME` | `webtrees` with `compose.sqlite.yaml`, otherwise unset | Name of the SQLite file without its ending, not a path. When it is set, webtrees uses the file `data/<SQLITE_DBNAME>.sqlite` and ignores the `MARIADB_…` variables. |
@@ -44,7 +44,7 @@ webtrees reads the settings at every start. For a setting that webtrees stores, 
 | `WT_ADMIN_REAL_NAME` | derived from `WT_ADMIN_USER` | Display name of the first administrator. |
 | `WT_SMTP_HOST` | none | Mail server for the mails of webtrees. Without it the mail settings of the control panel stay. This also holds after you remove the line, so switch the mail server off in the control panel then. |
 | `WT_SMTP_PORT` | `25` | Port of the mail server, from 1 to 65535. Common values are 25, 465 (SMTPS) and 587 (with STARTTLS). |
-| `WT_SMTP_HELO` | name of the container | Name sent to the mail server, for servers that check it. |
+| `WT_SMTP_HELO` | empty | Name sent to the mail server, for servers that check it. |
 | `WT_SMTP_FROM_NAME` | none | Name shown as sender of the mails. |
 | `WT_SMTP_AUTH_USER` | none | User name for the mail server. With it a password is needed, otherwise webtrees does not start. |
 | `WT_SMTP_AUTH_PASSWORD` | none | Password for the mail server. |

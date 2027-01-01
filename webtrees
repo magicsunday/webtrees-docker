@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Start, stop, backup, restore and update of the webtrees installation in this folder.
+# Start, stop, logs, backup, restore and update of the webtrees installation in this folder.
 #
 # Bash 3.2 has to run this script, because macOS brings no newer one.
 
