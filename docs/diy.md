@@ -158,7 +158,7 @@ The `phpfpm` entrypoint does these steps at each start, in this order (see `main
 ## Minimal hand-written compose example
 
 A working stack in one file.
-Adjust to taste. Create the `secrets/` directory next to this file
+Adjust to taste. Use Docker Compose 2.17 or later, as for an installation. Create the `secrets/` directory next to this file
 before `docker compose up`.
 
 ```yaml
