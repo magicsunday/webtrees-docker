@@ -21,12 +21,18 @@ trap 'rm -rf -- "$work"' EXIT
 fail=0
 
 # run_check <image-tag> <source-dir> <check-file> <description>
+# An empty source directory checks the code of the image itself.
 run_check() {
     local tag=$1 source_dir=$2 check=$3 description=$4
+    local -a source_mount=()
+
+    if [[ -n "$source_dir" ]]; then
+        source_mount=(-v "$source_dir/app:/opt/webtrees-dist/html/vendor/fisharebest/webtrees/app:ro")
+    fi
 
     if docker run --rm --network none --entrypoint php \
         -v "$repo/tests/lib/$check:/$check:ro" \
-        -v "$source_dir/app:/opt/webtrees-dist/html/vendor/fisharebest/webtrees/app:ro" \
+        "${source_mount[@]}" \
         "ghcr.io/magicsunday/webtrees-php:$tag" "/$check"; then
         echo "PASS  $tag: $description"
     else
@@ -46,7 +52,7 @@ for tag in "$@"; do
         git -C "$source_dir" apply "$repo/setup/$patch"
     done <<<"$patches"
 
-    run_check "$tag" "$source_dir" census-check.php \
+    run_check "$tag" "" census-check.php \
         "only the offered census classes are accepted"
     run_check "$tag" "$source_dir" empty-response-check.php \
         "an empty response announces no content"

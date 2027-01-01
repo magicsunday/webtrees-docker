@@ -2,7 +2,6 @@
 
 /**
  * Runs the Census Assistant of the webtrees release in this image.
- * tests/test-webtrees-patches.sh mounts the code under test over the one in the image.
  */
 
 declare(strict_types=1);
