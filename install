@@ -411,8 +411,8 @@ main() {
     address=${HOST_LAN_IP-$(lan_address)}
     # Docker Compose would take a value of the shell in place of the line in .env.
     unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES APP_PORT DOMAIN SQLITE_DBNAME \
-        SELF_SIGNED_HOST ENFORCE_HTTPS NGINX_TRUSTED_PROXIES ACME_DIRECTORY ENVIRONMENT DEV_DOMAIN \
-        "${!LOCAL_@}" "${!MARIADB_@}" "${!TRAEFIK_@}" "${!WEBTREES_@}"
+        SELF_SIGNED_HOST ENFORCE_HTTPS NGINX_TRUSTED_PROXIES ACME_DIRECTORY ENVIRONMENT DEV_DOMAIN UPLOAD_LIMIT \
+        "${!LOCAL_@}" "${!MARIADB_@}" "${!PHP_@}" "${!TRAEFIK_@}" "${!WEBTREES_@}" "${!WT_SMTP_@}"
 
     if [[ -z "$installed" ]]; then
         present=$(docker ps --all --quiet --filter "label=com.docker.compose.project=$name" </dev/null)
