@@ -368,7 +368,8 @@ update() {
     exec ./webtrees finish-update "$folder"
 }
 
-# setting <name> prints the value of a line of .env.
+# setting <name> prints the value of a line of .env without its quotes. Docker Compose also
+# evaluates ${...} and escapes, so this is no way to read a password.
 setting() {
     sed -nE "s/^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*=[[:space:]]*//p" .env | tail -n 1 \
         | sed -e 's/[[:space:]]#.*//' -e 's/[[:space:]]*$//' -e "s/^'\(.*\)'\$/\1/" -e 's/^"\(.*\)"$/\1/'
@@ -610,7 +611,7 @@ main() {
         || fail "Docker does not answer. Start it, or run this command with sudo."
 
     case "$command" in
-        start) hint="webtrees did not start. The messages: ./webtrees logs"; start ;;
+        start) hint="webtrees did not start. The reason stands above, ./webtrees logs shows more."; start ;;
         stop) quiet docker compose stop </dev/null; say "webtrees is stopped" ;;
         logs) docker compose logs --tail 100 </dev/null ;;
         backup) hint="The backup is not complete."; backup "$scope" ;;

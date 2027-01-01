@@ -141,16 +141,28 @@ check "a domain is the address" says "Address:   https://webtrees.example.org"
 echo "WEBTREES_BASE_URL=https://example.org/tree" >> .env
 run start
 check "a base URL wins" says "Address:   https://example.org/tree"
+echo "WEBTREES_BASE_URL='https://example.org/quoted' # a note" >> .env
+run start
+check "quotes and a comment are no part of it" eval "grep -qx 'Address:   https://example.org/quoted' /tmp/out"
 check "a failing setup ends with an error" refused FAIL_ON="phpfpm true" start
+check "the message names the logs" says "./webtrees logs"
 check "stop ends well" run stop
-check "stop stops the containers" called "compose stop"
+check "stop stops every container" grep -qx "compose stop *" /tmp/calls
 check "stop removes nothing" never "down"
+check "a failed stop ends with an error" refused FAIL_ON="compose stop" stop
 check "logs ends well" run logs
-check "logs shows the last messages" called "compose logs --tail 100"
+check "logs shows the last messages of every container" grep -qx "compose logs --tail 100 *" /tmp/calls
 for command in start stop logs; do
     check "$command takes no argument" refused "$command" phpfpm
     check "$command with an argument touches nothing" never "compose"
 done
+
+installation
+run start
+check "no address is named without one in .env" eval "! grep -q 'Address:' /tmp/out"
+printf '%s\n' SELF_SIGNED_HOST=fd00::5 APP_PORT=1 APP_PORT=8443 >> .env
+run start
+check "the last line counts, and IPv6 gets brackets" says "Address:   https://[fd00::5]:8443"
 
 installation
 run backup --database-only
