@@ -113,7 +113,7 @@ hits=$(printf '%s\n' "$hits" \
     | { grep -vE '^(scripts/lockstep/check-tls-verify\.sh|tests/lockstep/sources\.sh):|^$' || true; })
 
 if [ -n "$hits" ]; then
-    echo "::error::TLS-verify bypass detected in executable files. Remove the bypass — do NOT commit with an exception marker. Operator-facing debug techniques belong in docs/https-certs.md, not in code." >&2
+    echo "::error::TLS-verify bypass detected in executable files. Remove the bypass — do NOT commit with an exception marker." >&2
     printf '%s\n' "$hits" >&2
     exit 1
 fi
