@@ -6,7 +6,7 @@ You do not need it for your own changes to an installation. They belong in `comp
 
 ## Images
 
-All four stack images live on GHCR (the tooling image `webtrees-docker-module-base` is for module maintainers and not part of a stack):
+The three images of a stack lie on GHCR. The tooling image `webtrees-docker-module-base` is for module maintainers and not part of a stack.
 
 | Image | Purpose |
 |---|---|
@@ -14,20 +14,13 @@ All four stack images live on GHCR (the tooling image `webtrees-docker-module-ba
 | `ghcr.io/magicsunday/webtrees-php-full` | PHP-FPM runtime, **full edition** (release + custom-module bundle from `setup/composer-full-<major.minor>.json`). |
 | `ghcr.io/magicsunday/webtrees-nginx` | nginx with the project's vhost + trust-proxy map. Reverse-proxies php-fpm. |
 
-Tag shape: `<webtrees-version>-php<php-version>` for the two php
-images, plain semver for nginx
-(e.g. `1.30-r3`), `latest` available on all four. The full matrix
-lives in [`dev/versions.json`](../dev/versions.json); every
-pair in it has a tag.
+The two PHP images have tags of the form `<webtrees-version>-php<php-version>`, nginx has plain version tags (for example `1.30-r3`), and all three have `latest`. The full matrix lives in [`dev/versions.json`](../dev/versions.json), and every pair in it has a tag.
 
-Both arches (`linux/amd64`, `linux/arm64`) are published natively on
-every tag (#127), so `docker pull` picks the right manifest entry.
+Both architectures (`linux/amd64`, `linux/arm64`) are published natively on every tag, so `docker pull` picks the right one.
 
 ## Contract: required environment per service
 
-The authoritative table — every variable, default, consumer file — is
-[`env-vars.md`](env-vars.md). The subset below covers what a runtime
-DIY stack has to set.
+[All settings](env-vars.md) lists every variable and its default. The subset below covers what a stack of your own has to set.
 
 ### `phpfpm` (image: `ghcr.io/magicsunday/webtrees-php[-full]`)
 
@@ -52,10 +45,7 @@ The browser setup wizard of webtrees is not used, so set `WT_ADMIN_USER` and its
 | `WT_ADMIN_EMAIL` | optional | Email for the first admin account. |
 | `WT_ADMIN_PASSWORD_FILE` | for the first start | Path inside the container to a file containing the admin password. Trailing newlines are removed. |
 
-Optional SMTP — covered in full in `env-vars.md` under the `WT_SMTP_*`
-prefix. Set `WT_SMTP_HOST` to activate; the entrypoint writes the
-corresponding rows into webtrees' `site_setting` table on every boot.
-A wrong port or a login name without a password stops the start.
+Mail is optional. [All settings](env-vars.md) lists the `WT_SMTP_*` variables. Set `WT_SMTP_HOST` to use them, and the entrypoint writes them into the `site_setting` table of webtrees at every start. A wrong port or a login name without a password stops the start.
 
 ### `nginx` (image: `ghcr.io/magicsunday/webtrees-nginx`)
 
@@ -65,26 +55,21 @@ A wrong port or a login name without a password stops the start.
 | `ACME_DIRECTORY` | no | Directory URL of another ACME authority for the certificate. |
 | `SELF_SIGNED_HOST` | no | Address or name under which the site is opened. nginx then makes a certificate of its own for it and listens on port 443. It keeps it in `/etc/nginx/tls`, so mount a volume there. |
 | `ENFORCE_HTTPS` | no (default `FALSE`) | nginx redirects http → https when `TRUE` and the request did not arrive with `X-Forwarded-Proto: https`. |
-| `NGINX_TRUSTED_PROXIES` | conditional | CIDR list of upstream proxies whose `X-Forwarded-Proto` header may be trusted. Required if the stack sits behind a reverse proxy / load balancer; leave unset for direct-publish stacks. See [`https-certs.md`](https-certs.md) for the trust-gate behaviour. |
+| `NGINX_TRUSTED_PROXIES` | conditional | CIDR list of upstream proxies whose `X-Forwarded-Proto` header may be trusted. Required if the stack sits behind a reverse proxy / load balancer. Leave it unset for direct-publish stacks. See [Too many redirects behind your own proxy](https-certs.md#too-many-redirects-behind-your-own-proxy). |
 
 ### SQLite (no separate service)
 
-For the lightest install — single-tree, low traffic, NAS — webtrees
-writes to a single SQLite file in the data folder. The stack
-then needs phpfpm and nginx only.
+For the lightest installation, for example one tree with few visitors on a NAS, webtrees writes to a single SQLite file in the data folder. The stack then needs phpfpm and nginx only.
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `SQLITE_DBNAME` | yes (when no `MARIADB_*`) | Basename of the SQLite database (NOT a path): letters, digits, `.`, `_` and `-`, starting with a letter, a digit or `_`. Webtrees resolves it to `data/<value>.sqlite` under its own `ROOT_DIR`, which the image redirects to `/var/www/html/data/` via a symlink. With `SQLITE_DBNAME: webtrees` the file is `/var/www/data/webtrees.sqlite`, which `/var/www/html/data` links to. The entrypoint switches `config.ini.php` to `dbtype = sqlite` when this variable is present. |
+| `SQLITE_DBNAME` | yes (when no `MARIADB_*`) | Base name of the SQLite database (not a path): letters, digits, `.`, `_` and `-`, starting with a letter, a digit or `_`. webtrees uses the file `data/<value>.sqlite`. With `SQLITE_DBNAME: webtrees` the file is `/var/www/data/webtrees.sqlite`, which `/var/www/html/data` links to. The entrypoint switches `config.ini.php` to `dbtype = sqlite` when this variable is present. |
 
-DO NOT also set `MARIADB_*` envs alongside `SQLITE_DBNAME` — the
-entrypoint picks the sqlite branch the moment `SQLITE_DBNAME` is
-non-empty, so the MariaDB values would be silently ignored.
+Do not set `MARIADB_*` variables together with `SQLITE_DBNAME`. webtrees uses SQLite as soon as `SQLITE_DBNAME` is not empty and ignores the MariaDB values.
 
 ### MariaDB (the image of `compose.mariadb.yaml`, or your own)
 
-The project does not publish a custom MariaDB image — any compatible
-mariadb / mysql tag works. The compose file below names the one that an installation uses.
+The project publishes no MariaDB image of its own, any compatible `mariadb` or `mysql` tag works. The compose file below names the one that an installation uses.
 
 ## Volumes
 
@@ -103,9 +88,7 @@ Docker creates a missing `data` or `modules` folder for root, and the container 
 
 ## Healthchecks
 
-The published images do NOT carry built-in `HEALTHCHECK` directives
-(deliberate — operators wire them at compose level so the probe
-script is visible to the operator). Wire one yourself:
+The published images have no built-in `HEALTHCHECK`, so that the check is visible in your compose file. Add one yourself:
 
 ```yaml
 phpfpm:
@@ -127,39 +110,25 @@ nginx:
         start_period: 5m
 ```
 
-The `X-Forwarded-Proto: https` header in the nginx probe bypasses the
-`ENFORCE_HTTPS=TRUE` redirect. Without it, nginx emits a 301 to
-`https://localhost:443`. `curl -sf` does NOT follow redirects (no
-`-L`) and treats 3xx as success — the probe would exit 0, masking
-the redirect loop instead of detecting it. The header tells nginx
-that the upstream already terminated TLS so a 200 comes back
-directly. Drop the header only if `ENFORCE_HTTPS` is `FALSE`.
+The header `X-Forwarded-Proto: https` in the check of nginx skips the redirect of `ENFORCE_HTTPS=TRUE`. Without it nginx answers with a redirect, which `curl -sf` counts as success, so the check would hide a redirect loop. Drop the header only if `ENFORCE_HTTPS` is `FALSE`.
 
 ## Trusted-proxy / X-Forwarded-* handling
 
-The nginx image carries a `geo` map that decides which client's
-`X-Forwarded-Proto` header is trusted. By default it trusts the host
-itself and the networks in `172.16.0.0/12`, which Docker uses first.
+nginx trusts the header `X-Forwarded-Proto` only from the computer itself and from the networks in `172.16.0.0/12` and `fc00::/7`, which Docker uses first.
 
-Behind a reverse proxy / load balancer, set
-`NGINX_TRUSTED_PROXIES=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16` (or
-the specific CIDR of your proxy). Wildcards like `0.0.0.0/0` are
-explicitly rejected at startup — the trust gate refuses to trust
-everyone. Full reasoning in [`https-certs.md`](https-certs.md).
+Behind a proxy or load balancer in another network, set `NGINX_TRUSTED_PROXIES` to the network of your proxy only, for example `10.42.0.0/16`. Wildcards such as `0.0.0.0/0` are refused at the start. See [Too many redirects behind your own proxy](https-certs.md#too-many-redirects-behind-your-own-proxy).
 
 ## What a start does
 
 The `phpfpm` entrypoint does these steps at each start, in this order (see `main()` in `rootfs/docker-entrypoint.sh`):
 
-1. **Code**: compares the id of the code in the image with the one in the code volume and replaces the code when they differ. It then links `data/` and the modules folder of webtrees to `/var/www/data` and `/var/www/modules`. It refuses a code volume that holds files of another layout, for example an installation with its data, see [Installations of an earlier version](upgrade.md#installations-of-an-earlier-version).
+1. **Code**: compares the id of the code in the image with the one in the code volume and replaces the code when they differ. It then links `data/` and the modules folder of webtrees to `/var/www/data` and `/var/www/modules`. It refuses a code volume that holds files of another layout, for example an installation with its data.
 2. **Setup**: writes `data/config.ini.php` from the environment, creates or updates the tables and makes sure that there is an administrator. The start fails while webtrees has none and `WT_ADMIN_USER` is not set.
 3. **SMTP rows** (with `WT_SMTP_HOST`): writes the `WT_SMTP_*` values into the `site_setting` table of webtrees.
 
 ## Minimal hand-written compose example
 
-A working stack in one file.
-Adjust to taste. Use Docker Compose 2.17 or later, as for an installation. Create the `secrets/` directory next to this file
-before `docker compose up`.
+A working stack in one file, which you can adjust. Use Docker Compose 2.17 or later, as for an installation. Create the `secrets/` folder next to this file before `docker compose up`.
 
 ```yaml
 volumes:
@@ -259,22 +228,15 @@ chmod 0400 secrets/*
 docker compose up -d
 ```
 
-The compose `secrets:` mechanism mounts each file under
-`/run/secrets/<name>` inside the container; `MARIADB_PASSWORD_FILE`
-points at that path, so no password stands in the YAML or in the output of
-`docker inspect`. The entrypoint reads the file into an environment variable
-of the container, which the pages of webtrees cannot read.
+The compose `secrets:` mechanism mounts each file under `/run/secrets/<name>` inside the container, and `MARIADB_PASSWORD_FILE` points at that path, so no password stands in the YAML or in the output of `docker inspect`. The entrypoint reads the file into an environment variable of the container, which the pages of webtrees cannot read.
 
 webtrees reads the administrator password at the first start only. Read it with `cat secrets/admin_password`, sign in as `admin` and keep the password in a safe place or change it. After that you can remove `WT_ADMIN_USER`, `WT_ADMIN_PASSWORD_FILE` and the `admin_password` secret from the compose file, run `docker compose up -d` and then delete `secrets/admin_password`.
 
-After the stack is healthy, webtrees is reachable at
-`https://<address of the server>:8443/`. The browser warns once, because nginx made the certificate itself. Pretty-URLs (`WEBTREES_REWRITE_URLS=1`),
-HTTPS termination, SMTP, BYOD external-db etc. all
-map to the variables in [`env-vars.md`](env-vars.md).
+After the stack is healthy, webtrees is reachable at `https://<address of the server>:8443/`. The browser warns once, because nginx made the certificate itself. Readable addresses (`WEBTREES_REWRITE_URLS=1`), HTTPS through a proxy, mail and your own database server map to the variables in [all settings](env-vars.md).
 
 ## Cross-references
 
-- [`env-vars.md`](env-vars.md), authoritative env-var inventory.
-- [`byod.md`](byod.md), own database and own folders with the installer.
-- [`https-certs.md`](https-certs.md), TLS / trusted-proxy details.
-- [`../README.md`](../README.md), installation with the installer.
+- [All settings](env-vars.md)
+- [Your own database and folders](byod.md), with the installer
+- [HTTPS and certificates](https-certs.md)
+- [README](../README.md), installation with the installer

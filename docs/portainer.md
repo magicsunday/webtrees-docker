@@ -1,10 +1,10 @@
 # webtrees with Portainer
 
-Portainer can run webtrees as a stack straight from this Git repository. In Portainer Community Edition the stack works with its own database and with a database in another stack.
+Portainer can run webtrees as a stack straight from this Git repository. In Portainer Community Edition the stack works with its own database and with a database in another stack. The `./webtrees …` commands of the other guides do not work with Portainer.
 
 ## Create the stack
 
-1. Open **Stacks** and choose **Add stack**. Give the stack a name that no other installation on this server used, also none that was made without Portainer. A new stack takes over the database volume of an installation with the same name, so do not use `webtrees` if you installed with `install` before. The name is taken when the **Volumes** page lists a volume that starts with the name and ends with `_database`. If an old installation uses the database that the new stack shall use, stop it first.
+1. Open **Stacks** and choose **Add stack**. Give the stack a name that no installation on this server has used before, also none that was made without Portainer. A stack with an old name takes over its database. The **Volumes** page shows used names as a volume `<name>_database`. Do not use `webtrees` if you ever installed with the installer in a folder named `webtrees`. If another installation still uses the database you want, stop it first.
 2. As build method choose **Repository**.
 3. Fill in these fields:
 
@@ -21,14 +21,14 @@ Portainer can run webtrees as a stack straight from this Git repository. In Port
 
 ## Use a database server that you have already
 
-The stack can use your own MariaDB or MySQL server in place of the `db` container. Create the database and the user on that server first, as described in [Own database](byod.md#own-mariadb-or-mysql-server). Then change the stack like this:
+The stack can use your own MariaDB or MySQL server in place of the `db` container. Create the database and the user on that server first, as described in [Your own MariaDB or MySQL server](byod.md#your-own-mariadb-or-mysql-server). Then change the stack like this:
 
 | Where the server is | Additional paths | `MARIADB_HOST` |
 |---|---|---|
 | In another stack on the same machine, in a Docker network with the same name as its container | `compose.external.yaml` and `compose.selfsigned.yaml` | That name |
 | Anywhere else, reached by its address | `compose.external-db.yaml` and `compose.selfsigned.yaml` | The address |
 
-With `compose.external.yaml` every container in the Docker network of the database can reach the PHP service of webtrees directly. Use this way only when you trust all of them, otherwise connect by the address of the server.
+With `compose.external.yaml` every container in the Docker network of the database can reach webtrees directly. Use this way only when you trust all of them, otherwise connect by the address of the server.
 
 Leave out `MARIADB_ROOT_PASSWORD`. Set `MARIADB_PASSWORD` to the password of the user on your server, and `MARIADB_DATABASE` and `MARIADB_USER` if they are not `webtrees`. There is no `db` container, so save and restore the database with the tools of your server, not with the steps below.
 
@@ -53,7 +53,7 @@ Use only letters and digits in the passwords. Portainer reads a `$` in a value a
 
 The two folders are needed because the usual folders `./data` and `./modules` do not point to a folder of yours in Portainer Community Edition.
 
-To find the two numbers, run the command `id` on the server as that user. Set them at the first deploy. If you add them later, webtrees does not start and the log names the `chown` command that fixes the owner of the folder.
+To find the two numbers, run the command `id` on the server as that user. Set them at the first deploy. If you add them later, webtrees does not start and the messages of the container name the `chown` command that fixes the owner of the folder.
 
 These variables are optional:
 
@@ -68,13 +68,13 @@ The `WT_ADMIN` variables only create the first administrator. Changing them late
 
 After you signed in for the first time, delete `WT_ADMIN_PASSWORD` from the environment variables of the stack and redeploy the stack. The account stays, and webtrees starts without the password. The other `WT_ADMIN` variables can stay.
 
-## A reverse proxy in front
+## Your own proxy in front
 
-When a proxy of your own does the encryption, use `compose.publish.yaml` in place of `compose.selfsigned.yaml`. webtrees then speaks plain HTTP on port `28080`, so make sure that this port cannot be reached from outside. A variable `APP_PORT` stays in effect there, so remove it or point your proxy at that port. Set `WEBTREES_BASE_URL` to the public address and `ENFORCE_HTTPS` to `TRUE`. If the browser then reports too many redirects, set `NGINX_TRUSTED_PROXIES` to the network of your proxy, for example `10.42.0.0/16`. See [HTTPS trust gate](customizing.md#https-trust-gate).
+When a proxy of your own does the encryption, use `compose.publish.yaml` in place of `compose.selfsigned.yaml`. webtrees then speaks plain HTTP on port `28080`, so make sure that this port cannot be reached from outside. A variable `APP_PORT` stays in effect there, so remove it or point your proxy at that port. Set `WEBTREES_BASE_URL` to the public address and `ENFORCE_HTTPS` to `TRUE`. If the browser then reports too many redirects, set `NGINX_TRUSTED_PROXIES` to the network of your proxy, for example `10.42.0.0/16`. See [Too many redirects behind your own proxy](https-certs.md#too-many-redirects-behind-your-own-proxy).
 
 ## Update
 
-An update does not save anything by itself ([issue 426](https://github.com/magicsunday/webtrees-docker/issues/426)). Save these first:
+Portainer does not save anything before an update. Save these first:
 
 - The folder in `WEBTREES_DATA_DIR`
 - The folder in `WEBTREES_MODULES_DIR`

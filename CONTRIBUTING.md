@@ -188,4 +188,4 @@ the latest patch diff.
 - [`docs/env-vars.md`](docs/env-vars.md) — every environment variable
   the installer and runtime consume.
 - [`docs/https-certs.md`](docs/https-certs.md) — TLS / cert
-  troubleshooting (including the `ci-tls-verify-lockstep` scope note).
+  troubleshooting.

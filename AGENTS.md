@@ -35,7 +35,7 @@ conventions, audit-loop discipline) live in
 | `.github/workflows/check-mariadb.yml` | Daily cron polling Docker Hub for new MariaDB 11.x minors |
 | `docs/developing.md` | Module-maintainer guide |
 | `docs/customizing.md` | Self-hoster customising + backup |
-| `docs/env-vars.md` | Env-var inventory + collision audit (every name → consumer + default) |
+| `docs/env-vars.md` | Settings of an installation (name, default, purpose) |
 | `docs/portainer.md` | Portainer stack from this Git repository |
 | `docs/maintenance.md` | Operator procedures for image and tool bumps (nginx / MariaDB / PHP / extension installer / Node). Pairs with `make bump-{nginx,mariadb}` |
 

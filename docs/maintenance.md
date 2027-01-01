@@ -7,6 +7,10 @@ the section names it.
 For day-to-day development workflows see `AGENTS.md`, for the
 installation see `README.md`.
 
+## Security and image provenance
+
+The `webtrees-php` and `webtrees-php-full` images package an upstream webtrees release with the dependency versions that this release pins. The project cannot change such a pin without a new webtrees release. Every image carries an SBOM and a provenance attestation, which scanners map onto the current advisory database. The build also runs a vulnerability scan that never blocks it and publishes its report to the job summary, because the build has to reproduce the released webtrees version.
+
 ## Polling workflow overview
 
 These workflows under [`.github/workflows/`](../.github/workflows/) run
@@ -325,5 +329,5 @@ bump is a manual PR:
 
 ## Related
 
-- [`upgrade.md`](upgrade.md), operator-facing upgrade / mode / line
+- [`upgrade.md`](upgrade.md), operator-facing upgrade and version line
   procedures (this doc covers maintainer-side pin bumping).
