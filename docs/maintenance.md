@@ -50,8 +50,8 @@ once a day and look for new upstream releases:
     it as a change of its own.
   * `check-mariadb.yml` opens a tracking issue for a newer MariaDB 11.x
     minor.
-  * `check-php.yml` opens a PR when the digest of a tracked PHP image
-    changes, and a tracking issue for a newer PHP minor. This workflow and
+  * `check-php.yml` opens a PR when the digest of a tracked PHP or nginx
+    image changes, and a tracking issue for a newer PHP minor. This workflow and
     `check-versions.yml` open no PR while the PR of the other one is open,
     and the next daily run continues. See
     [Bumping a PHP minor](#bumping-a-php-minor).
@@ -223,8 +223,9 @@ Open a PR, close the tracking issue on merge.
 `check-php.yml` distinguishes two cases:
 
   * **Patch bump**: the workflow opens a PR when the digest of a tracked
-    `php:X.Y-fpm-alpine` tag has changed. The PR updates
-    `dev/php_digests.lock`. The workflow builds the images from a new
+    `php:X.Y-fpm-alpine` tag has changed, or that of the `nginx:X.Y-alpine`
+    tag of the minor in `dev/nginx-version.json`. The PR updates
+    `dev/php_digests.lock` and `dev/nginx_digests.lock`. The workflow builds the images from a new
     branch, waits for the build and then opens the PR with auto-merge.
 
     When the build fails, the PR is open without auto-merge. Fix the

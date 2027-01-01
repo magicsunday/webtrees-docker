@@ -1,14 +1,11 @@
 #!/usr/bin/env bash
-# Probes the current multi-arch digest for every PHP minor tracked
-# in dev/versions.json, compares against dev/php_digests.lock, and
-# emits the rolling-tag-movement set as a workflow output.
-#
-# Unique to `.github/workflows/check-php.yml` because PHP is the
-# only base image where the project tracks ROLLING-TAG mutations
-# (patch-level digest changes) in addition to new-minor
-# availability. MariaDB/nginx only file an issue when a NEW
-# minor lands; PHP triggers an automatic image rebuild the moment
-# `php:X.Y-fpm-alpine` moves to a new digest under the same minor.
+# Probes the current multi-arch digest of the base images whose patch
+# releases reach the published images by a rebuild: `php:X.Y-fpm-alpine`
+# for every PHP minor in dev/versions.json and `nginx:X.Y-alpine` for the
+# minor in dev/nginx-version.json. It compares them against
+# dev/php_digests.lock and dev/nginx_digests.lock and emits the moved tags
+# as a workflow output. A new minor is reported as an issue instead, for
+# PHP by check-php.yml and for nginx by check-nginx.yml.
 #
 # Required env vars:
 #   GITHUB_OUTPUT  Path to the GHA outputs file (set by every
@@ -17,8 +14,9 @@
 #                  `changes`).
 #
 # Side effects:
-#   * Writes `$NEW_DIGESTS`, by default /tmp/new_digests (consumed by the lockfile-update
-#     step that follows in the same job).
+#   * Writes `$NEW_DIGESTS`, by default /tmp/new_digests, and
+#     `$NEW_NGINX_DIGEST`, by default /tmp/new_nginx_digest (both consumed by
+#     the lockfile-update step that follows in the same job).
 #   * Emits `changes` (multi-line) + `lockfile_dirty=true` to
 #     $GITHUB_OUTPUT when relevant.
 #
@@ -39,28 +37,41 @@ changes=""
 # Tests point this at a directory of their own, so that runs on one host do not
 # disturb each other.
 new_digests=${NEW_DIGESTS:-/tmp/new_digests}
+new_nginx_digest=${NEW_NGINX_DIGEST:-/tmp/new_nginx_digest}
 : > "$new_digests"
-for ver in $versions; do
+: > "$new_nginx_digest"
+
+# Reads the digest of an image and records it under `<minor>=` in the new
+# file. A digest that differs from the line of the lock file counts as a
+# change, a minor without a line is a new baseline.
+#   $1 image reference  $2 minor  $3 name for the messages
+#   $4 new file  $5 lock file
+probe() {
+    local image=$1 minor=$2 name=$3 new_file=$4 lock_file=$5 current previous
     # docker buildx imagetools inspect emits a multi-arch index
     # digest; that's stable across architectures and is what we
     # want to detect rolling-tag movement.
-    current=$(docker buildx imagetools inspect \
-        "docker.io/library/php:${ver}-fpm-alpine" \
+    current=$(docker buildx imagetools inspect "docker.io/library/${image}" \
         --format '{{ .Manifest.Digest }}' 2>/dev/null)
-    [ -n "$current" ] || { echo "::error::failed to read digest for php:${ver}-fpm-alpine"; exit 1; }
-    echo "${ver}=${current}" >> "$new_digests"
-    previous=$(grep "^${ver}=" dev/php_digests.lock 2>/dev/null | cut -d= -f2- || echo "")
+    [ -n "$current" ] || { echo "::error::failed to read digest for ${image}"; exit 1; }
+    echo "${minor}=${current}" >> "$new_file"
+    previous=$(grep "^${minor}=" "$lock_file" 2>/dev/null | cut -d= -f2- || echo "")
     if [ -n "$previous" ] && [ "$current" != "$previous" ]; then
-        changes="${changes}${ver} ($previous → $current)\n"
+        changes="${changes}${name} ($previous → $current)\n"
     elif [ -z "$previous" ]; then
-        # New version present in versions.json but no baseline
-        # digest yet. Seed the lockfile silently — do NOT dispatch
-        # a rebuild. The corresponding minor-bump issue (filed by
-        # the maintainer or by the scan-step below) is the place
-        # to gate the human review.
-        echo "Seeding new digest for ${ver} (no prior baseline)"
+        # No baseline digest yet. Seed the lockfile silently — do NOT
+        # dispatch a rebuild. The minor-bump issue is the place to gate
+        # the human review.
+        echo "Seeding new digest for ${name} (no prior baseline)"
     fi
+}
+
+for ver in $versions; do
+    probe "php:${ver}-fpm-alpine" "$ver" "$ver" "$new_digests" dev/php_digests.lock
 done
+nginx_base=$(jq -r .nginx_base dev/nginx-version.json)
+probe "nginx:${nginx_base}-alpine" "$nginx_base" "nginx ${nginx_base}" \
+    "$new_nginx_digest" dev/nginx_digests.lock
 sort "$new_digests" > "${new_digests}.sorted"
 mv "${new_digests}.sorted" "$new_digests"
 if [ -n "$changes" ]; then
@@ -70,6 +81,7 @@ if [ -n "$changes" ]; then
         echo "EOF"
     } >> "$GITHUB_OUTPUT"
 fi
-if ! cmp -s "$new_digests" dev/php_digests.lock; then
+if ! cmp -s "$new_digests" dev/php_digests.lock \
+    || ! cmp -s "$new_nginx_digest" dev/nginx_digests.lock; then
     echo "lockfile_dirty=true" >> "$GITHUB_OUTPUT"
 fi

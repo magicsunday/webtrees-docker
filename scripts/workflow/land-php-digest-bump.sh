@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Lands a PHP-digest lockfile bump on `main` via a PR + auto-merge.
+# Lands a bump of the base image digests on `main` via a PR + auto-merge.
 #
 # Invoked by `.github/workflows/check-php.yml` when the probe step
-# detects that `dev/php_digests.lock` is stale (a `php:X.Y-fpm-alpine`
-# tag moved to a new digest, or a freshly-tracked minor needs a
-# baseline seed). The probe writes the new lockfile to
-# `$NEW_DIGESTS`, by default /tmp/new_digests. This script commits it on a content-addressed
-# branch through the GraphQL API so that GitHub signs the commit. For a
+# detects that `dev/php_digests.lock` or `dev/nginx_digests.lock` is stale
+# (a `php:X.Y-fpm-alpine` or `nginx:X.Y-alpine` tag moved to a new digest,
+# or a freshly-tracked minor needs a baseline seed). The probe writes the
+# new files to `$NEW_DIGESTS`, by default /tmp/new_digests, and
+# `$NEW_NGINX_DIGEST`, by default /tmp/new_nginx_digest. This script commits
+# them on a content-addressed branch through the GraphQL API so that GitHub
+# signs the commit. For a
 # moved digest it builds and publishes the images from that branch. Then it
 # opens a PR against `main` and enables auto-merge (squash), after a failed
 # build no auto-merge.
@@ -58,23 +60,26 @@ source "$(dirname "$0")/../lib/auto-bump-lib.sh"
 
 HAS_CHANGES="${HAS_CHANGES:-false}"
 
-# The probe step is the sole producer of the digest file. Without it
+# The probe step is the sole producer of the digest files. Without them
 # there is nothing to land. Fail loud rather than committing a stale
 # or empty lockfile.
 new_digests=${NEW_DIGESTS:-/tmp/new_digests}
-[ -f "$new_digests" ] || {
-    echo "::error::$new_digests not found — the probe step must run before this script"
-    exit 1
-}
+new_nginx_digest=${NEW_NGINX_DIGEST:-/tmp/new_nginx_digest}
+for file in "$new_digests" "$new_nginx_digest"; do
+    [ -f "$file" ] || {
+        echo "::error::$file not found — the probe step must run before this script"
+        exit 1
+    }
+done
 
 auto_bump_open_pr_guard
 auto_bump_current_main_guard
 
-# Content-address the branch on the new lockfile so a re-run with the
+# Content-address the branch on the new lockfiles so a re-run with the
 # same pending digests reuses the same branch (idempotent), while a
 # newer digest set opens a distinct branch and a previously-merged
 # branch never blocks it.
-digest_hash=$(sha256sum "$new_digests" | cut -c1-12)
+digest_hash=$(cat "$new_digests" "$new_nginx_digest" | sha256sum | cut -c1-12)
 branch="auto-bump/php-digests-${digest_hash}"
 
 # Preserve any branch that already carries PR history; only a true
@@ -86,25 +91,26 @@ auto_bump_orphan_branch_guard "$branch"
 
 git checkout -b "$branch"
 mv "$new_digests" dev/php_digests.lock
-git add dev/php_digests.lock
+mv "$new_nginx_digest" dev/nginx_digests.lock
+git add dev/php_digests.lock dev/nginx_digests.lock
 
 if [ "$HAS_CHANGES" = "true" ]; then
-    commit_msg="Update dev/php_digests.lock for PHP patch-level rebuild"
+    commit_msg="Update the base image digests for a rebuild"
 else
-    commit_msg="Seed dev/php_digests.lock for new PHP minor"
+    commit_msg="Seed the digest of a new base image minor"
 fi
 auto_bump_signed_commit "$branch" "$commit_msg"
 
 # Only a moved digest needs a build. The seed of a new minor is reviewed
 # through its bump issue.
 build_result=success
-pr_body="Automated PHP-digest lockfile bump opened by \`check-php.yml\`. "
+pr_body="Automated base image digest bump opened by \`check-php.yml\`. "
 if [ "$HAS_CHANGES" = "true" ]; then
     auto_bump_build "$branch"
-    pr_body="${pr_body}A tracked \`php:X.Y-fpm-alpine\` tag moved to a new digest. ${build_status}"
+    pr_body="${pr_body}A tracked \`php:X.Y-fpm-alpine\` or \`nginx:X.Y-alpine\` tag moved to a new digest. ${build_status}"
 else
     echo "Seed mode: skipping build dispatch (the new-minor seed is gated by its bump issue)"
-    pr_body="${pr_body}A freshly-tracked PHP minor needed a baseline digest seed. No rebuild is dispatched, the minor-bump issue gates the human review."
+    pr_body="${pr_body}A freshly-tracked minor needed a baseline digest seed. No rebuild is dispatched, the minor-bump issue gates the human review."
 fi
 
 pr_url=$(auto_bump_create_pr "$branch" "$commit_msg" "$pr_body")

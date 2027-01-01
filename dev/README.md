@@ -2,9 +2,10 @@
 
 Single source of truth for every image pin the build pipeline consumes.
 The polling workflows `check-versions.yml` and `check-php.yml` open pull
-requests that change `versions.json` and `php_digests.lock`. The build
-workflow (`build.yml`) and the lockstep checks in `scripts/lockstep/`
-read these files.
+requests that change `versions.json`, `php_digests.lock` and
+`nginx_digests.lock`. The build workflow (`build.yml`) and the lockstep
+checks in `scripts/lockstep/` read the pins. `nginx_digests.lock` only
+records what the poller saw.
 
 ## Files
 
@@ -14,6 +15,7 @@ read these files.
 | `nginx-version.json` | nginx image pin (own tag track). | `{nginx_base: "X.Y", config_revision: N, tag: "X.Y-rN"}` |
 | `php-versions.json` | supported PHP minors per webtrees line (SoT). | `{supported: {"X.Y": ["A.B", ...], ...}}` |
 | `php_digests.lock` | multi-arch manifest digest snapshot per PHP minor (for rebuild triggers + Dockerfile FROM digest-pin). | `<minor>=sha256:<64-hex>` per line, sorted, one per `.supported` entry. |
+| `nginx_digests.lock` | multi-arch manifest digest of the `nginx:X.Y-alpine` image of the pinned minor, so that a patch release starts a rebuild. | `<minor>=sha256:<64-hex>` |
 
 ## Cross-file invariants
 

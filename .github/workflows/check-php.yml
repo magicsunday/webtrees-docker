@@ -2,9 +2,10 @@ name: Check for PHP updates
 
 # Polls Docker Hub once a day at 12:30 UTC:
 #   - For every PHP minor in dev/versions.json, compare the current
-#     library/php:X.Y-fpm-alpine digest against dev/php_digests.lock.
-#     Any change (e.g. 8.5.6 → 8.5.7 patch release) triggers a
-#     full-matrix rebuild + lockfile bump.
+#     library/php:X.Y-fpm-alpine digest against dev/php_digests.lock, and
+#     the nginx:X.Y-alpine digest of the minor in dev/nginx-version.json
+#     against dev/nginx_digests.lock. Any change (a patch release of PHP or
+#     nginx) triggers a full-matrix rebuild + lockfile bump.
 #   - Separately, scan Docker Hub for PHP minor tags newer than
 #     max(versions.json's PHP entries). New minors (8.6, 9.0, …) need
 #     a human review for breaking changes; the workflow only opens an
@@ -55,7 +56,7 @@ jobs:
               with:
                   persist-credentials: false
 
-            - name: Probe current PHP digests
+            - name: Probe current base image digests
               id: digests
               run: |
                   set -euo pipefail
