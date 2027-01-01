@@ -178,7 +178,7 @@ if merged=$(merge compose.yaml:compose.sqlite.yaml:compose.https.yaml "${domain[
     check "own domain: nginx has http and https, and nothing else runs in front" '
         ([.services.nginx.ports[] | "\(.published):\(.target)/\(.protocol)"] | sort) == ["443:443/tcp", "80:80/tcp"]
         and (.services | has("https") | not)'
-    check "own domain: nginx gets the certificate of the domain from the default authority" '
+    check "own domain: nginx is set to get the certificate of the domain from the default authority" '
         .services.nginx.environment | .ACME_DOMAIN == "tree.example.org" and .ACME_DIRECTORY == ""'
     check "own domain: the certificates stay in a volume, nginx comes back after a reboot" '
         .services.nginx | .restart == "unless-stopped"

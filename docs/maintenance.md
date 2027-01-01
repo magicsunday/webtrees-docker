@@ -194,8 +194,8 @@ the Make-injection surface described in the trust model above.)
 The script invokes `scripts/bump/bump-mariadb.py` inside a python:3.13-slim
 container, which sed-replaces every
 `image: mariadb:X.Y` line in the shipped compose sites enforced
-by `tests/python/test_mariadb_pin_lockstep.py`: `compose.mariadb.yaml`
-and `compose.external-db.yaml`. A trailing YAML comment on the image line
+by `tests/python/test_mariadb_pin_lockstep.py`: `compose.mariadb.yaml`,
+`compose.external-db.yaml` and `docs/diy.md`. A trailing YAML comment on the image line
 is preserved.
 
 ### 3. Test the upgrade path

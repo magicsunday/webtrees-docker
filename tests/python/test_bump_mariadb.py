@@ -45,7 +45,8 @@ def bumper(resolved_repo_root: Path | None) -> ModuleType:
 
 def _seed_repo(root: Path, minor: str = "11.8") -> None:
     """Write minimal canonical + the mirror sites under `root`."""
-    for overlay in ("compose.mariadb.yaml", "compose.external-db.yaml"):
+    (root / "docs").mkdir(exist_ok=True)
+    for overlay in ("compose.mariadb.yaml", "compose.external-db.yaml", "docs/diy.md"):
         (root / overlay).write_text(
             f"services:\n  db:\n    image: mariadb:{minor}\n",
             encoding="utf-8",
@@ -62,6 +63,7 @@ def test_bump_syncs_all_pin_sites(
     for relative in (
         "compose.mariadb.yaml",
         "compose.external-db.yaml",
+        "docs/diy.md",
     ):
         body = (tmp_path / relative).read_text(encoding="utf-8")
         assert "image: mariadb:11.9" in body

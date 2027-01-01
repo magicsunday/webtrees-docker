@@ -81,10 +81,10 @@ DO NOT also set `MARIADB_*` envs alongside `SQLITE_DBNAME` — the
 entrypoint picks the sqlite branch the moment `SQLITE_DBNAME` is
 non-empty, so the MariaDB values would be silently ignored.
 
-### MariaDB (image: `mariadb:11.8` or operator-chosen)
+### MariaDB (the image of `compose.mariadb.yaml`, or your own)
 
 The project does not publish a custom MariaDB image — any compatible
-mariadb / mysql tag works. An installation uses `mariadb:11.8`.
+mariadb / mysql tag works. The compose file below names the one that an installation uses.
 
 ## Volumes
 
