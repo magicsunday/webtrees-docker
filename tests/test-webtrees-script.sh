@@ -128,6 +128,43 @@ check "an external server is saved" run SERVICE=db-client backup --database-only
 check "its programs run in a container of their own" called "run --rm --no-deps -T --env TLS_OPTIONS= db-client"
 
 installation
+check "start ends well" run start
+check "start sets webtrees up first" called "run --rm -T phpfpm true"
+check "start brings the containers up" called "up --detach --wait --remove-orphans"
+echo "SELF_SIGNED_HOST=nas.example" >> .env
+echo "APP_PORT=8443" >> .env
+check "start names the address in the home network" run start
+check "the address has the port" says "Address:   https://nas.example:8443"
+echo "DOMAIN=webtrees.example.org" >> .env
+run start
+check "a domain is the address" says "Address:   https://webtrees.example.org"
+echo "WEBTREES_BASE_URL=https://example.org/tree" >> .env
+run start
+check "a base URL wins" says "Address:   https://example.org/tree"
+echo "WEBTREES_BASE_URL='https://example.org/quoted' # a note" >> .env
+run start
+check "quotes and a comment are no part of it" eval "grep -qx 'Address:   https://example.org/quoted' /tmp/out"
+check "a failing setup ends with an error" refused FAIL_ON="phpfpm true" start
+check "the message names the logs" says "./webtrees logs"
+check "stop ends well" run stop
+check "stop stops every container" grep -qx "compose stop *" /tmp/calls
+check "stop removes nothing" never "down"
+check "a failed stop ends with an error" refused FAIL_ON="compose stop" stop
+check "logs ends well" run logs
+check "logs shows the last messages of every container" grep -qx "compose logs --tail 100 *" /tmp/calls
+for command in start stop logs; do
+    check "$command takes no argument" refused "$command" phpfpm
+    check "$command with an argument touches nothing" never "compose"
+done
+
+installation
+run start
+check "no address is named without one in .env" eval "! grep -q 'Address:' /tmp/out"
+printf '%s\n' SELF_SIGNED_HOST=fd00::5 APP_PORT=1 APP_PORT=8443 >> .env
+run start
+check "the last line counts, and IPv6 gets brackets" says "Address:   https://[fd00::5]:8443"
+
+installation
 run backup --database-only
 saved=$(folder)
 check "another backup in the same second is refused" refused SAME_SECOND=yes backup
@@ -190,7 +227,7 @@ for broken in mariadb-dump "docker tag" "compose pull" webtrees-stack; do
         grep -q "^tag webtrees-backup:.* webtrees:2.2" <(tail -n 1 /tmp/calls)
 done
 check "an installation without containers is refused" refused CONTAINERS= update
-check "the message says how to start it" says "docker compose up"
+check "the message says how to start it" says "./webtrees start"
 rm /new/webtrees
 check "an image without the files is refused" refused update
 check "no temporary folder stays" test -z "$(ls -d .webtrees-new.* 2>/dev/null)"

@@ -15,7 +15,7 @@ The installer picks the first two by itself, and the third with a line `TRAEFIK_
 
 nginx of webtrees listens on port `28443` with a certificate for the address in `SELF_SIGNED_HOST`. It is made at the first start and lies in a volume. It lasts 825 days, and a start in the last 30 days before it ends makes a new one. A running nginx keeps the old one, so restart it then, for example with `docker compose restart nginx`. A browser warns at the first visit, because no authority signed the certificate. Confirm the exception, then the browser remembers it.
 
-When the computer gets another address, write it into `SELF_SIGNED_HOST` in `.env`, also into a line `WEBTREES_BASE_URL` if there is one, and run `docker compose up -d --wait`. webtrees makes a new certificate, and the browser asks once more.
+When the computer gets another address, write it into `SELF_SIGNED_HOST` in `.env`, also into a line `WEBTREES_BASE_URL` if there is one, and run `./webtrees start`. webtrees makes a new certificate, and the browser asks once more.
 
 ## Own domain
 
@@ -26,9 +26,9 @@ Install with `--domain tree.example.org` or answer the first question of the ins
 
 nginx of webtrees gets the certificate from Let's Encrypt and renews it, and with that you accept the terms of service of Let's Encrypt. The certificate, its key and the account lie in a volume, not in the folder. Until the first certificate has arrived, which takes a moment after the first start, the browser cannot open a secure connection. When the site does not answer, look at `docker compose logs nginx`.
 
-To try the setup without using up the limits of Let's Encrypt, write `ACME_DIRECTORY=https://acme-staging-v02.api.letsencrypt.org/directory` into `.env`, run `docker compose down` and `docker volume rm <name of the installation>_acme`, then `docker compose up -d --wait`. The volume has to go because nginx asks for no new certificate while it holds one. No browser trusts the certificates of this staging authority. Afterwards remove the line and run the same commands again.
+To try the setup without using up the limits of Let's Encrypt, write `ACME_DIRECTORY=https://acme-staging-v02.api.letsencrypt.org/directory` into `.env`, run `docker compose down` and `docker volume rm <name of the installation>_acme`, then `./webtrees start`. The volume has to go because nginx asks for no new certificate while it holds one. No browser trusts the certificates of this staging authority. Afterwards remove the line and run the same commands again.
 
-To switch an installation in the home network to a domain, write `DOMAIN=tree.example.org` into `.env`, change `compose.selfsigned.yaml` to `compose.https.yaml` in the line `COMPOSE_FILE`, remove a line `WEBTREES_BASE_URL` with the former address and run `docker compose up -d --wait`.
+To switch an installation in the home network to a domain, write `DOMAIN=tree.example.org` into `.env`, change `compose.selfsigned.yaml` to `compose.https.yaml` in the line `COMPOSE_FILE`, remove a line `WEBTREES_BASE_URL` with the former address and run `./webtrees start`.
 
 ## Traefik
 
@@ -54,11 +54,11 @@ tls:
 
 ## An own proxy in front
 
-A host-level nginx, Caddy, HAProxy or cloud load balancer terminates TLS and passes the requests on. For that the installation publishes a plain HTTP port, which only the proxy may reach. Write `compose.publish.yaml` in place of the access variant into the line `COMPOSE_FILE`, or prepare the whole line in `.env` before the installation. The port is `28080`, set another one with `APP_PORT`. An installation that exists already has a line `APP_PORT=28443`, so remove it. Remove a line `DOMAIN` as well, which the installer refuses with this access file. Then run `docker compose up -d --wait --remove-orphans`. The second option also removes containers that the files of the installation name no more.
+A host-level nginx, Caddy, HAProxy or cloud load balancer terminates TLS and passes the requests on. For that the installation publishes a plain HTTP port, which only the proxy may reach. Write `compose.publish.yaml` in place of the access variant into the line `COMPOSE_FILE`, or prepare the whole line in `.env` before the installation. The port is `28080`, set another one with `APP_PORT`. An installation that exists already has a line `APP_PORT=28443`, so remove it. Remove a line `DOMAIN` as well, which the installer refuses with this access file. Then run `./webtrees start`, which also removes containers that the files of the installation name no more.
 
 ### Install
 
-Write the public address into `.env`, in place of a line `WEBTREES_BASE_URL` that is there already, and run `docker compose up -d --wait`. webtrees then uses it for all links, also for those in mails:
+Write the public address into `.env`, in place of a line `WEBTREES_BASE_URL` that is there already, and run `./webtrees start`. webtrees then uses it for all links, also for those in mails:
 
 ```dotenv
 WEBTREES_BASE_URL=https://webtrees.example.org
@@ -167,7 +167,7 @@ layers. Quick triage:
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | `ERR_TOO_MANY_REDIRECTS` | Trust gate refuses your proxy's `X-Forwarded-Proto: https` | Set `NGINX_TRUSTED_PROXIES=<proxy-cidr>` |
-| Browser stays on `http://` behind an own proxy | `ENFORCE_HTTPS=FALSE` in `.env` | Set `ENFORCE_HTTPS=TRUE` and run `docker compose up -d --wait` |
+| Browser stays on `http://` behind an own proxy | `ENFORCE_HTTPS=FALSE` in `.env` | Set `ENFORCE_HTTPS=TRUE` and run `./webtrees start` |
 | `Bad Gateway` | Webtrees container not healthy yet | `docker compose logs phpfpm`, wait for the entrypoint banner |
 | Mixed-content warnings | Reverse proxy not setting `X-Forwarded-Proto` | Add `proxy_set_header X-Forwarded-Proto https;` (nginx) or `header_up X-Forwarded-Proto https` (Caddy) |
-| Links or pictures lead to a former address | webtrees has stored that address | Write the present one into `.env` as `WEBTREES_BASE_URL` and run `docker compose up -d --wait` |
+| Links or pictures lead to a former address | webtrees has stored that address | Write the present one into `.env` as `WEBTREES_BASE_URL` and run `./webtrees start` |

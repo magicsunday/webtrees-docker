@@ -12,7 +12,7 @@ conventions, audit-loop discipline) live in
 | | |
 |---|---|
 | Purpose | Docker images + installer for self-hosting [webtrees](https://www.webtrees.net/) |
-| Stacks | multi-stage `Dockerfile` (PHP-FPM + nginx), `install` for a new installation, `webtrees` for backup, restore and update of an installation, Python bump tools with their tests |
+| Stacks | multi-stage `Dockerfile` (PHP-FPM + nginx), `install` for a new installation, `webtrees` for start, stop, logs, backup, restore and update of an installation, Python bump tools with their tests |
 | Distribution | Container images on `ghcr.io/magicsunday/webtrees-{php,php-full,nginx}` and `ghcr.io/magicsunday/webtrees-docker-module-base`; matrix lives in `dev/versions.json` |
 | Entry point for end-users | `curl … /install \| bash` |
 
@@ -57,7 +57,7 @@ qemu emulation; rely on CI for the full matrix.
 | Task | Path |
 |---|---|
 | Change the installation | `install` + `tests/test-install.sh` (`make ci-install`) |
-| Change backup, restore or update | `webtrees` + `tests/test-webtrees-script.sh` (`make ci-webtrees-script`) |
+| Change start, stop, logs, backup, restore or update | `webtrees` + `tests/test-webtrees-script.sh` (`make ci-webtrees-script`) |
 
 ## Working with the development setup
 

@@ -1,6 +1,6 @@
 # Customizing and backup
 
-This guide is for the owner of an installation. Run the commands in its folder. Most settings are lines in `.env`, listed in [`env-vars.md`](env-vars.md). After a change run `docker compose up -d --wait`.
+This guide is for the owner of an installation. Run the commands in its folder. Most settings are lines in `.env`, listed in [`env-vars.md`](env-vars.md). After a change run `./webtrees start`.
 
 ## `compose.override.yaml`
 
@@ -35,7 +35,7 @@ add_header X-Frame-Options "SAMEORIGIN" always;
 Unpack a module into the folder `modules/`, so that `modules/<name>/module.php` exists, and restart PHP:
 
 ```bash
-docker compose restart phpfpm
+./webtrees start
 ```
 
 webtrees turns a new module on by itself. The control panel can turn it off. A backup contains the folder.
@@ -187,7 +187,7 @@ explicit `daemon.json` setting on Docker Desktop.
   ```
 
   webtrees 2.1 has no command for it. There another administrator can set it, or the link on the sign-in page sends a mail when a mail server is set up.
-- **A change in `.env` has no effect.** Run `docker compose up -d --wait`. The command `docker compose restart` does not read the file again.
+- **A change in `.env` has no effect.** Run `./webtrees start`. The command `docker compose restart` does not read the file again.
 - **A change in `compose.override.yaml` has no effect.** The line `COMPOSE_FILE` in `.env` has to name the file as its last entry.
 
 ## Related

@@ -392,10 +392,10 @@ assert_lockstep_fails \
     "issues: write"
 restore_worktree
 
-# Parser tolerates a trailing inline comment on a grant line:
+# Parser tolerates a trailing inline comment on a grant line.
 # `issues: write  # note` is valid YAML and must still
 # register the scope, else the check would false-fail the caller. Without
-# the `(#.*)?$` tolerance the commented line is missed and the caller
+# the `([ ]+#.*)?` tolerance the commented line is missed and the caller
 # reads as under-granting.
 echo "Setting up: append an inline comment to check-nginx.yml's issues: write"
 sed -i 's/^    issues: write$/    issues: write  # inline note/' \

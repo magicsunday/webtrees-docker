@@ -44,7 +44,7 @@ TRAEFIK_CERTRESOLVER=letsencrypt
 
 Then change one name in the line `COMPOSE_FILE`: `compose.selfsigned.yaml` becomes `compose.traefik.yaml`. Leave all other names as they are. They stand for your database and your own folder for pictures.
 
-Remove a line `WEBTREES_BASE_URL` with the former address, because webtrees would go on using it for its links. Then run `docker compose up -d --wait`.
+Remove a line `WEBTREES_BASE_URL` with the former address, because webtrees would go on using it for its links. Then run `./webtrees start`.
 
 ## More than one webtrees
 
@@ -64,11 +64,11 @@ If there is no such message, compare `TRAEFIK_CERTRESOLVER` in `.env` with the n
 
 ### 502 or 504 on every request
 
-Traefik and webtrees are in different networks. `docker network ls` shows the names. Write the one of Traefik into `TRAEFIK_NETWORK` and run `docker compose up -d --wait`.
+Traefik and webtrees are in different networks. `docker network ls` shows the names. Write the one of Traefik into `TRAEFIK_NETWORK` and run `./webtrees start`.
 
 ### The browser reports too many redirects
 
-nginx trusts the header `X-Forwarded-Proto` of Traefik only from the networks `172.16.0.0/12` and `192.168.0.0/16`, from which Docker takes its addresses. If the network of your Traefik has another subnet, write it into `.env` and run `docker compose up -d --wait`:
+nginx trusts the header `X-Forwarded-Proto` of Traefik only from the networks `172.16.0.0/12` and `192.168.0.0/16`, from which Docker takes its addresses. If the network of your Traefik has another subnet, write it into `.env` and run `./webtrees start`:
 
 ```dotenv
 NGINX_TRUSTED_PROXIES=10.42.0.0/16

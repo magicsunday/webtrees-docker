@@ -9,7 +9,7 @@ Docker images, and the compose chain. Self-hosters should follow the
 | Path | Purpose |
 |---|---|
 | `install` | Installs webtrees for users |
-| `webtrees` | Backup, restore and update of an installation |
+| `webtrees` | Start, stop, logs, backup, restore and update of an installation |
 | `rootfs/` | Files baked into the images at build time (nginx config, entrypoint scripts) |
 | `app/` | webtrees source of the development setup |
 | `setup/` | Composer manifests for the `core` and `full` editions, webtrees patches, `stage-dist.sh` (code tree of the image) and `setup.php` (setup of webtrees at the start) |

@@ -59,7 +59,7 @@ You want to read the script before? Open [the address of the installer](https://
 
 | Name | Content |
 |---|---|
-| `webtrees` | The script for backup, restore and update |
+| `webtrees` | The script for start, stop, backup, restore and update |
 | `.env` | All settings, with the passwords of the database. Only you can read it |
 | `data/` | Configuration and, below `media/`, your pictures and documents |
 | `modules/` | Modules that you add yourself |
@@ -78,15 +78,15 @@ Run the commands in the folder of the installation. If the installer needed `sud
 | Update webtrees | `./webtrees update` |
 | Make a backup | `./webtrees backup` |
 | Bring a backup back | `./webtrees restore <folder in backup/>` |
-| Stop | `docker compose stop` |
-| Start, also after a change in `.env` | `docker compose up -d --wait` |
-| Look at the messages | `docker compose logs --tail 100` |
+| Stop | `./webtrees stop` |
+| Start, also after a change in `.env` | `./webtrees start` |
+| Look at the messages | `./webtrees logs` |
 
 An update saves the database before. If the new version does not start, the command that brings the old state back stands at the end of the output. More about it in [Updating webtrees](docs/upgrade.md) and [Backup](docs/customizing.md#backup).
 
 ## Settings
 
-All settings stand in the file `.env`. Change a line and run `docker compose up -d --wait`. The installer keeps a file `.env` that lies in the folder before the first start and adds only what is missing, so you can prepare everything there.
+All settings stand in the file `.env`. Change a line and run `./webtrees start`. The installer keeps a file `.env` that lies in the folder before the first start and adds only what is missing, so you can prepare everything there.
 
 | What you want | Line in `.env` |
 |---|---|
@@ -111,7 +111,7 @@ These settings choose another way of running. Write them into `.env` before the 
 | A domain through your Traefik | `DOMAIN=tree.example.org` and `TRAEFIK_CERTRESOLVER=<name>` | [docs/proxy-traefik.md](docs/proxy-traefik.md) |
 | Another proxy of your own in front | `COMPOSE_FILE` with `compose.publish.yaml` | [docs/https-certs.md](docs/https-certs.md#an-own-proxy-in-front) |
 
-The standard image also contains the fan chart, the pedigree chart and the descendants chart, with the versions in [`setup/composer-full-2.2.json`](setup/composer-full-2.2.json) and [`setup/composer-full-2.1.json`](setup/composer-full-2.1.json). To add a module of your own, unpack it into `modules/` and run `docker compose restart phpfpm`.
+The standard image also contains the fan chart, the pedigree chart and the descendants chart, with the versions in [`setup/composer-full-2.2.json`](setup/composer-full-2.2.json) and [`setup/composer-full-2.1.json`](setup/composer-full-2.1.json). To add a module of your own, unpack it into `modules/` and run `./webtrees start`.
 
 ## Portainer
 
