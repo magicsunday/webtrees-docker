@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 #
-# Tests the webtrees code that setup/patches changes. Each webtrees release
-# gets the patches that the Composer manifest of its line references, and the
-# checks in tests/lib run on that code in the published image.
+# Tests webtrees code in the published image of each release. A check of code
+# that setup/patches changes runs with the patches that the Composer manifest
+# of its line references. The census check has no patch and runs on the code
+# of the image.
 #
 # Usage:
 #   ./tests/test-webtrees-patches.sh <webtrees-version>-php<php-version>...

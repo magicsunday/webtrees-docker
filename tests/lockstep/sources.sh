@@ -175,6 +175,16 @@ assert_lockstep_fails \
     "TLS-verify bypass detected"
 restore_worktree
 
+# The short flag counts behind another option too.
+echo "Setting up: inject 'curl -fsSL -k' into scripts/build/install-application.sh"
+printf '\n# pretend bypass\ncurl -fsSL -k https://example.com\n' \
+    >> "$worktree/scripts/build/install-application.sh"
+assert_lockstep_fails \
+    "ci-tls-verify-lockstep: curl -k behind another option flagged" \
+    "ci-tls-verify-lockstep" \
+    "TLS-verify bypass detected"
+restore_worktree
+
 # curl short alias `-k` (and combined flags like -kfsSL). The short
 # form is what hand-typed troubleshooting most often produces.
 echo "Setting up: inject 'curl -kfsSL' combined-flags form"

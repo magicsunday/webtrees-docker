@@ -43,7 +43,7 @@ _BOUNDARY='([[:space:]=,;|&<>]|"|'"'"'|\)|\]|$)'
 # (env vars, identifiers, config-file keys) don't need the boundary.
 deny_patterns=(
     "--insecure${_BOUNDARY}"                              # curl --insecure
-    "\\bcurl[[:space:]]+-[a-zA-Z]*k[a-zA-Z]*${_BOUNDARY}" # curl -k / -kfsSL / -fkSL
+    "\\bcurl[[:space:]]([^|;&]*[[:space:]])?-[a-zA-Z]*k[a-zA-Z]*${_BOUNDARY}" # curl -k / -fsSL -k
     "--no-check-certificate${_BOUNDARY}"                  # wget
     "--no-ssl-verify${_BOUNDARY}"                         # alt. spelling
     "--ssl-no-verify${_BOUNDARY}"                         # alt. spelling

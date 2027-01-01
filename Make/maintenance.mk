@@ -89,7 +89,7 @@ bump-nginx: .logo ## Bump dev/nginx-version.json + sync the mirror sites. Args: 
 		$(if $(CONFIG_REVISION),--config-revision $(CONFIG_REVISION)) \
 		"$(VERSION)"
 
-bump-mariadb: .logo ## Bump mariadb pin across the shipped compose sites. Args: VERSION=11.9
+bump-mariadb: .logo ## Bump mariadb pin in the compose files and in the guide. Args: VERSION=11.9
 	@if [ -z "$(VERSION)" ]; then \
 		echo "::error::bump-mariadb requires VERSION=X.Y (e.g. VERSION=11.9)" >&2; \
 		exit 2; \

@@ -40,22 +40,23 @@ $header = static fn (string $class): string => (string) $module
     ->getBody();
 
 // The individual form changes the language, which asks for the modules of the database.
-Registry::cache()->array()->remember('all-modules', static fn (): Collection => (new Collection(glob('app/Module/Language*.php')))
-    ->map(static fn (string $file): string => 'Fisharebest\\Webtrees\\Module\\' . basename($file, '.php'))
-    ->filter(static fn (string $class): bool => class_exists($class))
-    ->map(static fn (string $class): object => new $class()));
+Registry::cache()->array()->remember(
+    'all-modules',
+    static fn (): Collection => (new Collection(glob('app/Module/Language*.php')))
+        ->map(static fn (string $file): string => 'Fisharebest\\Webtrees\\Module\\' . basename($file, '.php'))
+        ->filter(static fn (string $class): bool => class_exists($class))
+        ->map(static fn (string $class): object => new $class()),
+);
 
 // It also reads the tree and the individuals, which need a database.
 $tree = (new ReflectionClass(Tree::class))->newInstanceWithoutConstructor();
 Registry::individualFactory(new class () extends IndividualFactory {
+    /**
+     * No individual is stored, so none is found.
+     */
     public function make(string $xref, Tree $tree, ?string $gedcom = null): ?Individual
     {
         return null;
-    }
-
-    public function new(string $xref, string $gedcom, ?string $pending, Tree $tree): Individual
-    {
-        return (new ReflectionClass(Individual::class))->newInstanceWithoutConstructor();
     }
 });
 
