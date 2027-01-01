@@ -372,6 +372,15 @@ assert_lockstep_fails \
     "issues: write"
 restore_worktree
 
+echo "Setting up: check-nginx.yml grants another write scope instead of 'issues: write'"
+sed -i 's/^    issues: write$/    actions: write/' "$worktree/.github/workflows/check-nginx.yml"
+grep -qF '    actions: write' "$worktree/.github/workflows/check-nginx.yml"
+assert_lockstep_fails \
+    "ci-cron-poll-perms-lockstep: a caller with only another write scope flagged" \
+    "ci-cron-poll-perms-lockstep" \
+    "issues: write"
+restore_worktree
+
 echo "Setting up: a quoted caller in check-nginx.yml without 'issues: write'"
 sed -i 's|uses: \(\$/.github/workflows/cron-docker-hub-poll.yml\)|uses: "\1"|' \
     "$worktree/.github/workflows/check-nginx.yml"
@@ -383,8 +392,8 @@ assert_lockstep_fails \
     "issues: write"
 restore_worktree
 
-# Parser tolerates a trailing inline comment on a grant line (a #182
-# review finding): `issues: write  # note` is valid YAML and must still
+# Parser tolerates a trailing inline comment on a grant line:
+# `issues: write  # note` is valid YAML and must still
 # register the scope, else the check would false-fail the caller. Without
 # the `(#.*)?$` tolerance the commented line is missed and the caller
 # reads as under-granting.

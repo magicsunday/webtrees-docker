@@ -69,7 +69,7 @@ run() {
     done
     : > /tmp/calls
     : > /tmp/passed
-    env COMPOSE_FILE=other.yaml APP_PORT=1 MARIADB_HOST=other WEBTREES_TAG=other SELF_SIGNED_HOST=other ENFORCE_HTTPS=other NGINX_TRUSTED_PROXIES=other ACME_DIRECTORY=other ENVIRONMENT=other DEV_DOMAIN=other UPLOAD_LIMIT=other PHP_MEMORY_LIMIT=other WT_SMTP_HOST=other ${settings[@]+"${settings[@]}"} bash -s -- "$@" < /repo/install > /tmp/out 2>&1
+    env COMPOSE_FILE=other.yaml APP_PORT=1 MARIADB_HOST=other WEBTREES_TAG=other SELF_SIGNED_HOST=other ENFORCE_HTTPS=other NGINX_TRUSTED_PROXIES=other ACME_DIRECTORY=other ENVIRONMENT=other DEV_DOMAIN=other UPLOAD_LIMIT=other PHP_MEMORY_LIMIT=other PHP_MAX_EXECUTION_TIME=other WT_SMTP_HOST=other WT_SMTP_PORT=other ${settings[@]+"${settings[@]}"} bash -s -- "$@" < /repo/install > /tmp/out 2>&1
 }
 refused() { ! run "$@"; }
 says() { grep -qF -- "$1" /tmp/out; }

@@ -256,7 +256,7 @@ check "the message names --yes" says "--yes"
 check "nothing is stopped without the answer" never "stop nginx phpfpm"
 for variable in COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES APP_PORT DOMAIN SQLITE_DBNAME \
     SELF_SIGNED_HOST ENFORCE_HTTPS NGINX_TRUSTED_PROXIES ACME_DIRECTORY LOCAL_USER_ID MARIADB_HOST TRAEFIK_NETWORK WEBTREES_TAG ENVIRONMENT DEV_DOMAIN \
-    UPLOAD_LIMIT PHP_MEMORY_LIMIT WT_SMTP_HOST; do
+    UPLOAD_LIMIT PHP_MEMORY_LIMIT PHP_MAX_EXECUTION_TIME WT_SMTP_HOST WT_SMTP_PORT; do
     check "a value of the shell for $variable does not count" run "$variable=other" backup --database-only
 done
 check "a restore ends well" run restore "$saved" --yes
