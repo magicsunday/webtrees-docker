@@ -339,18 +339,18 @@ restore_worktree
 # ci-cron-poll-perms-lockstep
 # ──────────────────────────────────────────────────────────────────────
 
-# Drop one write scope (actions: write) from a caller's top-level
+# Drop one write scope (issues: write) from a caller's top-level
 # permissions block — the exact regression GH-140 shipped: a
 # cron-docker-hub-poll.yml caller that no longer grants what the
 # reusable's jobs need, so the run is rejected at startup. The reusable
 # is the single source of truth; removing the caller's grant must surface
 # the missing scope by name.
-echo "Setting up: strip 'actions: write' from check-nginx.yml top-level permissions"
-sed -i '/^    actions: write$/d' "$worktree/.github/workflows/check-nginx.yml"
+echo "Setting up: strip 'issues: write' from check-nginx.yml top-level permissions"
+sed -i '/^    issues: write$/d' "$worktree/.github/workflows/check-nginx.yml"
 assert_lockstep_fails \
     "ci-cron-poll-perms-lockstep: under-granting caller flagged" \
     "ci-cron-poll-perms-lockstep" \
-    "actions: write"
+    "issues: write"
 restore_worktree
 
 # Positive control: the unmodified callers pass (catches a future parser
@@ -361,35 +361,35 @@ assert_lockstep_passes \
 restore_worktree
 
 # A caller written with the other local reference form is checked as well.
-echo "Setting up: a './' caller in check-nginx.yml without 'actions: write'"
+echo "Setting up: a './' caller in check-nginx.yml without 'issues: write'"
 sed -i 's|uses: \$/.github/workflows/cron-docker-hub-poll.yml|uses: ./.github/workflows/cron-docker-hub-poll.yml|' \
     "$worktree/.github/workflows/check-nginx.yml"
 grep -qF 'uses: ./.github/workflows/cron-docker-hub-poll.yml' "$worktree/.github/workflows/check-nginx.yml"
-sed -i '/^    actions: write$/d' "$worktree/.github/workflows/check-nginx.yml"
+sed -i '/^    issues: write$/d' "$worktree/.github/workflows/check-nginx.yml"
 assert_lockstep_fails \
     "ci-cron-poll-perms-lockstep: under-granting './' caller flagged" \
     "ci-cron-poll-perms-lockstep" \
-    "actions: write"
+    "issues: write"
 restore_worktree
 
-echo "Setting up: a quoted caller in check-nginx.yml without 'actions: write'"
+echo "Setting up: a quoted caller in check-nginx.yml without 'issues: write'"
 sed -i 's|uses: \(\$/.github/workflows/cron-docker-hub-poll.yml\)|uses: "\1"|' \
     "$worktree/.github/workflows/check-nginx.yml"
 grep -qF 'uses: "$/.github/workflows/cron-docker-hub-poll.yml"' "$worktree/.github/workflows/check-nginx.yml"
-sed -i '/^    actions: write$/d' "$worktree/.github/workflows/check-nginx.yml"
+sed -i '/^    issues: write$/d' "$worktree/.github/workflows/check-nginx.yml"
 assert_lockstep_fails \
     "ci-cron-poll-perms-lockstep: under-granting quoted caller flagged" \
     "ci-cron-poll-perms-lockstep" \
-    "actions: write"
+    "issues: write"
 restore_worktree
 
 # Parser tolerates a trailing inline comment on a grant line (a #182
-# review finding): `actions: write  # note` is valid YAML and must still
+# review finding): `issues: write  # note` is valid YAML and must still
 # register the scope, else the check would false-fail the caller. Without
 # the `(#.*)?$` tolerance the commented line is missed and the caller
 # reads as under-granting.
-echo "Setting up: append an inline comment to check-nginx.yml's actions: write"
-sed -i 's/^    actions: write$/    actions: write  # inline note/' \
+echo "Setting up: append an inline comment to check-nginx.yml's issues: write"
+sed -i 's/^    issues: write$/    issues: write  # inline note/' \
     "$worktree/.github/workflows/check-nginx.yml"
 assert_lockstep_passes \
     "ci-cron-poll-perms-lockstep: inline comment on a grant still parses" \
@@ -401,13 +401,13 @@ restore_worktree
 # grant — the workflow would fail at startup. The parser must require a
 # space before an inline comment, so this must be flagged as
 # under-granting, not silently accepted.
-echo "Setting up: append an invalid inline comment (no space) to check-nginx.yml's actions: write"
-sed -i 's/^    actions: write$/    actions: write#invalid/' \
+echo "Setting up: append an invalid inline comment (no space) to check-nginx.yml's issues: write"
+sed -i 's/^    issues: write$/    issues: write#invalid/' \
     "$worktree/.github/workflows/check-nginx.yml"
 assert_lockstep_fails \
     "ci-cron-poll-perms-lockstep: space-less '#' is a scalar, not a grant" \
     "ci-cron-poll-perms-lockstep" \
-    "actions: write"
+    "issues: write"
 restore_worktree
 
 # ──────────────────────────────────────────────────────────────────────

@@ -11,14 +11,13 @@ on:
 
 # A reusable-workflow caller's top-level permissions cap what the called
 # workflow's jobs can request (the repo's default GITHUB_TOKEN is
-# read-only). cron-docker-hub-poll.yml's jobs need issues: write (file the
-# bump issue) and request actions: write; a job-level grant in the reusable
-# workflow cannot exceed this cap, so without the block the call is rejected
-# at startup (startup_failure, no logs).
+# read-only). cron-docker-hub-poll.yml's jobs need issues: write to file the
+# bump issue. A job-level grant in the reusable workflow cannot exceed this
+# cap, so without the block the call is rejected at startup (startup_failure,
+# no logs).
 permissions:
     contents: read
     issues: write
-    actions: write
 
 jobs:
     check:
