@@ -584,7 +584,7 @@ main() {
             "backup --database-only") scope=database ;;
             "restore --skip-backup") skip=yes ;;
             "restore --yes") yes=yes ;;
-            restore\ -* | backup\ * | update\ *) usage >&2; exit 2 ;;
+            restore\ -* | backup\ * | update\ * | start\ * | stop\ * | logs\ *) usage >&2; exit 2 ;;
             *) target=$1 ;;
         esac
         shift

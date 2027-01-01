@@ -147,6 +147,10 @@ check "stop stops the containers" called "compose stop"
 check "stop removes nothing" never "down"
 check "logs ends well" run logs
 check "logs shows the last messages" called "compose logs --tail 100"
+for command in start stop logs; do
+    check "$command takes no argument" refused "$command" phpfpm
+    check "$command with an argument touches nothing" never "compose"
+done
 
 installation
 run backup --database-only
