@@ -215,7 +215,7 @@ for broken in mariadb-dump "docker tag" "compose pull" webtrees-stack; do
         grep -q "^tag webtrees-backup:.* webtrees:2.2" <(tail -n 1 /tmp/calls)
 done
 check "an installation without containers is refused" refused CONTAINERS= update
-check "the message says how to start it" says "docker compose up"
+check "the message says how to start it" says "./webtrees start"
 rm /new/webtrees
 check "an image without the files is refused" refused update
 check "no temporary folder stays" test -z "$(ls -d .webtrees-new.* 2>/dev/null)"

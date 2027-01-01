@@ -268,7 +268,7 @@ keep_images() {
         # Another installation of this host can be updated in the same second.
         own="webtrees-backup:$project-${folder##*/}-$count"
         docker tag "$image" "$own" 2>"$log" \
-            || fail "The image of the running version is gone, because a newer one was loaded before. Run ./webtrees backup, then docker compose up -d --wait."
+            || fail "The image of the running version is gone, because a newer one was loaded before. Run ./webtrees backup, then ./webtrees start."
         printf '%s %s %s\n' "$own" "$name" "$service" >>"$folder/images"
     done
 
@@ -341,7 +341,7 @@ take_files() {
 update() {
     local containers new
     containers=$(docker compose ps --all --quiet </dev/null)
-    [[ -n "$containers" ]] || fail "The installation has no containers. Start it first with: docker compose up -d --wait"
+    [[ -n "$containers" ]] || fail "The installation has no containers. Start it first with: ./webtrees start"
 
     hint="The update stopped before it changed anything. webtrees runs as before."
     backup database
