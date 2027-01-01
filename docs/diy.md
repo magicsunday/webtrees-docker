@@ -6,7 +6,7 @@ You do not need it for your own changes to an installation. They belong in `comp
 
 ## Images
 
-The three images of a stack lie on GHCR. The tooling image `webtrees-docker-module-base` is for module maintainers and not part of a stack.
+The images of a stack lie on GHCR. The tooling image `webtrees-docker-module-base` is for module maintainers and not part of a stack.
 
 | Image | Purpose |
 |---|---|
@@ -14,13 +14,13 @@ The three images of a stack lie on GHCR. The tooling image `webtrees-docker-modu
 | `ghcr.io/magicsunday/webtrees-php-full` | PHP-FPM runtime, **full edition** (release + custom-module bundle from `setup/composer-full-<major.minor>.json`). |
 | `ghcr.io/magicsunday/webtrees-nginx` | nginx with the project's vhost + trust-proxy map. Reverse-proxies php-fpm. |
 
-The two PHP images have tags of the form `<webtrees-version>-php<php-version>`, nginx has plain version tags (for example `1.30-r3`), and all three have `latest`. The full matrix lives in [`dev/versions.json`](../dev/versions.json), and every pair in it has a tag.
+The two PHP images have tags of the form `<webtrees-version>-php<php-version>`, nginx has plain version tags (for example `1.30-r3`), and each of them has `latest`. The full matrix lives in [`dev/versions.json`](../dev/versions.json), and every pair in it has a tag.
 
 Both architectures (`linux/amd64`, `linux/arm64`) are published natively on every tag, so `docker pull` picks the right one.
 
 ## Contract: required environment per service
 
-[All settings](env-vars.md) lists every variable and its default. The subset below covers what a stack of your own has to set.
+[All settings](env-vars.md) lists the settings of an installation and their defaults. The subset below covers what a stack of your own has to set.
 
 ### `phpfpm` (image: `ghcr.io/magicsunday/webtrees-php[-full]`)
 

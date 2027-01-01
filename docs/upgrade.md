@@ -36,7 +36,7 @@ Stop an installation with `./webtrees stop` rather than `docker compose down`, b
 
 ## Which version you get
 
-The line `WEBTREES_TAG` in `.env` decides it. To change it, edit the line and run `./webtrees update`.
+The line `WEBTREES_TAG` in `.env` decides it. To change it, edit the line and run `./webtrees update`. Do not set an older line by hand. Go back with `./webtrees restore`.
 
 | Value | Version |
 |---|---|

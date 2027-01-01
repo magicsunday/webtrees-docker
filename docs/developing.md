@@ -106,7 +106,7 @@ The settings of an installation are in [all settings](env-vars.md). These are re
 | `HOST_GITCONFIG` | `/dev/null` | Git configuration that the buildbox gets. `make install` writes `~/.gitconfig` when it exists. |
 | `LOCAL_USER_NAME` | none | User name in the buildbox. |
 | `LOCAL_GROUP_NAME` | `www-data` | Group name in the buildbox. |
-| `USE_EXISTING_DB` | `1` | The database is initialised already, write `config.ini.php` from `.env`. |
+| `USE_EXISTING_DB` | `0`, as `make install` writes it | `1` says that the database is initialised already, and `make install` writes `config.ini.php` from `.env`. |
 | `PMA_PORT` | `50011` | Port of phpMyAdmin on `127.0.0.1`. |
 | `UPLOAD_LIMIT` | `32M` in `.env.dist` | Largest SQL file that phpMyAdmin accepts. |
 | `BROWSER_PORT` | `3000` | Port of the browser for tests (`make browser`) on `127.0.0.1`. |
@@ -140,13 +140,13 @@ With `ENFORCE_HTTPS=TRUE` nginx redirects plain requests, unless a trusted sende
 
 | Refusal | Why |
 |---|---|
-| Value longer than 4 KiB or more than 256 entries | Shield against a copy accident or a compromised source of the variables. |
-| Characters outside `[0-9a-fA-F.:/,\s]` | A newline in an entry could otherwise add `default 1;` to the block and trust every client. |
+| Value that is too long or has too many entries | Shield against a copy accident or a compromised source of the variables. |
+| Characters other than digits, the letters `a` to `f`, `.`, `:`, `/`, comma and space | A newline in an entry could otherwise add `default 1;` to the block and trust every client. |
 | Wildcard network (`0.0.0.0/0`, `::/0`, anything ending in `/0`) | Would trust every client. |
 | Prefix length outside `/0..32` (IPv4) or `/0..128` (IPv6) | nginx would refuse the file anyway, and the error is clearer here. |
 | `nginx -t` fails on the rendered file | A duplicate or garbled network is attributed to this script and not to an opaque crash. |
 
-The variable only adds networks. To remove a default network, for example when your network collides with `172.16.0.0/12`, mount a replacement of the map:
+The variable only adds networks. A replacement of the map changes only whose `X-Forwarded-Proto` counts. With `NGINX_TRUSTED_PROXIES` set, nginx still takes the address of the visitor from the default networks. To remove a default network, for example when your network collides with `172.16.0.0/12`, mount a replacement of the map:
 
 ```yaml
 services:
@@ -154,6 +154,8 @@ services:
         volumes:
             - ./trust-proxy-map.conf:/etc/nginx/includes/trust-proxy-map.conf:ro
 ```
+
+The development setup names its compose files in `.env`, so add `compose.override.yaml` to the line `COMPOSE_FILE` there.
 
 ## Image Builds
 
@@ -278,7 +280,7 @@ Today's bundle:
   `ci-remote-adds-lockstep` rejects a Dockerfile that adds a remote file
   without a SHA-256 checksum.
   `ci-tls-verify-lockstep` rejects a switch that turns off TLS verification in
-  executable files, documentation may name such a switch.
+  the build files, scripts and compose files, documentation may name such a switch.
 - `make ci-lockstep-tests` — failure-path tests that inject each
   invariant violation into a throwaway checkout and assert the
   matching lockstep check fails loud. The case files in

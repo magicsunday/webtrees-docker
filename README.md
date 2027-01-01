@@ -139,7 +139,7 @@ Portainer can run webtrees as a stack straight from this repository, see [webtre
     - Your own database server: delete nothing there. Create a new, empty database as [Your own database and folders](docs/byod.md) shows and write its name into `MARIADB_DATABASE` in `.env`.
 - **"Docker has an installation with the name … already".** Install in a folder with another name.
 - **The password of the administrator is lost.** See [When things go wrong](docs/customizing.md#when-things-go-wrong).
-- **The address does not answer from another device.** `localhost` works only on the computer itself. Write the address of the computer in your home network, which your router shows, into `SELF_SIGNED_HOST` in `.env`, run `./webtrees start` and open that address with the port, for example `https://192.168.1.50:28443`. If `.env` has a line `WEBTREES_BASE_URL`, change the address there too.
+- **The address does not answer from another device.** `localhost` works only on the computer itself. Write the address of the computer in your home network, which your router shows, into `SELF_SIGNED_HOST` in `.env`, and into `WEBTREES_BASE_URL` too if the file has that line. Then run `./webtrees start` and open that address with the port, for example `https://192.168.1.50:28443`.
 - **Docker cannot load the images.** Check whether your network blocks `ghcr.io`. `docker pull ghcr.io/magicsunday/webtrees-php-full:2.2` downloads the image by hand and shows the reason.
 
 ## More guides

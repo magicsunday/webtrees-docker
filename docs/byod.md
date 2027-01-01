@@ -30,7 +30,7 @@ The database may already hold the tables of a webtrees installation. They are us
 
 Another application can share the database. `./webtrees backup` and `restore` touch only the tables with the prefix of webtrees. Without a prefix on a database server of your own, both commands and `./webtrees update` stop with a message, because the tables look like those of others. Two installations of webtrees in one database need prefixes of which none is the beginning of the other, `anna_` and `ben_` for example. With `wt_` and `wt_anna_` both commands and `./webtrees update` stop with a message. A restore also stops when the tables in the backup have another prefix than the installation. To copy a site for tests, give the copy a database of its own and the same prefix.
 
-To encrypt the connection to your server, put the certificate files into `data/` and write their names as `dbkey`, `dbcert` and `dbca` into `data/config.ini.php`. No line in `.env` does this, and a start keeps these lines. `dbverify="1"` also checks the certificate of the server. **webtrees encrypts only when `dbkey`, `dbcert` and `dbca` are all set.** Otherwise it connects without encryption and does not report it. `./webtrees` uses the same files for the backup, the restore and the update.
+To encrypt the connection to your server, put the certificate files into `data/` and write their names as `dbkey`, `dbcert` and `dbca` into `data/config.ini.php`. No line in `.env` does this, and a start keeps these lines. The first start runs without them, so the server has to accept an unencrypted connection until you have written them and run `./webtrees start`. `dbverify="1"` also checks the certificate of the server. **webtrees encrypts only when `dbkey`, `dbcert` and `dbca` are all set.** Otherwise it connects without encryption and does not report it. `./webtrees` uses the same files for the backup, the restore and the update.
 
 ## Your own folder for pictures
 
@@ -38,9 +38,9 @@ To encrypt the connection to your server, put the certificate files into `data/`
 WEBTREES_MEDIA_DIR=/volume1/photos/family
 ```
 
-webtrees sees this folder in place of `data/media`. Set the line before the first start. The folder has to exist, otherwise webtrees does not start. webtrees reads and writes as the user in `LOCAL_USER_ID` and `LOCAL_GROUP_ID`, which the installer sets to your ids, so this user needs access. When you installed as `root`, add both lines yourself, best before the first start. Later, also give the data to this user with `chown -R <user id>:<group id> data`.
+webtrees sees this folder in place of `data/media`. Set the line before the first start. The folder has to exist, otherwise webtrees does not start. webtrees reads and writes as the user in `LOCAL_USER_ID` and `LOCAL_GROUP_ID`, which the installer sets to your ids, so this user needs access. When you installed as `root`, add both lines yourself, best before the first start. Later, also give the data folder (`data/`, or `WEBTREES_DATA_DIR`) to this user with `chown -R <user id>:<group id> <data folder>`.
 
-To do this later, also add `compose.media.yaml` to the line `COMPOSE_FILE`, before `compose.override.yaml`, copy the pictures from `data/media/` into the folder and run `./webtrees start`.
+To do this later, run `./webtrees stop`, copy the pictures from the folder `media/` of the data folder into your folder, add `compose.media.yaml` to the line `COMPOSE_FILE`, before `compose.override.yaml`, and run `./webtrees start`.
 
 `./webtrees backup` saves the pictures as well. `./webtrees restore` brings them back without changing the owner of the folder.
 

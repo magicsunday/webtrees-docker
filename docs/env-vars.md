@@ -2,7 +2,7 @@
 
 These are the settings of an installation. Most of them are lines in `.env`, and [Settings](../README.md#settings) in the README tells which lines need care. The variables of the development setup are in the [developer guide](developing.md#variables-of-the-development-setup).
 
-webtrees reads the settings at every start. An empty line keeps the stored value, so removing a line does not undo it. To turn readable addresses off write `WEBTREES_REWRITE_URLS=0`. The `WT_ADMIN_…` lines only create the first administrator. The database of the installation takes its passwords only when it is created, but webtrees connects with `MARIADB_PASSWORD` at every start. The database settings are read only together with `MARIADB_PASSWORD`.
+webtrees reads the settings at every start. For a setting that webtrees stores, an empty line keeps the stored value, so removing a line does not undo it. Removing `WEBTREES_TAG` or `WEBTREES_IMAGE` switches to the default image. To turn readable addresses off write `WEBTREES_REWRITE_URLS=0`. The `WT_ADMIN_…` lines only create the first administrator. The database of the installation takes its passwords only when it is created, but webtrees connects with `MARIADB_PASSWORD` at every start. The database settings are read only together with `MARIADB_PASSWORD`.
 
 ## Settings
 
@@ -34,7 +34,7 @@ webtrees reads the settings at every start. An empty line keeps the stored value
 | `MARIADB_ROOT_PASSWORD_FILE` | none | Path to a file whose content becomes `MARIADB_ROOT_PASSWORD`, in a compose file of your own. |
 | `SQLITE_DBNAME` | `webtrees` with `compose.sqlite.yaml`, otherwise unset | Name of the SQLite file without its ending, not a path. When it is set, webtrees uses the file `data/<SQLITE_DBNAME>.sqlite` and ignores the `MARIADB_…` variables. |
 | `WEBTREES_TABLE_PREFIX` | `wt_` | Prefix of the table names. |
-| `WEBTREES_REWRITE_URLS` | unset | `1` turns readable addresses on, `0` off, any other value keeps the stored one. Readable addresses need `WEBTREES_BASE_URL` or `DOMAIN`, otherwise the start stops. |
+| `WEBTREES_REWRITE_URLS` | unset | `1` or `true` turns readable addresses on, `0` or `false` off, any other value keeps the stored one. Readable addresses need `WEBTREES_BASE_URL` or `DOMAIN`, otherwise the start stops. |
 | `WEBTREES_BASE_URL` | `https://<DOMAIN>` with `compose.https.yaml` or `compose.traefik.yaml`, otherwise unset | Public address of the site, used for links such as those in mails. It starts with `http://` or `https://` and has no spaces. |
 | `WEBTREES_AUTO_SEED` | `compose.yaml` sets `true` | Puts the code of the image in place at the start. Leave it as it is. |
 | `WT_ADMIN_USER` | none | User name of the first administrator. |

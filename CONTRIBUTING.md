@@ -185,7 +185,7 @@ the latest patch diff.
 - [`AGENTS.md`](AGENTS.md) — repo layout + time-bounded traps.
 - [`README.md`](README.md) — self-host install instructions.
 - [`docs/developing.md`](docs/developing.md) — maintainer workflows.
-- [`docs/env-vars.md`](docs/env-vars.md) — every environment variable
+- [`docs/env-vars.md`](docs/env-vars.md) — every setting of an installation
   the installer and runtime consume.
 - [`docs/https-certs.md`](docs/https-certs.md) — TLS / cert
   troubleshooting.
