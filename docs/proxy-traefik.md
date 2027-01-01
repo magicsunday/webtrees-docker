@@ -77,7 +77,7 @@ Traefik and webtrees are in different networks. `docker network ls` shows the na
 
 ### The browser reports too many redirects
 
-webtrees trusts the header `X-Forwarded-Proto` of Traefik from private networks such as `172.16.0.0/12` and `192.168.0.0/16`, from which Docker takes its addresses. If the network of your Traefik has another subnet, write it into `.env` and run `./webtrees start`:
+webtrees trusts the header `X-Forwarded-Proto` of Traefik from the networks `172.16.0.0/12` and `192.168.0.0/16`, from which Docker usually takes its addresses. If the network of your Traefik has another subnet, write it into `.env` and run `./webtrees start`:
 
 ```dotenv
 NGINX_TRUSTED_PROXIES=10.42.0.0/16

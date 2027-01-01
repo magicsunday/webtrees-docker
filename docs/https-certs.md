@@ -1,6 +1,6 @@
 # HTTPS and certificates
 
-Browsers reach webtrees over HTTPS. Only behind your own proxy does webtrees open a plain HTTP port, and nobody but the proxy must be able to reach that port. Which way fits depends on where the site is reachable:
+Browsers reach webtrees over HTTPS. Only behind your own proxy does webtrees serve the site on a plain HTTP port, and nobody but the proxy must be able to reach that port. Which way fits depends on where the site is reachable:
 
 | Where | What does the encryption | File for the access in the line `COMPOSE_FILE` |
 |---|---|---|

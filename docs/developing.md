@@ -48,7 +48,7 @@ sufficiently equipped.
 
 ### Bootstrap
 
-On a host with a webtrees installation, read [One folder, one mode](#one-folder-one-mode) first. Setups with the same project name share their data.
+On a host with a webtrees installation, read [One folder, one mode](#one-folder-one-mode) first.
 
 Clone the repository, set the environment up and start it:
 
@@ -146,7 +146,7 @@ With `ENFORCE_HTTPS=TRUE` nginx redirects plain requests, unless a trusted sende
 | Prefix length outside `/0..32` (IPv4) or `/0..128` (IPv6) | nginx would refuse the file anyway, and the error is clearer here. |
 | `nginx -t` fails on the rendered file | A duplicate or garbled network is attributed to this script and not to an opaque crash. |
 
-The variable only adds networks. A replacement of the map changes only whose `X-Forwarded-Proto` counts. With `NGINX_TRUSTED_PROXIES` set, nginx still takes the address of the visitor from the default networks. To remove a default network, for example when your network collides with `172.16.0.0/12`, mount a replacement of the map:
+The variable only adds networks. A replacement of the map changes only whose `X-Forwarded-Proto` counts. While `NGINX_TRUSTED_PROXIES` is empty, that removes the network altogether. With a value, nginx still takes the address of the visitor from the default networks. To remove a default network, for example when your network collides with `172.16.0.0/12`, mount a replacement of the map:
 
 ```yaml
 services:
@@ -279,8 +279,11 @@ Today's bundle:
   that an `Add :` note above the chain names.
   `ci-remote-adds-lockstep` rejects a Dockerfile that adds a remote file
   without a SHA-256 checksum.
-  `ci-tls-verify-lockstep` rejects a switch that turns off TLS verification in
-  the build files, scripts and compose files, documentation may name such a switch.
+  `ci-tls-verify-lockstep` rejects the switches of its list that turn off TLS
+  verification, in shell and Python scripts, YAML and make files, Dockerfiles,
+  `install` and `webtrees`. It does not read PHP files, and documentation may
+  name such a switch. The list stands in
+  [`scripts/lockstep/check-tls-verify.sh`](../scripts/lockstep/check-tls-verify.sh).
 - `make ci-lockstep-tests` — failure-path tests that inject each
   invariant violation into a throwaway checkout and assert the
   matching lockstep check fails loud. The case files in

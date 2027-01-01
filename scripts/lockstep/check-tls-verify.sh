@@ -14,7 +14,7 @@
 #     silently and the next reviewer cannot tell which entries are
 #     still justified.
 #   * Operator-facing docs (`docs/`, `README.md`, `CHANGELOG.md`)
-#     are out of scope: they may name troubleshooting techniques that an
+#     are out of scope. They may name troubleshooting techniques that an
 #     operator runs against their own infrastructure
 #     (e.g. `curl --insecure` to confirm a listener answers). Such
 #     mentions are reference text, not invocations.
