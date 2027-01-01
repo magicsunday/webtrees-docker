@@ -128,6 +128,27 @@ check "an external server is saved" run SERVICE=db-client backup --database-only
 check "its programs run in a container of their own" called "run --rm --no-deps -T --env TLS_OPTIONS= db-client"
 
 installation
+check "start ends well" run start
+check "start sets webtrees up first" called "run --rm -T phpfpm true"
+check "start brings the containers up" called "up --detach --wait --remove-orphans"
+echo "SELF_SIGNED_HOST=nas.example" >> .env
+echo "APP_PORT=8443" >> .env
+check "start names the address in the home network" run start
+check "the address has the port" says "Address:   https://nas.example:8443"
+echo "DOMAIN=webtrees.example.org" >> .env
+run start
+check "a domain is the address" says "Address:   https://webtrees.example.org"
+echo "WEBTREES_BASE_URL=https://example.org/tree" >> .env
+run start
+check "a base URL wins" says "Address:   https://example.org/tree"
+check "a failing setup ends with an error" refused FAIL_ON="phpfpm true" start
+check "stop ends well" run stop
+check "stop stops the containers" called "compose stop"
+check "stop removes nothing" never "down"
+check "logs ends well" run logs
+check "logs shows the last messages" called "compose logs --tail 100"
+
+installation
 run backup --database-only
 saved=$(folder)
 check "another backup in the same second is refused" refused SAME_SECOND=yes backup

@@ -59,7 +59,7 @@ You want to read the script before? Open [the address of the installer](https://
 
 | Name | Content |
 |---|---|
-| `webtrees` | The script for backup, restore and update |
+| `webtrees` | The script for start, stop, backup, restore and update |
 | `.env` | All settings, with the passwords of the database. Only you can read it |
 | `data/` | Configuration and, below `media/`, your pictures and documents |
 | `modules/` | Modules that you add yourself |
@@ -78,15 +78,15 @@ Run the commands in the folder of the installation. If the installer needed `sud
 | Update webtrees | `./webtrees update` |
 | Make a backup | `./webtrees backup` |
 | Bring a backup back | `./webtrees restore <folder in backup/>` |
-| Stop | `docker compose stop` |
-| Start, also after a change in `.env` | `docker compose up -d --wait` |
-| Look at the messages | `docker compose logs --tail 100` |
+| Stop | `./webtrees stop` |
+| Start, also after a change in `.env` | `./webtrees start` |
+| Look at the messages | `./webtrees logs` |
 
 An update saves the database before. If the new version does not start, the command that brings the old state back stands at the end of the output. More about it in [Updating webtrees](docs/upgrade.md) and [Backup](docs/customizing.md#backup).
 
 ## Settings
 
-All settings stand in the file `.env`. Change a line and run `docker compose up -d --wait`. The installer keeps a file `.env` that lies in the folder before the first start and adds only what is missing, so you can prepare everything there.
+All settings stand in the file `.env`. Change a line and run `./webtrees start`. The installer keeps a file `.env` that lies in the folder before the first start and adds only what is missing, so you can prepare everything there.
 
 | What you want | Line in `.env` |
 |---|---|

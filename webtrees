@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 #
-# Backup, restore and update of the webtrees installation in this folder.
-# Every other task is a command of `docker compose`.
+# Start, stop, backup, restore and update of the webtrees installation in this folder.
 #
 # Bash 3.2 has to run this script, because macOS brings no newer one.
 
@@ -11,6 +10,9 @@ usage() {
     cat <<'USAGE'
 Usage: ./webtrees <command>
 
+  start                 Start webtrees, also after a change in .env
+  stop                  Stop webtrees, all data stays
+  logs                  Show the last messages
   backup                Save database, data, pictures and modules to backup/
   restore <folder>      Bring a backup back
   update                Save the database, then update webtrees
@@ -366,6 +368,29 @@ update() {
     exec ./webtrees finish-update "$folder"
 }
 
+# setting <name> prints the value of a line of .env.
+setting() {
+    sed -nE "s/^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*=[[:space:]]*//p" .env | tail -n 1 \
+        | sed -e 's/[[:space:]]#.*//' -e 's/[[:space:]]*$//' -e "s/^'\(.*\)'\$/\1/" -e 's/^"\(.*\)"$/\1/'
+}
+
+start() {
+    local link domain host port
+    start_webtrees
+    link=$(setting WEBTREES_BASE_URL)
+    domain=$(setting DOMAIN)
+    host=$(setting SELF_SIGNED_HOST)
+    port=$(setting APP_PORT)
+    if [[ -z "$link" && -n "$domain" ]]; then
+        link=https://$domain
+    elif [[ -z "$link" && -n "$host" && -n "$port" ]]; then
+        [[ "$host" != *:* ]] || host="[$host]"
+        link=https://$host:$port
+    fi
+    say "webtrees runs"
+    [[ -z "$link" ]] || say "Address:   $link"
+}
+
 finish_update() {
     hint="The update failed. Bring the state before it back with: ./webtrees restore $1"
     start_webtrees
@@ -567,7 +592,7 @@ main() {
 
     case "$command" in
         help | -h | --help) usage; exit 0 ;;
-        backup | update) ;;
+        start | stop | logs | backup | update) ;;
         restore | finish-update | take-files) [[ -n "$target" ]] || { usage >&2; exit 2; } ;;
         *) usage >&2; exit 2 ;;
     esac
@@ -585,6 +610,9 @@ main() {
         || fail "Docker does not answer. Start it, or run this command with sudo."
 
     case "$command" in
+        start) hint="webtrees did not start. The messages: ./webtrees logs"; start ;;
+        stop) quiet docker compose stop </dev/null; say "webtrees is stopped" ;;
+        logs) docker compose logs --tail 100 </dev/null ;;
         backup) hint="The backup is not complete."; backup "$scope" ;;
         restore) restore "$target" "$skip" "$yes" ;;
         update) update ;;
