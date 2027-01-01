@@ -58,14 +58,6 @@ Registry::individualFactory(new class () extends IndividualFactory {
     {
         return null;
     }
-
-    /**
-     * A bare instance, as its constructor needs a database.
-     */
-    public function new(string $xref, string $gedcom, ?string $pending, Tree $tree): Individual
-    {
-        return (new ReflectionClass(Individual::class))->newInstanceWithoutConstructor();
-    }
 });
 
 $row = static fn (string $class): string => (string) $module
