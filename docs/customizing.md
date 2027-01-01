@@ -77,10 +77,10 @@ If the present database is broken and cannot be saved, add `--skip-backup`.
 ### Move to another computer
 
 1. On the old computer run `./webtrees backup`. The backup of an update is not enough, because it holds the database only and needs the images of that computer.
-2. On the new computer make an empty folder and write into a new `.env` the line `WEBTREES_TABLE_PREFIX` if the old one has it, and the new address as `DOMAIN` or `WEBTREES_BASE_URL` if the old one has one of these. The backup would otherwise bring the former address along.
+2. On the new computer make an empty folder and a new `.env` in it. The file `env` of the backup shows the old settings. Write these into the new file now, as far as the old one has them: `WEBTREES_TABLE_PREFIX`, `SQLITE_DBNAME` or the `MARIADB_…` lines of your own database server, and your own folders (`WEBTREES_DATA_DIR`, `WEBTREES_MODULES_DIR`, `WEBTREES_MEDIA_DIR`, `WEBTREES_DATABASE_DIR`) with their paths on the new computer. Also write the new address as `DOMAIN` or `WEBTREES_BASE_URL` if the old file has one of these, because the backup would otherwise bring the former address along.
 3. Run the installer there.
 4. Copy the backup folder into `backup/` and run `./webtrees restore backup/<folder>`.
-5. Copy other lines that you need from the file `env` of the backup into `.env`, but keep the new `MARIADB_PASSWORD` and `MARIADB_ROOT_PASSWORD`. Then run `./webtrees start`.
+5. Copy other lines that you need from the file `env` of the backup into `.env`, such as the mail settings. Keep the new passwords of a database that came with the installation. Then run `./webtrees start`.
 
 Both installations must use the same kind of database (SQLite or MariaDB), and the new one needs the same or a newer webtrees.
 
