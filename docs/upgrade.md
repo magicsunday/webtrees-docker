@@ -32,7 +32,7 @@ The images of the old version take up space. Remove a folder in `backup/` that y
 
 Several installations on one computer share the downloaded images. After you went back to an older version in one of them, run `./webtrees update` in each of the others before you start it again.
 
-If you removed the containers with `docker compose down`, run `docker compose pull`, which downloads the images, before `./webtrees start`.
+Stop an installation with `./webtrees stop` rather than `docker compose down`, because `./webtrees update` needs the containers. If you removed them and went back to an older version in another installation since, run `docker compose pull`, which downloads the images, before `./webtrees start`. This can bring a newer webtrees, which brings the database to its version without a backup.
 
 ## Which version you get
 
@@ -46,7 +46,7 @@ The line `WEBTREES_TAG` in `.env` decides it. To change it, edit the line and ru
 
 [`dev/versions.json`](../dev/versions.json) lists the versions of webtrees and PHP that are built.
 
-An update never moves from webtrees 2.1 to 2.2 by itself. To do so, make a backup for safety, change the line to `WEBTREES_TAG=2.2` and run `./webtrees update`. To go back, run the `restore` command that the update printed. A backup made with `./webtrees backup` cannot do this. There is no other way from 2.2 back to 2.1.
+An update never moves from webtrees 2.1 to 2.2 by itself. To do so, make a backup for safety, change the line to `WEBTREES_TAG=2.2` and run `./webtrees update`. To go back, run `./webtrees restore backup/<folder>` with the folder that the update names at its end. Only the backup that an update made brings the old version back by itself.
 
 ## Installations of an earlier version
 

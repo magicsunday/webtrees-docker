@@ -106,7 +106,7 @@ This deletes the family trees of the installation.
 2. Run `docker compose down --volumes` in the folder. It removes the containers and the volumes of Docker, with the database that came with the installation.
 3. Delete the folder, on Linux with `sudo` if needed.
 
-Folders and a database server of your own that `.env` names keep their content.
+Your own database server and folders outside the installation folder keep their content. Folders inside it, for example a `WEBTREES_DATABASE_DIR=./database`, are deleted with it.
 
 ## When things go wrong
 

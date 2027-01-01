@@ -87,7 +87,7 @@ webtrees.example.org {
 }
 ```
 
-Your proxy renews its certificate itself, webtrees needs no restart.
+Renewing the certificate is the job of your proxy, and webtrees needs no restart for it.
 
 A proxy on the same computer usually needs nothing else. If your proxy runs on another computer or in another Docker network and the browser reports too many redirects, see the next section.
 

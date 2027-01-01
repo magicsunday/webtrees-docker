@@ -2,7 +2,7 @@
 
 These are the settings of an installation. Most of them are lines in `.env`, and [Settings](../README.md#settings) in the README tells which lines need care. The variables of the development setup are in the [developer guide](developing.md#variables-of-the-development-setup).
 
-webtrees reads the settings at every start. An empty line keeps the stored value, so removing a line does not undo it. To turn readable addresses off write `WEBTREES_REWRITE_URLS=0`. The `WT_ADMIN_…` lines only create the first administrator. The database passwords count only when the database is created. The database settings are read only together with `MARIADB_PASSWORD`.
+webtrees reads the settings at every start. An empty line keeps the stored value, so removing a line does not undo it. To turn readable addresses off write `WEBTREES_REWRITE_URLS=0`. The `WT_ADMIN_…` lines only create the first administrator. The database of the installation takes its passwords only when it is created, but webtrees connects with `MARIADB_PASSWORD` at every start. The database settings are read only together with `MARIADB_PASSWORD`.
 
 ## Settings
 
@@ -58,7 +58,7 @@ webtrees reads the settings at every start. An empty line keeps the stored value
 | `LOCAL_USER_ID` | none | User of the host who owns the data folder. The installer writes your id, except when you run it as `root`. |
 | `LOCAL_GROUP_ID` | `82` | Group of that user. |
 | `COMPOSE_FILE` | none | The compose files in use, joined with colons. The installer writes the line that fits the other settings and ends it with `compose.override.yaml`. |
-| `COMPOSE_PROJECT_NAME` | name of the folder | Name of the installation, used for containers and volumes. The installer writes the name of the folder. |
+| `COMPOSE_PROJECT_NAME` | `webtrees`. The installer writes the name of the folder | Name of the installation, used for containers and volumes. |
 | `HOST_LAN_IP` | detected from the network of the host | Address of the host in the home network that the installer shows. Set it for the run of the installer when the detected address is wrong. An empty value shows `localhost` only. |
 
 ## What a PHP page can read

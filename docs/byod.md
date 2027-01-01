@@ -38,7 +38,7 @@ To encrypt the connection to your server, put the certificate files into `data/`
 WEBTREES_MEDIA_DIR=/volume1/photos/family
 ```
 
-webtrees sees this folder in place of `data/media`. Set the line before the first start. The folder has to exist, otherwise webtrees does not start. webtrees reads and writes as the user in `LOCAL_USER_ID` and `LOCAL_GROUP_ID`, which the installer sets to your ids, so this user needs access. When you installed as `root`, add both lines yourself.
+webtrees sees this folder in place of `data/media`. Set the line before the first start. The folder has to exist, otherwise webtrees does not start. webtrees reads and writes as the user in `LOCAL_USER_ID` and `LOCAL_GROUP_ID`, which the installer sets to your ids, so this user needs access. When you installed as `root`, add both lines yourself, best before the first start. Later, also give the data to this user with `chown -R <user id>:<group id> data`.
 
 To do this later, also add `compose.media.yaml` to the line `COMPOSE_FILE`, before `compose.override.yaml`, copy the pictures from `data/media/` into the folder and run `./webtrees start`.
 
