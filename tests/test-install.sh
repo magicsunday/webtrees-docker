@@ -205,7 +205,7 @@ check "http and https are checked" called "-p 80:80"
 check "and https" called "-p 443:80"
 check "no port is written down" test -z "$(value APP_PORT)"
 check "no own certificate is asked for" test -z "$(value SELF_SIGNED_HOST)"
-check "the user is told what the certificate needs" says "docker compose logs nginx"
+check "the user is told what the certificate needs" says "./webtrees logs"
 chain "a domain in quotes" compose.mariadb.yaml:compose.https.yaml 'DOMAIN="tree.example.org" # mine'
 check "the address has no quotes" says "https://tree.example.org"
 for setting in TRAEFIK_NETWORK=proxy TRAEFIK_CERTRESOLVER=made-up; do

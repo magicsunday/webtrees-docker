@@ -48,9 +48,7 @@ sufficiently equipped.
 
 ### Bootstrap
 
-On a host with a webtrees installation, read
-[One folder, one mode](upgrade.md#one-folder-one-mode) first. Setups with
-the same project name share their data.
+On a host with a webtrees installation, read [One folder, one mode](#one-folder-one-mode) first. Setups with the same project name share their data.
 
 Clone the repository, set the environment up and start it:
 
@@ -71,7 +69,49 @@ The project is named after the folder. `make install` stops when Docker has cont
 
 For another setup write `COMPOSE_FILE` into `.env` before `make install`, the chains are listed in `.env.dist`. Behind Traefik write `DEV_DOMAIN=<your domain>` as well, phpMyAdmin is then reachable at `pma-<your domain>` and logs in by itself. With a database server of your own write `MARIADB_HOST` and `MARIADB_PASSWORD`.
 
-To try the self-host stack, install it in a folder of its own. See [`upgrade.md`](upgrade.md#one-folder-one-mode).
+To try the self-host stack, install it in a folder of its own, see [One folder, one mode](#one-folder-one-mode).
+
+### One folder, one mode
+
+Use a folder for either an installation or a development setup, because their files and volumes would mix.
+
+Containers and volumes belong to a project name, and two setups with the same name would share their data. The installer therefore refuses a name that Docker knows already. These commands list the names in use, the second one also those of removed containers:
+
+```bash
+docker compose ls --all
+docker volume ls --filter label=com.docker.compose.project \
+  --format '{{.Label "com.docker.compose.project"}}' | sort -u
+```
+
+- An installation takes the name of its folder, in lower case and without characters such as dots. A line `COMPOSE_PROJECT_NAME` in `.env` wins over the folder.
+- A development setup takes the name of its folder as well, and `webtrees-dev` for a folder named `webtrees`.
+
+Clone this repository into a folder whose project name differs from that of the installation.
+
+### Variables of the development setup
+
+The settings of an installation are in [all settings](env-vars.md). These are read only by the development setup and the buildbox.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `WEBTREES_VERSION` | build argument of the image | The webtrees release that the image bundles. The entrypoint also reads it when one volume holds code and data. |
+| `PHP_VERSION` | build argument of the image | Selects the `php:X.Y-fpm-alpine` base image. |
+| `WEBTREES_NGINX_VERSION` | build argument of the image | Tag of the nginx image that the development setup builds (`<base>-r<config-revision>`). `compose.yaml` pins the one of an installation. |
+| `NGINX_CONFIG_REVISION` | `3` | Build argument that is raised when the nginx configuration under `rootfs/etc/nginx/` changes. |
+| `DOCKER_SERVER` | `ghcr.io/magicsunday` | Registry namespace of the images that the development setup builds. |
+| `DEV_DOMAIN` | none | Host name of the development setup, also its `base_url`. `compose.traefik.yaml` reads it when `DOMAIN` is unset. |
+| `APP_DIR` | `./app` | Checkout path that the buildbox mounts. |
+| `MEDIA_DIR` | `persistent/media` | Folder of the host for the pictures, as an absolute path. |
+| `HOST_SSH_DIR` | `/dev/null` | SSH folder that the buildbox gets. `make install` writes `~/.ssh` when it exists. |
+| `HOST_GITCONFIG` | `/dev/null` | Git configuration that the buildbox gets. `make install` writes `~/.gitconfig` when it exists. |
+| `LOCAL_USER_NAME` | none | User name in the buildbox. |
+| `LOCAL_GROUP_NAME` | `www-data` | Group name in the buildbox. |
+| `USE_EXISTING_DB` | `0`, as `make install` writes it | `1` says that the database is initialised already, and `make install` writes `config.ini.php` from `.env`. |
+| `PMA_PORT` | `50011` | Port of phpMyAdmin on `127.0.0.1`. |
+| `UPLOAD_LIMIT` | `32M` in `.env.dist` | Largest SQL file that phpMyAdmin accepts. |
+| `BROWSER_PORT` | `3000` | Port of the browser for tests (`make browser`) on `127.0.0.1`. |
+
+`make install` writes `COMPOSE_PROJECT_NAME` from the folder name, or `webtrees-dev` for a folder named `webtrees`, and the `COMPOSE_FILE` chain of the development setup.
 
 ### Iterating on entrypoint or nginx config
 
@@ -93,6 +133,29 @@ only when composer autoloader caches need refreshing
 (`docker compose restart phpfpm`). Frontend assets compile via the
 buildbox; see `make help` for the asset targets in the corresponding
 module's working tree.
+
+## Trusted proxies in nginx
+
+With `ENFORCE_HTTPS=TRUE` nginx redirects plain requests, unless a trusted sender forwards `X-Forwarded-Proto: https`. The baked trust set is in `rootfs/etc/nginx/includes/trust-proxy-map.conf`. The entrypoint rewrites `/etc/nginx/includes/trust-proxy-extra.conf` on every container start into a second `geo` block with the networks of `NGINX_TRUSTED_PROXIES`, which is merged with the defaults. The checked-in file is identical to the one rendered for an empty variable, so the development setup, which mounts `rootfs/etc/nginx/includes`, leaves the working tree unchanged until you set the variable. The start stops on a violation of these rules:
+
+| Refusal | Why |
+|---|---|
+| Value that is too long or has too many entries | Shield against a copy accident or a compromised source of the variables. |
+| Characters other than digits, the letters `a` to `f`, `.`, `:`, `/`, comma and space | A newline in an entry could otherwise add `default 1;` to the block and trust every client. |
+| Wildcard network (`0.0.0.0/0`, `::/0`, anything ending in `/0`) | Would trust every client. |
+| Prefix length outside `/0..32` (IPv4) or `/0..128` (IPv6) | nginx would refuse the file anyway, and the error is clearer here. |
+| `nginx -t` fails on the rendered file | A duplicate or garbled network is attributed to this script and not to an opaque crash. |
+
+The variable only adds networks. A replacement of the map changes only whose `X-Forwarded-Proto` counts. With `NGINX_TRUSTED_PROXIES` set, nginx still takes the address of the visitor from the default networks. To remove a default network, for example when your network collides with `172.16.0.0/12`, mount a replacement of the map:
+
+```yaml
+services:
+    nginx:
+        volumes:
+            - ./trust-proxy-map.conf:/etc/nginx/includes/trust-proxy-map.conf:ro
+```
+
+The development setup names its compose files in `.env`, so add `compose.override.yaml` to the line `COMPOSE_FILE` there.
 
 ## Image Builds
 
@@ -216,6 +279,8 @@ Today's bundle:
   that an `Add :` note above the chain names.
   `ci-remote-adds-lockstep` rejects a Dockerfile that adds a remote file
   without a SHA-256 checksum.
+  `ci-tls-verify-lockstep` rejects a switch that turns off TLS verification in
+  the build files, scripts and compose files, documentation may name such a switch.
 - `make ci-lockstep-tests` — failure-path tests that inject each
   invariant violation into a throwaway checkout and assert the
   matching lockstep check fails loud. The case files in

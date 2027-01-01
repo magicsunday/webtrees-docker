@@ -14,8 +14,8 @@
 #     silently and the next reviewer cannot tell which entries are
 #     still justified.
 #   * Operator-facing docs (`docs/`, `README.md`, `CHANGELOG.md`)
-#     are out of scope: they describe troubleshooting techniques an
-#     operator may need to run against their own infrastructure
+#     are out of scope: they may name troubleshooting techniques that an
+#     operator runs against their own infrastructure
 #     (e.g. `curl --insecure` to confirm a listener answers). Such
 #     mentions are reference text, not invocations.
 #
@@ -113,7 +113,7 @@ hits=$(printf '%s\n' "$hits" \
     | { grep -vE '^(scripts/lockstep/check-tls-verify\.sh|tests/lockstep/sources\.sh):|^$' || true; })
 
 if [ -n "$hits" ]; then
-    echo "::error::TLS-verify bypass detected in executable files. Remove the bypass — do NOT commit with an exception marker. Operator-facing debug techniques belong in docs/https-certs.md, not in code." >&2
+    echo "::error::TLS-verify bypass detected in executable files. Remove the bypass. Do NOT commit with an exception marker." >&2
     printf '%s\n' "$hits" >&2
     exit 1
 fi

@@ -12,9 +12,9 @@ Run [webtrees](https://www.webtrees.net/), the web application for family trees,
 
 You need Docker with Docker Compose 2.17 or later.
 
-- **NAS (Synology, QNAP, Ugreen and others)**: install the package "Docker" or "Container Manager" from the app store of the NAS and turn on SSH access.
+- **NAS (Synology, QNAP, Ugreen and others)**: install the package "Docker" or "Container Manager" from the app store of the NAS and turn on SSH access. Then open a terminal on your computer and type `ssh <user>@<address of the NAS>`.
 - **Linux server**: follow the [installation guide of Docker](https://docs.docker.com/engine/install/).
-- **Mac or Windows**: install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and start it. Under Windows run the commands of this page in the terminal of a Linux distribution such as Ubuntu (WSL).
+- **Mac or Windows**: install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and start it. Under Windows run all commands of these guides in the terminal of a Linux distribution such as Ubuntu (WSL).
 
 ## Install
 
@@ -26,6 +26,8 @@ curl -fsSL https://raw.githubusercontent.com/magicsunday/webtrees-docker/main/in
 ```
 
 If your user may not use Docker, write `sudo bash` in place of `bash` at the end.
+
+To read the script first, open [its address](https://raw.githubusercontent.com/magicsunday/webtrees-docker/main/install) in your browser, save it as `install` in the folder and run `bash install`.
 
 The installer asks where webtrees should be reachable, and for the name and the email address of the administrator. The first start takes some minutes. Then you see the address and the password:
 
@@ -41,7 +43,7 @@ Update:    cd /home/me/webtrees && ./webtrees update
 
 **The password is shown only once and is stored nowhere, so write it down.** Open the address in your browser and sign in.
 
-webtrees is served over HTTPS only. In the home network it makes its own certificate, so every browser warns at the first visit. Choose the way to go on anyway, the browser remembers it.
+Browsers reach webtrees over HTTPS. In the home network it makes its own certificate, so every browser warns at the first visit. Choose the way to go on anyway, the browser remembers it.
 
 ## A public site with its own domain
 
@@ -53,21 +55,19 @@ curl -fsSL https://raw.githubusercontent.com/magicsunday/webtrees-docker/main/in
 
 The certificate comes by itself and is renewed by itself. More in [HTTPS and certificates](docs/https-certs.md).
 
-You want to read the script before? Open [the address of the installer](https://raw.githubusercontent.com/magicsunday/webtrees-docker/main/install) in your browser, save it as `install` in the folder and run `bash install`.
-
 ## Your folder
 
 | Name | Content |
 |---|---|
-| `webtrees` | The script for start, stop, backup, restore and update |
+| `webtrees` | The script for start, stop, logs, backup, restore and update |
 | `.env` | All settings, with the passwords of the database. Only you can read it |
-| `data/` | Configuration and, below `media/`, your pictures and documents |
+| `data/` | Configuration, below `media/` your pictures and documents, and with SQLite the database |
 | `modules/` | Modules that you add yourself |
 | `backup/` | Your backups |
 | `compose.yaml`, `compose.*.yaml` | The description of the containers. An update replaces these files |
 | `compose.override.yaml` | Your own changes to the containers. An update leaves this file alone |
 
-The code of webtrees comes from the image and needs no backup. The database lies in a volume that Docker manages.
+The code of webtrees comes from the image and needs no backup. The database lies in a volume that Docker manages. With SQLite it is a file in `data/`, with your own database server it lies there.
 
 ## Everyday tasks
 
@@ -76,17 +76,28 @@ Run the commands in the folder of the installation. If the installer needed `sud
 | Task | Command |
 |---|---|
 | Update webtrees | `./webtrees update` |
-| Make a backup | `./webtrees backup` |
-| Bring a backup back | `./webtrees restore <folder in backup/>` |
-| Stop | `./webtrees stop` |
-| Start, also after a change in `.env` | `./webtrees start` |
-| Look at the messages | `./webtrees logs` |
+| Make a backup of database, pictures, modules and settings | `./webtrees backup` |
+| Bring a backup back | `./webtrees restore backup/<folder>` |
+| Stop webtrees, all data stays | `./webtrees stop` |
+| Start webtrees, also after a change in `.env` | `./webtrees start` |
+| Show the last messages | `./webtrees logs` |
 
-An update saves the database before. If the new version does not start, the command that brings the old state back stands at the end of the output. More about it in [Updating webtrees](docs/upgrade.md) and [Backup](docs/customizing.md#backup).
+webtrees starts again by itself with Docker after a restart of the computer, unless you stopped it with `./webtrees stop`.
+
+An installation that has no `./webtrees start`, `stop` and `logs` yet gets them with an update, see [Updating webtrees](docs/upgrade.md#update).
+
+An update saves the database before. If the new version does not start, the command that brings the old state back stands at the end of the output. More in [Updating webtrees](docs/upgrade.md) and [Backup](docs/customizing.md#backup).
 
 ## Settings
 
-All settings stand in the file `.env`. Change a line and run `./webtrees start`. The installer keeps a file `.env` that lies in the folder before the first start and adds only what is missing, so you can prepare everything there.
+Settings stand in the file `.env`. After a change run `./webtrees start`. The installer keeps a file `.env` that lies in the folder before the first start and adds only what is missing, so you can prepare everything there.
+
+Some lines need care:
+
+- To change `WEBTREES_TAG`, run `./webtrees update` and not `./webtrees start`, because only the update saves the database before.
+- Never change the database passwords or the table prefix of a running installation.
+- The `WT_ADMIN_…` lines only create the first administrator, so changing them does nothing.
+- Removing a line does not always undo it. webtrees keeps the stored address of the site and the stored setting for readable addresses. To turn readable addresses off, write `WEBTREES_REWRITE_URLS=0`.
 
 | What you want | Line in `.env` |
 |---|---|
@@ -97,7 +108,7 @@ All settings stand in the file `.env`. Change a line and run `./webtrees start`.
 | Stay on webtrees 2.1 | `WEBTREES_TAG=2.1`, before the first start |
 | Exactly one version | `WEBTREES_TAG=<webtrees version>-php<PHP version>` with a pair from [`dev/versions.json`](dev/versions.json) |
 | webtrees without the additional charts | `WEBTREES_IMAGE=ghcr.io/magicsunday/webtrees-php` |
-| Sending mails | The lines `WT_SMTP_…` in [docs/env-vars.md](docs/env-vars.md) |
+| Sending mails | The lines `WT_SMTP_…` in [all settings](docs/env-vars.md) |
 
 Write a value with `$`, `#`, a quote or a space in single quotes, for example `MARIADB_PASSWORD='my $ecret'`.
 
@@ -106,77 +117,47 @@ These settings choose another way of running. Write them into `.env` before the 
 | What you want | Line in `.env` | Guide |
 |---|---|---|
 | No database server, enough for a small tree | `SQLITE_DBNAME=webtrees` | |
-| Your own MariaDB or MySQL server | `MARIADB_HOST`, `MARIADB_PASSWORD` and more | [docs/byod.md](docs/byod.md) |
-| Pictures from a folder that exists already | `WEBTREES_MEDIA_DIR=/path/to/pictures` | [docs/byod.md](docs/byod.md) |
-| A domain through your Traefik | `DOMAIN=tree.example.org` and `TRAEFIK_CERTRESOLVER=<name>` | [docs/proxy-traefik.md](docs/proxy-traefik.md) |
-| Another proxy of your own in front | `COMPOSE_FILE` with `compose.publish.yaml` | [docs/https-certs.md](docs/https-certs.md#an-own-proxy-in-front) |
+| Your own MariaDB or MySQL server | `MARIADB_HOST`, `MARIADB_PASSWORD` and more | [Your own database and folders](docs/byod.md) |
+| Pictures from a folder that exists already | `WEBTREES_MEDIA_DIR=/path/to/pictures` | [Your own database and folders](docs/byod.md) |
+| A domain through your Traefik | `DOMAIN=tree.example.org` and `TRAEFIK_CERTRESOLVER=<name>` | [Traefik](docs/proxy-traefik.md) |
+| Your own proxy in front | `COMPOSE_FILE` with `compose.publish.yaml` | [HTTPS and certificates](docs/https-certs.md#your-own-proxy-in-front) |
 
-The standard image also contains the fan chart, the pedigree chart and the descendants chart, with the versions in [`setup/composer-full-2.2.json`](setup/composer-full-2.2.json) and [`setup/composer-full-2.1.json`](setup/composer-full-2.1.json). To add a module of your own, unpack it into `modules/` and run `./webtrees start`.
+The standard image also contains the fan chart, the pedigree chart and the descendants chart, with the versions in [`setup/composer-full-2.2.json`](setup/composer-full-2.2.json) and [`setup/composer-full-2.1.json`](setup/composer-full-2.1.json). To add a module of your own, see [Your own modules](docs/customizing.md#your-own-modules).
 
 ## Portainer
 
-Portainer can run webtrees as a stack straight from this repository, see [docs/portainer.md](docs/portainer.md).
+Portainer can run webtrees as a stack straight from this repository, see [webtrees with Portainer](docs/portainer.md). The `./webtrees` commands do not work there.
 
 ## Help
 
 - **The port is in use.** A domain needs ports 80 and 443. In the home network run the installer again with another port: `curl -fsSL https://raw.githubusercontent.com/magicsunday/webtrees-docker/main/install | bash -s -- --port 8444`. Nothing was written before.
 - **"You may not use Docker".** Use `sudo bash` in the command. On Linux you can also add your user to the group with `sudo usermod -aG docker "$USER"`, then sign out and in again.
-- **The installation broke off.** Run the same command again in the same folder. It keeps the settings and goes on. If it stops with a table that `already exists`, the break came while webtrees created its tables, and it needs an empty database. Remove only what this first start created, never a database that held a family tree before. With the database that comes along, `docker compose down --volumes` stops it and removes it. If `.env` has a line `WEBTREES_DATABASE_DIR`, the database lies in that folder, so empty the folder as well, on Linux with `sudo`. With SQLite, delete the file that ends in `.sqlite` in `data/` or in the folder of `WEBTREES_DATA_DIR`. On a database server of your own, delete nothing there. Create a new, empty database as [Own database, own folders](docs/byod.md) shows and name it in `MARIADB_DATABASE` in `.env`. Then run the installer again.
+- **The installation broke off.** Run the same command again in the same folder. It keeps the settings and goes on.
+- **The message says that a table `already exists`.** The first start stopped halfway and needs an empty database. Only do this when the installation never held a family tree. Then run the installer again.
+    - Database that came with the installation: run `docker compose down --volumes` in the folder. It stops webtrees and deletes its database. With a line `WEBTREES_DATABASE_DIR`, also empty that folder, on Linux with `sudo`.
+    - SQLite: delete the file that ends in `.sqlite` in `data/` or in the folder of `WEBTREES_DATA_DIR`.
+    - Your own database server: delete nothing there. Create a new, empty database as [Your own database and folders](docs/byod.md) shows and write its name into `MARIADB_DATABASE` in `.env`.
+- **"Docker has an installation with the name … already".** Install in a folder with another name.
 - **The password of the administrator is lost.** See [When things go wrong](docs/customizing.md#when-things-go-wrong).
-- **The address does not answer from another device.** `localhost` works only on the computer itself. Use its address in the home network, which your router shows.
-- **Docker cannot load the images.** Check whether your network blocks `ghcr.io`. `docker pull ghcr.io/magicsunday/webtrees-php-full:2.2` shows the reason.
-
-An installation that was made with an earlier version of the installer cannot be updated, see [Updating webtrees](docs/upgrade.md#installations-of-an-earlier-version).
+- **The address does not answer from another device.** `localhost` works only on the computer itself. Write the address of the computer in your home network, which your router shows, into `SELF_SIGNED_HOST` in `.env`, and into `WEBTREES_BASE_URL` too if the file has that line. Then run `./webtrees start` and open that address with the port, for example `https://192.168.1.50:28443`.
+- **Docker cannot load the images.** Check whether your network blocks `ghcr.io`. `docker pull ghcr.io/magicsunday/webtrees-php-full:2.2` downloads the image by hand and shows the reason.
 
 ## More guides
 
 - [Customizing and backup](docs/customizing.md)
 - [All settings](docs/env-vars.md)
-- [Own database, own folders](docs/byod.md)
+- [Your own database and folders](docs/byod.md)
 - [HTTPS and certificates](docs/https-certs.md), [Traefik](docs/proxy-traefik.md)
 - [Your own compose file without the installer](docs/diy.md)
-- [Developing modules](docs/developing.md)
 
-## Developing modules
+## Security
 
-Clone this repository and set up the development environment there:
+The images contain a released version of webtrees together with the libraries that this release requires. Each image carries a list of its contents (SBOM), which security scanners can read.
 
-```bash
-git clone https://github.com/magicsunday/webtrees-docker.git webtrees-development
-cd webtrees-development
-make install
-make up
-```
+## For developers
 
-The guide is [docs/developing.md](docs/developing.md). If the computer already has an installation, read [One folder, one mode](docs/upgrade.md#one-folder-one-mode) first.
-
-## Contributing
-
-The standards of the project are in [`CONTRIBUTING.md`](CONTRIBUTING.md). AI coding agents start at [`AGENTS.md`](AGENTS.md).
-
-## Security & image provenance
-
-The published `webtrees-php` / `webtrees-php-full` images are an **immutable
-packaging** of an upstream webtrees release and its **upstream-pinned**
-transitive dependencies. We bundle that dependency set verbatim — we do not
-choose those versions and cannot change a pin without an upstream release. A
-published image can therefore carry a dependency with a known advisory (for
-example a transitive CVE pinned by the bundled webtrees version). Dependency
-CVEs are tracked upstream, not patched here.
-
-Rather than maintaining a hand-written, always-stale per-CVE list, every image
-ships a machine-readable vulnerability surface:
-
-- **SBOM + provenance attestation** on each image (all editions, every arch).
-  Standard vulnerability scanners and registry-native scanning map the exact
-  bundled dependency set onto the *current* advisory database automatically,
-  with zero manual maintenance.
-- A **non-fatal vulnerability scan** runs in the build and publishes its report
-  to the GitHub job summary, so the bundled-dependency advisory state is
-  discoverable without reading raw build logs.
-
-The image build has **no hard gate** on advisories: it must faithfully reproduce the released webtrees version even when an upstream-pinned dependency carries a CVE, so the scan never blocks a build. A scheduled check of the repository does fail on an advisory that the manifests in `setup/` do not list. Images are continuously rebuilt to follow upstream releases and base-image / digest movement; consume the attached SBOM with your own scanner for the up-to-date advisory state.
+See the [developer guide](docs/developing.md) and the [project standards](CONTRIBUTING.md).
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).

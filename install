@@ -483,7 +483,7 @@ QUESTION
     [[ -n "$domain" || -n "$address" ]] || say "           From another device use the address of this computer in place of localhost."
     case "$access" in
         selfsigned) say "           The browser warns once, because webtrees made the certificate itself. Confirm the exception." ;;
-        https) say "           The certificate needs the DNS entry of $domain to point here and ports 80 and 443 to be open. See: docker compose logs nginx" ;;
+        https) say "           The certificate needs the DNS entry of $domain to point here and ports 80 and 443 to be open. See: $sudo./webtrees logs" ;;
     esac
     [[ -z "$account" ]] || say "$account"
     say "Folder:    $PWD"
