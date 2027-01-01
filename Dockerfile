@@ -505,6 +505,7 @@ RUN apk add --no-cache \
         shadow \
         sudo \
         zip && \
+    patch --version && \
     node --version && \
     npm --version
 
