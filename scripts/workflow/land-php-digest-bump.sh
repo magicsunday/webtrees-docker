@@ -60,7 +60,7 @@ source "$(dirname "$0")/../lib/auto-bump-lib.sh"
 
 HAS_CHANGES="${HAS_CHANGES:-false}"
 
-# The probe step is the sole producer of the digest file. Without it
+# The probe step is the sole producer of the digest files. Without them
 # there is nothing to land. Fail loud rather than committing a stale
 # or empty lockfile.
 new_digests=${NEW_DIGESTS:-/tmp/new_digests}
@@ -75,7 +75,7 @@ done
 auto_bump_open_pr_guard
 auto_bump_current_main_guard
 
-# Content-address the branch on the new lockfile so a re-run with the
+# Content-address the branch on the new lockfiles so a re-run with the
 # same pending digests reuses the same branch (idempotent), while a
 # newer digest set opens a distinct branch and a previously-merged
 # branch never blocks it.

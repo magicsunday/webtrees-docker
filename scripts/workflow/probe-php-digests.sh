@@ -4,8 +4,8 @@
 # for every PHP minor in dev/versions.json and `nginx:X.Y-alpine` for the
 # minor in dev/nginx-version.json. It compares them against
 # dev/php_digests.lock and dev/nginx_digests.lock and emits the moved tags
-# as a workflow output. A new minor of either image is reported as an
-# issue by the caller workflows instead.
+# as a workflow output. A new minor is reported as an issue instead, for
+# PHP by check-php.yml and for nginx by check-nginx.yml.
 #
 # Required env vars:
 #   GITHUB_OUTPUT  Path to the GHA outputs file (set by every

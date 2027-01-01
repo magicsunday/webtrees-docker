@@ -1025,7 +1025,7 @@ run_test \
 land_stubs
 run_test \
     "land-php-digest-bump: a moved nginx digest is committed with the PHP one" \
-    "cd $land_dir && export STUB_STAGED=\$'dev/nginx_digests.lock\\ndev/php_digests.lock' && STUB_PAYLOAD=$stub_dir/payload.json GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=true ./scripts/workflow/land-php-digest-bump.sh >/dev/null && jq -e '[.variables.input.fileChanges.additions[] | {path, contents: (.contents | @base64d)}] | .[0] == {path: \"dev/nginx_digests.lock\", contents: \"1.30=sha256:nnn\\n\"} and .[1].path == \"dev/php_digests.lock\"' $stub_dir/payload.json >/dev/null && echo both-ok" \
+    "cd $land_dir && export STUB_STAGED=\$'dev/nginx_digests.lock\\ndev/php_digests.lock' && STUB_PAYLOAD=$stub_dir/payload.json STUB_LOG=$stub_dir/git.log GH_TOKEN=stub GITHUB_REPOSITORY=o/r HAS_CHANGES=true ./scripts/workflow/land-php-digest-bump.sh >/dev/null && grep -qxF 'git add dev/php_digests.lock dev/nginx_digests.lock' $stub_dir/git.log && jq -e '[.variables.input.fileChanges.additions[] | {path, contents: (.contents | @base64d)}] | .[0] == {path: \"dev/nginx_digests.lock\", contents: \"1.30=sha256:nnn\\n\"} and .[1].path == \"dev/php_digests.lock\"' $stub_dir/payload.json >/dev/null && echo both-ok" \
     0 "both-ok"
 
 # A patch release of nginx alone gets a branch of its own. A name made from the
@@ -1036,6 +1036,12 @@ land_stubs
 run_test \
     "land-php-digest-bump: a moved nginx digest alone gives another branch name" \
     "($land_named) && first=\$($land_branch) && printf '8.4=sha256:aaa\\n8.5=sha256:bbb\\n' > $NEW_DIGESTS && printf '1.30=sha256:mmm\\n' > $NEW_NGINX_DIGEST && ($land_named) && [ \"\$first\" != \"\$($land_branch)\" ] && echo two-names" \
+    0 "two-names"
+
+land_stubs
+run_test \
+    "land-php-digest-bump: a moved PHP digest alone gives another branch name" \
+    "($land_named) && first=\$($land_branch) && printf '8.4=sha256:aaa\\n8.5=sha256:ccc\\n' > $NEW_DIGESTS && printf '1.30=sha256:nnn\\n' > $NEW_NGINX_DIGEST && ($land_named) && [ \"\$first\" != \"\$($land_branch)\" ] && echo two-names" \
     0 "two-names"
 
 land_stubs

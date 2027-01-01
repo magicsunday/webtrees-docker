@@ -3,9 +3,9 @@
 Single source of truth for every image pin the build pipeline consumes.
 The polling workflows `check-versions.yml` and `check-php.yml` open pull
 requests that change `versions.json`, `php_digests.lock` and
-`nginx_digests.lock`. The build
-workflow (`build.yml`) and the lockstep checks in `scripts/lockstep/`
-read these files.
+`nginx_digests.lock`. The build workflow (`build.yml`) and the lockstep
+checks in `scripts/lockstep/` read the pins. `nginx_digests.lock` only
+records what the poller saw.
 
 ## Files
 
