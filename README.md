@@ -111,7 +111,7 @@ These settings choose another way of running. Write them into `.env` before the 
 | A domain through your Traefik | `DOMAIN=tree.example.org` and `TRAEFIK_CERTRESOLVER=<name>` | [docs/proxy-traefik.md](docs/proxy-traefik.md) |
 | Another proxy of your own in front | `COMPOSE_FILE` with `compose.publish.yaml` | [docs/https-certs.md](docs/https-certs.md#an-own-proxy-in-front) |
 
-The standard image also contains the fan chart, the pedigree chart and the descendants chart, with the versions in [`setup/composer-full-2.2.json`](setup/composer-full-2.2.json) and [`setup/composer-full-2.1.json`](setup/composer-full-2.1.json). To add a module of your own, unpack it into `modules/` and run `docker compose restart phpfpm`.
+The standard image also contains the fan chart, the pedigree chart and the descendants chart, with the versions in [`setup/composer-full-2.2.json`](setup/composer-full-2.2.json) and [`setup/composer-full-2.1.json`](setup/composer-full-2.1.json). To add a module of your own, unpack it into `modules/` and run `./webtrees start`.
 
 ## Portainer
 

@@ -35,7 +35,7 @@ add_header X-Frame-Options "SAMEORIGIN" always;
 Unpack a module into the folder `modules/`, so that `modules/<name>/module.php` exists, and restart PHP:
 
 ```bash
-docker compose restart phpfpm
+./webtrees start
 ```
 
 webtrees turns a new module on by itself. The control panel can turn it off. A backup contains the folder.

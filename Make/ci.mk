@@ -266,7 +266,7 @@ ci-launchers-tests: .logo ## Behaviour tests for scripts/configuration and the c
 	# A regression in an operator helper fails here instead of mis-serving operators.
 	./tests/test-launchers.sh
 
-ci-webtrees-script: .logo ## Tests backup, restore and update with a stand-in for docker.
+ci-webtrees-script: .logo ## Tests the webtrees script with a stand-in for docker.
 	echo -e "${FBLUE}▶ webtrees script tests${FRESET}"
 	./tests/test-webtrees-script.sh
 
